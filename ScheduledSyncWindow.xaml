@@ -438,6 +438,74 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Groups a run of related options into a card. The tab body is BackgroundBrush,
+             so SurfaceBrush cards separate cleanly in both the light and dark themes. -->
+        <Style x:Key="SectionCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+
+        <!-- Section titles: smaller and accent tinted rather than competing with the
+             option labels underneath at the same weight and colour. -->
+        <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+
+        <!-- Scoped to this window: the shared tab style marks the active tab with a barely
+             different fill, so an accent underline and a weight change carry it instead. -->
+        <Style TargetType="TabItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="0,0,2,0"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Grid>
+                            <Border x:Name="Chrome"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="5,5,0,0">
+                                <ContentPresenter ContentSource="Header"
+                                                  Focusable="False"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            </Border>
+                            <Border x:Name="Indicator"
+                                    Height="2"
+                                    Margin="8,0"
+                                    VerticalAlignment="Bottom"
+                                    CornerRadius="1"
+                                    Background="{DynamicResource AccentBrush}"
+                                    Visibility="Collapsed"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ListItemHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ListItemSelectedBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
     </views:ModernWindowBase.Resources>
 
     <Grid Margin="13">
@@ -506,13 +574,23 @@
                                         CornerRadius="3"
                                         Padding="7,0"
                                         VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding SourcePath}"
-                                               ToolTip="{Binding SourcePath}"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="NoWrap"
-                                               TextTrimming="CharacterEllipsis"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <Grid>
+                                        <!-- Without this the box reads as a blank rectangle
+                                             until a folder has been picked. -->
+                                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoFolderSelected]}"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="12"
+                                                   FontStyle="Italic"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Visibility="{Binding SourcePath, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                                        <TextBlock Text="{Binding SourcePath}"
+                                                   ToolTip="{Binding SourcePath}"
+                                                   VerticalAlignment="Center"
+                                                   TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Grid>
                                 </Border>
                             </Grid>
                         </StackPanel>
@@ -559,13 +637,23 @@
                                         CornerRadius="3"
                                         Padding="7,0"
                                         VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding TargetPath}"
-                                               ToolTip="{Binding TargetPath}"
-                                               VerticalAlignment="Center"
-                                               TextWrapping="NoWrap"
-                                               TextTrimming="CharacterEllipsis"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <Grid>
+                                        <!-- Without this the box reads as a blank rectangle
+                                             until a folder has been picked. -->
+                                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoFolderSelected]}"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="12"
+                                                   FontStyle="Italic"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   Visibility="{Binding TargetPath, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                                        <TextBlock Text="{Binding TargetPath}"
+                                                   ToolTip="{Binding TargetPath}"
+                                                   VerticalAlignment="Center"
+                                                   TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Grid>
                                 </Border>
                             </Grid>
                         </StackPanel>
@@ -606,6 +694,8 @@
                         </Grid.ColumnDefinitions>
 
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
@@ -653,9 +743,62 @@
                                          FontSize="12"/>
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WeeklySyncOption]}"
                                          FontSize="12"/>
-                            <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MonthlySyncOption]}"
+                            <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AtLogonOption]}"
+                                         FontSize="12"/>
+                            <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AtStartupOption]}"
+                                         FontSize="12"/>
+                            <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WhenIdleOption]}"
+                                         FontSize="12"/>
+                            <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OnRegistrationOption]}"
                                          FontSize="12"/>
                         </ComboBox>
+
+                        <!-- Every N days / weeks, for the daily and weekly triggers -->
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[EveryLabel]}"
+                                   Style="{DynamicResource BodyTextStyle}"
+                                   FontSize="12"
+                                   Grid.Column="3" Grid.Row="1"
+                                   VerticalAlignment="Center"
+                                   Margin="0,13,0,0"/>
+                        <ComboBox x:Name="IntervalCombo"
+                                  Grid.Column="4" Grid.Row="1"
+                                  Height="32"
+                                  Margin="7,13,0,0"
+                                  Style="{StaticResource CenteredComboBoxStyle}"/>
+
+                        <!-- Repeat the task within the day -->
+                        <CheckBox x:Name="RepetitionCheckBox"
+                                  Grid.Column="0" Grid.Row="2" Grid.ColumnSpan="2"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RepeatTaskEvery]}"
+                                  FontSize="12"
+                                  VerticalAlignment="Center"
+                                  Margin="0,13,0,0"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
+                        <ComboBox x:Name="RepetitionIntervalCombo"
+                                  Grid.Column="3" Grid.Row="2"
+                                  Height="32"
+                                  Margin="0,13,0,0"
+                                  Style="{StaticResource CenteredComboBoxStyle}"/>
+                        <ComboBox x:Name="RepetitionDurationCombo"
+                                  Grid.Column="4" Grid.Row="2"
+                                  Height="32"
+                                  Margin="7,13,0,0"
+                                  Style="{StaticResource CenteredComboBoxStyle}"/>
+
+                        <!-- Stop scheduling after a date -->
+                        <CheckBox x:Name="ExpiresCheckBox"
+                                  Grid.Column="0" Grid.Row="3" Grid.ColumnSpan="2"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExpiresOn]}"
+                                  FontSize="12"
+                                  VerticalAlignment="Center"
+                                  Margin="0,13,0,0"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
+                        <DatePicker x:Name="ExpiryDatePicker"
+                                    Grid.Column="3" Grid.Row="3" Grid.ColumnSpan="2"
+                                    Height="32"
+                                    VerticalContentAlignment="Center"
+                                    Margin="0,13,0,0"
+                                    Style="{StaticResource ThemedDatePickerStyle}"/>
                     </Grid>
                 </Grid>
             </TabItem>
@@ -669,9 +812,10 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Margin="0,0,7,0">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PowerSettingsSection]}" 
-                                   Style="{DynamicResource SubheadingStyle}"
-                                   FontSize="15"
+                                   Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,0,0,3"/>
                         <CheckBox x:Name="OnACPowerCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OnACPowerStart]}"
@@ -689,9 +833,12 @@
                                   Margin="0,0,0,7"
                                   Style="{StaticResource ThemedCheckBoxStyle}"/>
 
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IdleSettingsSection]}"
-                                   Style="{DynamicResource SubheadingStyle}"
-                                   FontSize="15"
+                                   Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,7,0,3"/>
                         <CheckBox x:Name="RunOnlyIfIdleCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunOnlyIfIdle]}"
@@ -704,6 +851,16 @@
                                        FontSize="12"
                                        VerticalAlignment="Center"
                                        Margin="0,0,7,0"/>
+                            <CheckBox x:Name="StopOnIdleEndCheckBox"
+                                      Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[StopOnIdleEnd]}"
+                                      FontSize="12"
+                                      Margin="0,0,0,3"
+                                      Style="{StaticResource ThemedCheckBoxStyle}"/>
+                            <CheckBox x:Name="RestartOnIdleCheckBox"
+                                      Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RestartOnIdle]}"
+                                      FontSize="12"
+                                      Margin="0,0,0,3"
+                                      Style="{StaticResource ThemedCheckBoxStyle}"/>
                             <ComboBox x:Name="IdleDurationCombo"
                                      Width="51"
                                      Height="32"
@@ -721,12 +878,15 @@
                                        VerticalAlignment="Center"
                                        Margin="7,0,0,0"/>
                         </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Margin="7,0,0,0">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NetworkSettingsSection]}"
-                                   Style="{DynamicResource SubheadingStyle}"
-                                   FontSize="15"
+                                   Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,0,0,3"/>
                         <CheckBox x:Name="RunOnlyIfNetworkAvailableCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunOnlyIfNetworkAvailable]}"
@@ -741,9 +901,12 @@
                                          FontSize="12"/>
                         </ComboBox>
 
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AdditionalSettingsSection]}"
-                                   Style="{DynamicResource SubheadingStyle}"
-                                   FontSize="15"
+                                   Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,7,0,3"/>
                         <CheckBox x:Name="StartWhenAvailableCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[StartWhenMissed]}"
@@ -755,11 +918,18 @@
                                   FontSize="12"
                                   Margin="0,0,0,3"
                                   Style="{StaticResource ThemedCheckBoxStyle}"/>
+                        <CheckBox x:Name="RunHighestPrivilegesCheckBox"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunHighestPrivileges]}"
+                                  FontSize="12"
+                                  Margin="0,0,0,3"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
                         <CheckBox x:Name="ForceKillCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ForceStopIfNotEnding]}"
                                   FontSize="12"
                                   Margin="0,0,0,3"
                                   Style="{StaticResource ThemedCheckBoxStyle}"/>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Grid>
             </TabItem>
@@ -773,9 +943,10 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Margin="0,0,7,0">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TaskSettingsSection]}"
-                                   Style="{DynamicResource SubheadingStyle}"
-                                   FontSize="15"
+                                   Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,0,0,3"/>
                         <CheckBox x:Name="DisableTaskCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DisableTask]}"
@@ -807,17 +978,66 @@
                                        VerticalAlignment="Center"
                                        Margin="7,0,0,0"/>
                         </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Margin="7,0,0,0">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[InstanceHandlingSection]}"
-                                   Style="{DynamicResource SubheadingStyle}"
-                                   FontSize="15"
+                                   Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,0,0,3"/>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IfTaskRunning]}"
                                    Style="{DynamicResource BodyTextStyle}"
                                    FontSize="12"
                                    Margin="0,0,0,3"/>
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TaskPriority]}"
+                                   FontSize="11"
+                                   Margin="0,7,0,3"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <ComboBox x:Name="PriorityCombo"
+                                  Height="32"
+                                  Margin="0,0,0,7"
+                                  Style="{StaticResource CenteredComboBoxStyle}"/>
+
+                        <CheckBox x:Name="RestartOnFailureCheckBox"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RestartOnFailure]}"
+                                  FontSize="12"
+                                  Margin="0,0,0,3"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
+                            <ComboBox x:Name="RestartIntervalCombo"
+                                      Width="70"
+                                      Height="32"
+                                      Margin="0,0,7,0"
+                                      Style="{StaticResource CenteredComboBoxStyle}"/>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MinutesShort]}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,7,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <ComboBox x:Name="RestartCountCombo"
+                                      Width="60"
+                                      Height="32"
+                                      Margin="0,0,7,0"
+                                      Style="{StaticResource CenteredComboBoxStyle}"/>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TimesShort]}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <CheckBox x:Name="DeleteExpiredCheckBox"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteExpiredTask]}"
+                                  FontSize="12"
+                                  Margin="0,0,0,7"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
+
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IfTaskRunning]}"
+                                   FontSize="11"
+                                   Margin="0,0,0,3"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <ComboBox x:Name="MultipleInstancesCombo"
                                   Height="32" 
                                   Width="170"
@@ -832,6 +1052,8 @@
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ParallelInstances]}"
                                          FontSize="12"/>
                         </ComboBox>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Grid>
             </TabItem>

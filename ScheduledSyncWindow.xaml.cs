@@ -1,10 +1,13 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Diagnostics;
 using System.Net.NetworkInformation;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Xml.Linq;
@@ -14,6 +17,8 @@ using Microsoft.Win32.TaskScheduler;
 using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.ViewModels;
 using DriveSync.WPF.Localization;
+using DriveSync.WPF.Services;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DriveSync.WPF.Views
@@ -23,6 +28,7 @@ namespace DriveSync.WPF.Views
         // Dependency and core service fields
         private readonly IRcloneService _rcloneService;
         private readonly ILoggerFactory _loggerFactory;
+        private readonly RemotePreviewCache _previewCache;
         private readonly ILogger<ScheduledSyncWindow> _logger;
 
         // Backing fields for bound properties
@@ -91,6 +97,7 @@ namespace DriveSync.WPF.Views
             // Access DI via the static App.ServiceProvider property
             _rcloneService = App.ServiceProvider.GetService<IRcloneService>();
             _loggerFactory = App.ServiceProvider.GetService<ILoggerFactory>();
+            _previewCache = App.ServiceProvider.GetService<RemotePreviewCache>();
             _logger = _loggerFactory.CreateLogger<ScheduledSyncWindow>();
 
             // Initialize properties
@@ -113,16 +120,76 @@ namespace DriveSync.WPF.Views
             LoadRemotesAsync();
 
             LoadNetworkInterfaces();
+            LoadAdvancedOptions();
             LoadTimeOptions();
 
             StartDatePicker.SelectedDate = DateTime.Today;
+        }
+
+        /// <summary>
+        /// Locations the app's own downloaded rclone builds live in, newest first, so a
+        /// task is created against the current version rather than a stale one.
+        /// </summary>
+        private static IEnumerable<string> ManagedRclonePaths()
+        {
+            var baseDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DriveSync",
+                "RcloneVersions");
+
+            if (!Directory.Exists(baseDirectory))
+            {
+                yield break;
+            }
+
+            string[] versionDirectories;
+            try
+            {
+                versionDirectories = Directory.GetDirectories(baseDirectory);
+            }
+            catch
+            {
+                yield break;
+            }
+
+            foreach (var directory in versionDirectories.OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase))
+            {
+                var candidate = Path.Combine(directory, "rclone.exe");
+                if (File.Exists(candidate))
+                {
+                    yield return candidate;
+                }
+            }
         }
 
         private string GetRclonePath()
         {
             try
             {
-                var possiblePaths = new[]
+                // What the user set in Settings comes first. The rest of the application
+                // runs that copy, and a scheduled sync using a different one would behave
+                // differently from the same sync started by hand. Only an absolute path
+                // that exists is used, because the task needs a real folder to run in.
+                var configuredPath = AppSettings.ResolveRcloneExecutable();
+                if (!string.IsNullOrWhiteSpace(configuredPath) &&
+                    Path.IsPathRooted(configuredPath) &&
+                    File.Exists(configuredPath))
+                {
+                    _logger.LogInformation($"Using the rclone chosen in Settings: {configuredPath}");
+                    return configuredPath;
+                }
+
+                // RcloneManager owns the copy the app downloads and keeps current; ask it
+                // first, otherwise a scheduled task can point at a version that no longer
+                // exists, or at nothing at all on a machine with no separate rclone install.
+                var managedPath = App.ServiceProvider?.GetService<RcloneManager>()?.CurrentRclonePath;
+                if (!string.IsNullOrWhiteSpace(managedPath) && File.Exists(managedPath))
+                {
+                    _logger.LogInformation($"Using the application's managed rclone at: {managedPath}");
+                    return managedPath;
+                }
+
+                var possiblePaths = new List<string>
                 {
                     Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "rclone.exe"),
                     @"C:\rclone\rclone-v1.64.0-windows-amd64\rclone.exe",
@@ -134,6 +201,9 @@ namespace DriveSync.WPF.Views
                     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                         "rclone", "rclone.exe")
                 };
+
+                // Managed builds take priority over the fixed fallbacks below them.
+                possiblePaths.InsertRange(1, ManagedRclonePaths());
 
                 foreach (var path in possiblePaths)
                 {
@@ -151,7 +221,7 @@ namespace DriveSync.WPF.Views
                                  "or copy rclone.exe to the application directory.";
 
                 _logger.LogError(errorMessage);
-                MessageBox.Show(errorMessage, "Rclone Not Found", MessageBoxButton.OK,
+                ThemedMessageBox.Show(errorMessage, LocalizationManager.Instance["Error"], MessageBoxButton.OK,
                     MessageBoxImage.Error);
                 throw new FileNotFoundException(errorMessage);
             }
@@ -178,8 +248,8 @@ namespace DriveSync.WPF.Views
                 else
                 {
                     _logger.LogWarning("No remotes found for scheduling.");
-                    MessageBox.Show("No remotes found. Check your rclone config.",
-                                    "No Remotes",
+                    ThemedMessageBox.Show(LocalizationManager.Instance["NoStorageConfigured"],
+                                    LocalizationManager.Instance["ManageRemotes"],
                                     MessageBoxButton.OK,
                                     MessageBoxImage.Warning);
                 }
@@ -187,43 +257,108 @@ namespace DriveSync.WPF.Views
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error loading remotes in ScheduledSyncWindow");
-                MessageBox.Show("Error loading remotes. See logs for details.",
+                ThemedMessageBox.Show(LocalizationManager.Instance["RemotesLoadError"],
                                 "Error",
                                 MessageBoxButton.OK,
                                 MessageBoxImage.Error);
             }
         }
 
+        /// <summary>
+        /// Leaves the network selector on its single localized "any network" entry.
+        ///
+        /// This previously listed adapters whose IPv4 interface index happened to equal 12
+        /// or 5 - indices from whichever machine it was written on - so on any other PC the
+        /// list came up empty. It also cleared the localized entry and re-added the literal
+        /// string "Any network", which is why it showed in English inside a Hungarian dialog.
+        ///
+        /// Offering real choices would mean listing network *profiles*, which Task Scheduler
+        /// matches by GUID; adapter names do not match and a wrong value means the task
+        /// silently never runs. Reading those GUIDs needs the Network List Manager COM API,
+        /// so until that is implemented and tested the honest option is the only one shown.
+        /// </summary>
         private void LoadNetworkInterfaces()
         {
             if (NetworkCombo == null)
-                return;
-
-            NetworkCombo.Items.Clear();
-            NetworkCombo.Items.Add("Any network");
-
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
-                try
-                {
-                    var ipProps = nic.GetIPProperties();
-                    var ipv4Props = ipProps.GetIPv4Properties();
-                    if (ipv4Props == null)
-                        continue;
-
-                    int ifIndex = ipv4Props.Index;
-                    if (ifIndex == 12 || ifIndex == 5)
-                    {
-                        string displayName = nic.Name;
-                        NetworkCombo.Items.Add(displayName);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, $"Error retrieving ifIndex for adapter {nic.Name}");
-                }
+                return;
             }
+
             NetworkCombo.SelectedIndex = 0;
+        }
+
+        /// <summary>
+        /// Fills the scheduling option combos. Every item carries its real value in Tag:
+        /// identifying an option by its displayed text breaks the moment the UI language
+        /// changes, which is exactly how the recurrence selector used to fail.
+        /// </summary>
+        private void LoadAdvancedOptions()
+        {
+            static ComboBoxItem Item(string text, object value) =>
+                new ComboBoxItem { Content = text, Tag = value, FontSize = 12 };
+
+            string Loc(string key) => LocalizationManager.Instance[key];
+
+            // "Every N" days or weeks.
+            IntervalCombo.Items.Clear();
+            for (var i = 1; i <= 30; i++)
+            {
+                IntervalCombo.Items.Add(Item(i.ToString(CultureInfo.InvariantCulture), i));
+            }
+            IntervalCombo.SelectedIndex = 0;
+
+            // Repeat the task within its scheduled day.
+            RepetitionIntervalCombo.Items.Clear();
+            foreach (var minutes in new[] { 5, 10, 15, 30, 60, 120, 240, 360, 720 })
+            {
+                var text = minutes < 60
+                    ? minutes + " " + Loc("MinutesShort")
+                    : (minutes / 60) + " " + Loc("HoursShort");
+                RepetitionIntervalCombo.Items.Add(Item(text, TimeSpan.FromMinutes(minutes)));
+            }
+            RepetitionIntervalCombo.SelectedIndex = 3;
+
+            RepetitionDurationCombo.Items.Clear();
+            RepetitionDurationCombo.Items.Add(Item(Loc("DurationIndefinite"), TimeSpan.Zero));
+            foreach (var hours in new[] { 1, 4, 8, 12, 24 })
+            {
+                var text = hours < 24
+                    ? hours + " " + Loc("HoursShort")
+                    : "1 " + Loc("DaysShort");
+                RepetitionDurationCombo.Items.Add(Item(text, TimeSpan.FromHours(hours)));
+            }
+            RepetitionDurationCombo.SelectedIndex = 0;
+
+            ExpiryDatePicker.SelectedDate = DateTime.Today.AddYears(1);
+
+            // Task Scheduler's own default priority for a task is 7, which is below normal.
+            PriorityCombo.Items.Clear();
+            PriorityCombo.Items.Add(Item(Loc("PriorityBelowNormal"), ProcessPriorityClass.BelowNormal));
+            PriorityCombo.Items.Add(Item(Loc("PriorityNormal"), ProcessPriorityClass.Normal));
+            PriorityCombo.Items.Add(Item(Loc("PriorityLow"), ProcessPriorityClass.Idle));
+            PriorityCombo.Items.Add(Item(Loc("PriorityHigh"), ProcessPriorityClass.High));
+            PriorityCombo.SelectedIndex = 0;
+
+            RestartIntervalCombo.Items.Clear();
+            foreach (var minutes in new[] { 1, 5, 10, 15, 30, 60 })
+            {
+                RestartIntervalCombo.Items.Add(
+                    Item(minutes.ToString(CultureInfo.InvariantCulture), TimeSpan.FromMinutes(minutes)));
+            }
+            RestartIntervalCombo.SelectedIndex = 1;
+
+            RestartCountCombo.Items.Clear();
+            foreach (var count in new[] { 1, 2, 3, 5, 10 })
+            {
+                RestartCountCombo.Items.Add(Item(count.ToString(CultureInfo.InvariantCulture), count));
+            }
+            RestartCountCombo.SelectedIndex = 2;
+        }
+
+        /// <summary>Reads the value a combo item carries, rather than its label.</summary>
+        private static T SelectedValue<T>(ComboBox combo, T fallback)
+        {
+            return combo?.SelectedItem is ComboBoxItem item && item.Tag is T value ? value : fallback;
         }
 
         private void LoadTimeOptions()
@@ -271,8 +406,8 @@ namespace DriveSync.WPF.Views
             }
 
             var logger = _loggerFactory.CreateLogger<DirectoryBrowserViewModel>();
-            var vm = new DirectoryBrowserViewModel(_rcloneService, logger, SelectedSourceRemote, true);
-            var dialog = new DirectoryBrowserDialog(vm);
+            var vm = new DirectoryBrowserViewModel(_rcloneService, _previewCache, logger, SelectedSourceRemote, true);
+            var dialog = new DirectoryBrowserDialog(vm) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
                 SourcePath = dialog.SelectedPath;
@@ -293,8 +428,8 @@ namespace DriveSync.WPF.Views
             }
 
             var logger = _loggerFactory.CreateLogger<DirectoryBrowserViewModel>();
-            var vm = new DirectoryBrowserViewModel(_rcloneService, logger, SelectedTargetRemote, false);
-            var dialog = new DirectoryBrowserDialog(vm);
+            var vm = new DirectoryBrowserViewModel(_rcloneService, _previewCache, logger, SelectedTargetRemote, false);
+            var dialog = new DirectoryBrowserDialog(vm) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
                 TargetPath = dialog.SelectedPath;
@@ -402,34 +537,100 @@ namespace DriveSync.WPF.Views
                     string taskName = CreateDescriptiveTaskName();
                     td.RegistrationInfo.Description = $"Scheduled DriveSync ({SelectedSyncMode.Value}) from {SelectedSourceRemote}:{SourcePath} to {SelectedTargetRemote}:{TargetPath}";
                     td.Principal.LogonType = TaskLogonType.InteractiveToken;
-                    td.Principal.RunLevel = TaskRunLevel.Highest;
+                    td.Principal.RunLevel = RunHighestPrivilegesCheckBox.IsChecked.GetValueOrDefault()
+                        ? TaskRunLevel.Highest
+                        : TaskRunLevel.LUA;
 
-                    // Configure trigger based on selected repeat type
-                    var selectedRepeat = (RepeatTypeCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "OneTime";
-                    switch (selectedRepeat)
+                    // Qualified: WPF also defines a Trigger type.
+                    Microsoft.Win32.TaskScheduler.Trigger trigger;
+
+                    // Matched on the combo's index, not its text. The items are localized
+                    // ("Daily Sync" / "Napi szinkron"), so comparing against "Daily" matched
+                    // in neither language and every schedule silently became a one-shot task.
+                    // Index order is fixed by the XAML: 0 one time, 1 daily, 2 weekly, 3 monthly.
+                    switch (RepeatTypeCombo.SelectedIndex)
                     {
-                        case "Daily":
-                            td.Triggers.Add(new DailyTrigger { StartBoundary = startBoundary, DaysInterval = 1 });
+                        case 1:
+                            trigger = new DailyTrigger
+                            {
+                                StartBoundary = startBoundary,
+                                DaysInterval = (short)SelectedValue(IntervalCombo, 1)
+                            };
                             break;
-                        case "Weekly":
-                            td.Triggers.Add(new WeeklyTrigger
+
+                        case 2:
+                            trigger = new WeeklyTrigger
                             {
                                 StartBoundary = startBoundary,
                                 DaysOfWeek = (DaysOfTheWeek)(1 << (int)startDate.DayOfWeek),
-                                WeeksInterval = 1
-                            });
+                                WeeksInterval = (short)SelectedValue(IntervalCombo, 1)
+                            };
                             break;
-                        case "Monthly":
-                            td.Triggers.Add(new MonthlyTrigger
+
+                        case 3:
+                            trigger = new MonthlyTrigger
                             {
                                 StartBoundary = startBoundary,
-                                DaysOfMonth = new int[] { startDate.Day }
-                            });
+                                DaysOfMonth = new[] { startDate.Day },
+                                // Left implicit this would depend on the library default;
+                                // an empty month set means the trigger never fires.
+                                MonthsOfYear = MonthsOfTheYear.AllMonths
+                            };
                             break;
+
+                        case 4:
+                            trigger = new LogonTrigger
+                            {
+                                // Without this the trigger means "any user", which only an
+                                // administrator may register; scoped to the current account
+                                // it registers normally.
+                                UserId = WindowsIdentity.GetCurrent().Name
+                            };
+                            break;
+
+                        case 5:
+                            trigger = new BootTrigger();
+                            break;
+
+                        case 6:
+                            trigger = new IdleTrigger();
+                            break;
+
+                        case 7:
+                            trigger = new RegistrationTrigger();
+                            break;
+
                         default:
-                            td.Triggers.Add(new TimeTrigger { StartBoundary = startBoundary });
+                            trigger = new TimeTrigger { StartBoundary = startBoundary };
                             break;
                     }
+
+                    // Repeat within the scheduled window. Task Scheduler requires the
+                    // duration to exceed the interval; zero duration means indefinitely.
+                    if (RepetitionCheckBox.IsChecked.GetValueOrDefault())
+                    {
+                        var interval = SelectedValue(RepetitionIntervalCombo, TimeSpan.Zero);
+                        var duration = SelectedValue(RepetitionDurationCombo, TimeSpan.Zero);
+
+                        if (interval > TimeSpan.Zero)
+                        {
+                            trigger.Repetition.Interval = interval;
+                            trigger.Repetition.Duration =
+                                duration > interval ? duration : TimeSpan.Zero;
+                        }
+                    }
+
+                    if (ExpiresCheckBox.IsChecked.GetValueOrDefault() &&
+                        ExpiryDatePicker.SelectedDate.HasValue)
+                    {
+                        var expiry = ExpiryDatePicker.SelectedDate.Value.Date.AddDays(1).AddSeconds(-1);
+                        if (expiry > startBoundary)
+                        {
+                            trigger.EndBoundary = expiry;
+                        }
+                    }
+
+                    td.Triggers.Add(trigger);
 
                     // Configure task settings
                     td.Settings.Enabled = !DisableTaskCheckBox.IsChecked.GetValueOrDefault();
@@ -438,6 +639,39 @@ namespace DriveSync.WPF.Views
                     // Network and idle settings
                     td.Settings.RunOnlyIfIdle = RunOnlyIfIdleCheckBox.IsChecked.GetValueOrDefault();
                     td.Settings.RunOnlyIfNetworkAvailable = RunOnlyIfNetworkAvailableCheckBox.IsChecked.GetValueOrDefault();
+
+                    // Assigned unconditionally. These two default to true in Task Scheduler,
+                    // so the old "only write it when the box is ticked" approach meant
+                    // unticking them changed nothing and the task still refused to run on
+                    // battery. Using the typed properties also removes the XML round trip.
+                    td.Settings.DisallowStartIfOnBatteries = OnACPowerCheckBox.IsChecked.GetValueOrDefault();
+                    td.Settings.StopIfGoingOnBatteries = StopOnBatteryCheckBox.IsChecked.GetValueOrDefault();
+                    td.Settings.WakeToRun = WakeToRunCheckBox.IsChecked.GetValueOrDefault();
+
+                    // These three were named in XAML but never read, so ticking them did nothing.
+                    td.Settings.StartWhenAvailable = StartWhenAvailableCheckBox.IsChecked.GetValueOrDefault();
+                    td.Settings.AllowDemandStart = AllowDemandStartCheckBox.IsChecked.GetValueOrDefault();
+                    td.Settings.AllowHardTerminate = ForceKillCheckBox.IsChecked.GetValueOrDefault();
+
+                    // Idle behaviour that pairs with "run only when idle".
+                    td.Settings.IdleSettings.StopOnIdleEnd = StopOnIdleEndCheckBox.IsChecked.GetValueOrDefault();
+                    td.Settings.IdleSettings.RestartOnIdle = RestartOnIdleCheckBox.IsChecked.GetValueOrDefault();
+
+                    td.Settings.Priority = SelectedValue(PriorityCombo, ProcessPriorityClass.BelowNormal);
+
+                    // RestartCount is only accepted alongside RestartInterval.
+                    if (RestartOnFailureCheckBox.IsChecked.GetValueOrDefault())
+                    {
+                        td.Settings.RestartInterval = SelectedValue(RestartIntervalCombo, TimeSpan.FromMinutes(5));
+                        td.Settings.RestartCount = SelectedValue(RestartCountCombo, 3);
+                    }
+
+                    // Only meaningful for a task that expires, so it is tied to the end date.
+                    if (DeleteExpiredCheckBox.IsChecked.GetValueOrDefault() &&
+                        ExpiresCheckBox.IsChecked.GetValueOrDefault())
+                    {
+                        td.Settings.DeleteExpiredTaskAfter = TimeSpan.FromDays(30);
+                    }
 
                     if (RunOnlyIfIdleCheckBox.IsChecked.GetValueOrDefault() &&
                         IdleDurationCombo.SelectedItem is ComboBoxItem selectedItem &&
@@ -463,38 +697,6 @@ namespace DriveSync.WPF.Views
                         td.Settings.ExecutionTimeLimit = TimeSpan.FromMinutes(limitMins);
                     }
 
-                    // Safely modify XML for power and battery settings
-                    try
-                    {
-                        var taskXml = XDocument.Parse(td.XmlText);
-                        XNamespace ns = taskXml.Root.Name.Namespace;
-
-                        var settingsElement = taskXml.Descendants(ns + "Settings").FirstOrDefault();
-                        if (settingsElement != null)
-                        {
-                            // Power settings
-                            if (OnACPowerCheckBox.IsChecked.GetValueOrDefault())
-                            {
-                                AddOrUpdateXmlElement(settingsElement, ns, "DisallowStartIfOnBatteries", "true");
-                            }
-                            if (StopOnBatteryCheckBox.IsChecked.GetValueOrDefault())
-                            {
-                                AddOrUpdateXmlElement(settingsElement, ns, "StopIfGoingOnBatteries", "true");
-                            }
-                            if (WakeToRunCheckBox.IsChecked.GetValueOrDefault())
-                            {
-                                AddOrUpdateXmlElement(settingsElement, ns, "WakeToRun", "true");
-                            }
-                        }
-
-                        // Update the task definition with modified XML
-                        td.XmlText = taskXml.ToString();
-                    }
-                    catch (Exception xmlEx)
-                    {
-                        _logger.LogError(xmlEx, "Error modifying task XML for power settings");
-                    }
-
                     // Determine command verb
                     string commandVerb = SelectedSyncMode.Value switch
                     {
@@ -504,16 +706,51 @@ namespace DriveSync.WPF.Views
                         _ => "sync"
                     };
 
-                    // Create log file path in the same directory as rclone
-                    string logPath = Path.Combine(Path.GetDirectoryName(rclonePath), "rclone_task.log");
+                    // The log lives beside the app's own data, not next to rclone.exe:
+                    // that directory is often read-only (Program Files), which used to make
+                    // the whole scheduled command fail before the sync even started.
+                    string logDirectory = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "DriveSync",
+                        "Logs");
+                    Directory.CreateDirectory(logDirectory);
+                    // One log per schedule rather than one shared by all of them, so a run
+                    // can be read back and reported without untangling it from the others.
+                    string logPath = Path.Combine(
+                        logDirectory, "ScheduledSync-" + taskName + ".log");
 
-                    // Construct PowerShell command
-                    string psScript = $"-WindowStyle Hidden -Command \"& {{& '{rclonePath}' {commandVerb} '{SelectedSourceRemote}:{SourcePath.TrimStart('/')}' '{SelectedTargetRemote}:{TargetPath.TrimStart('/')}' --progress --stats-one-line --stats 1s --quiet > '{logPath}' 2>&1}}\"";
+                    // The same arguments a sync started from the window would get, so an
+                    // unattended run keeps the delete limit, the copies of replaced files and
+                    // the bandwidth settings instead of running with none of them.
+                    var arguments = _rcloneService.BuildSyncArguments(
+                        SelectedSourceRemote,
+                        SourcePath.TrimStart('/'),
+                        SelectedTargetRemote,
+                        TargetPath.TrimStart('/'),
+                        SelectedSyncMode.Value,
+                        dryRun: false,
+                        backupFolderName: taskName).ToList();
 
-                    // Add PowerShell action
+                    arguments.Add("--log-file");
+                    arguments.Add(logPath);
+                    arguments.Add("--log-level");
+                    arguments.Add("INFO");
+                    arguments.Add("--stats");
+                    arguments.Add("1m");
+                    arguments.Add("--stats-one-line");
+
+                    // Windows starts rclone itself. Nothing interprets this line but the
+                    // argument parser every Windows program shares, so no shell is involved
+                    // at any point: not to build it, not to run it. A scheduled task that
+                    // launches a shell is also the shape endpoint protection scores on, which
+                    // is worth avoiding in an application people install on their own machine.
+                    string commandLine = WindowsCommandLine.For(arguments);
+
+                    _logger.LogInformation($"Scheduled task will run: {rclonePath} {commandLine}");
+
                     td.Actions.Add(new ExecAction(
-                        "powershell.exe",
-                        psScript,
+                        rclonePath,
+                        commandLine,
                         Path.GetDirectoryName(rclonePath)
                     ));
 
@@ -540,6 +777,26 @@ namespace DriveSync.WPF.Views
                     Close();
                 }
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogError(ex, "Scheduled task creation denied");
+
+                ThemedMessageBox.Show(
+                    LocalizationManager.Instance["TaskNeedsAdminRights"],
+                    LocalizationManager.Instance["Error"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            catch (Exception ex) when ((uint)ex.HResult == 0x80070005)
+            {
+                _logger.LogError(ex, "Scheduled task creation denied");
+
+                ThemedMessageBox.Show(
+                    LocalizationManager.Instance["TaskNeedsAdminRights"],
+                    LocalizationManager.Instance["Error"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Exception during scheduled task creation");
@@ -552,20 +809,6 @@ namespace DriveSync.WPF.Views
                 );
             }
         }
-        // Helper method to safely add or update XML elements
-        private void AddOrUpdateXmlElement(XElement parentElement, XNamespace ns, string elementName, string value)
-        {
-            var existingElement = parentElement.Element(ns + elementName);
-            if (existingElement != null)
-            {
-                existingElement.Value = value;
-            }
-            else
-            {
-                parentElement.Add(new XElement(ns + elementName, value));
-            }
-        }
-
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = false;

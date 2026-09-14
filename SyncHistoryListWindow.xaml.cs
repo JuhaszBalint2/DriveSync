@@ -4,6 +4,8 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using DriveSync.WPF.ViewModels;
 
+using DriveSync.WPF.Localization;
+
 namespace DriveSync.WPF.Views
 {
     public partial class SyncHistoryListWindow : ModernWindowBase
@@ -27,7 +29,7 @@ namespace DriveSync.WPF.Views
         {
             if (historyItem == null || string.IsNullOrWhiteSpace(historyItem.Log))
             {
-                MessageBox.Show("No log available for this sync.", "Sync Log", MessageBoxButton.OK, MessageBoxImage.Information);
+                ThemedMessageBox.Show(LocalizationManager.Instance["NoLogForSync"], LocalizationManager.Instance["SyncLogTitle"], MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
