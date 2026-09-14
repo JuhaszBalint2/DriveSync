@@ -6,6 +6,8 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Diagnostics;
 
+using DriveSync.WPF.Localization;
+
 namespace DriveSync.WPF.Views
 {
     public partial class LogViewerWindow : ModernWindowBase
@@ -161,12 +163,12 @@ namespace DriveSync.WPF.Views
             try
             {
                 Clipboard.SetText(_rawLog);
-                MessageBox.Show("Log copied to clipboard.", "Success",
+                ThemedMessageBox.Show(LocalizationManager.Instance["LogCopied"], LocalizationManager.Instance["Success"],
                               MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to copy log: {ex.Message}", "Error",
+                ThemedMessageBox.Show(string.Format(LocalizationManager.Instance["LogCopyFailed"], ex.Message), LocalizationManager.Instance["Error"],
                               MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -185,12 +187,12 @@ namespace DriveSync.WPF.Views
                 try
                 {
                     File.WriteAllText(dialog.FileName, _rawLog);
-                    MessageBox.Show("Log exported successfully.", "Success",
+                    ThemedMessageBox.Show(LocalizationManager.Instance["LogExported"], LocalizationManager.Instance["Success"],
                                   MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"Failed to export log: {ex.Message}", "Error",
+                    ThemedMessageBox.Show(string.Format(LocalizationManager.Instance["LogExportFailed"], ex.Message), LocalizationManager.Instance["Error"],
                                   MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }

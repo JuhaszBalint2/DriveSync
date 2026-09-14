@@ -771,7 +771,7 @@ namespace DriveSync.WPF.Views
                             ? "Initialization Error"
                             : "Inicializálási hiba";
 
-                        MessageBox.Show(
+                        ThemedMessageBox.Show(
                             messageText,
                             messageTitle,
                             MessageBoxButton.OK,
@@ -795,7 +795,7 @@ namespace DriveSync.WPF.Views
                         ? "Download Error"
                         : "Letöltési hiba";
 
-                    MessageBox.Show(
+                    ThemedMessageBox.Show(
                         messageText,
                         messageTitle,
                         MessageBoxButton.OK,
@@ -819,7 +819,7 @@ namespace DriveSync.WPF.Views
                     ? "Download Error"
                     : "Letöltési hiba";
 
-                MessageBox.Show(
+                ThemedMessageBox.Show(
                     messageText,
                     messageTitle,
                     MessageBoxButton.OK,
