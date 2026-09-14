@@ -174,6 +174,37 @@ namespace DriveSync.WPF.Views
             ApplyToSelected(task => task.Enabled = enable, enable ? "TaskEnabled" : "TaskDisabled");
         }
 
+        /// <summary>
+        /// Opens a schedule so it can be changed, rather than deleted and built again.
+        ///
+        /// Rebuilding meant re-entering every answer, from the folders down to whether it
+        /// may run on battery, to change the time by an hour, and the schedule lost its
+        /// record of what it had done in the process.
+        /// </summary>
+        private void EditButton_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = SelectedTask;
+
+            if (selected == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var window = new ScheduledSyncWindow(selected.Name) { Owner = this };
+
+                if (window.ShowDialog() == true)
+                {
+                    LoadTasks();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Could not open the schedule {Task}", selected.Name);
+            }
+        }
+
         private void DeleteButton_Click(object sender, RoutedEventArgs e)
         {
             var selected = SelectedTask;

@@ -224,6 +224,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "UnexpectedErrorTitle", "Something went wrong");
             SafeAddTranslation(englishTranslations, "RemoteMissingMembers", "Missing part: {0}");
             SafeAddTranslation(englishTranslations, "RemoteTypeLocalFolder", "A folder on this PC");
+            SafeAddTranslation(englishTranslations, "TaskEdit", "Change");
+            SafeAddTranslation(englishTranslations, "EditScheduleTitle", "Change this schedule");
+            SafeAddTranslation(englishTranslations, "ScheduledTaskUpdatedSuccessfully", "The schedule \"{0}\" has been changed.");
+            SafeAddTranslation(englishTranslations, "ScheduleNotEditable", "This schedule was made by an earlier version, which kept nothing to reopen it with. Delete it and make it again to be able to change it later.");
             SafeAddTranslation(englishTranslations, "RemoteTypeLocalFolderDescription", "Somewhere on this computer, so it can be copied to or from a cloud account.");
             SafeAddTranslation(englishTranslations, "FieldFolderOnThisPc", "Folder");
             SafeAddTranslation(englishTranslations, "BrowseThisPc", "Choose...");
@@ -964,6 +968,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "UnexpectedErrorTitle", "Váratlan hiba");
             SafeAddTranslation(hungarianTranslations, "RemoteMissingMembers", "Hiányzó rész: {0}");
             SafeAddTranslation(hungarianTranslations, "RemoteTypeLocalFolder", "Mappa ezen a gépen");
+            SafeAddTranslation(hungarianTranslations, "TaskEdit", "Módosítás");
+            SafeAddTranslation(hungarianTranslations, "EditScheduleTitle", "Ütemezés módosítása");
+            SafeAddTranslation(hungarianTranslations, "ScheduledTaskUpdatedSuccessfully", "A(z) \"{0}\" ütemezés módosítva.");
+            SafeAddTranslation(hungarianTranslations, "ScheduleNotEditable", "Ezt az ütemezést egy korábbi verzió készítette, amely nem őrzött meg semmit az újranyitásához. Törölje és hozza létre újra, hogy később módosítható legyen.");
             SafeAddTranslation(hungarianTranslations, "RemoteTypeLocalFolderDescription", "Egy hely ezen a számítógépen, hogy felhőfiókba vagy onnan másolhasson.");
             SafeAddTranslation(hungarianTranslations, "FieldFolderOnThisPc", "Mappa");
             SafeAddTranslation(hungarianTranslations, "BrowseThisPc", "Tallózás...");

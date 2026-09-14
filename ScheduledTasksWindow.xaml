@@ -1,4 +1,4 @@
-<views:ModernWindowBase
+﻿<views:ModernWindowBase
     x:Class="DriveSync.WPF.Views.ScheduledTasksWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -101,6 +101,12 @@
                         MinWidth="92" Height="30" Padding="10,4" Margin="0,0,7,0"
                         IsEnabled="{Binding HasSelection}"
                         Click="ToggleEnabledButton_Click"/>
+                <Button x:Name="EditButton"
+                        Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TaskEdit]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        Margin="0,0,8,0"
+                        IsEnabled="{Binding HasSelection}"
+                        Click="EditButton_Click"/>
                 <Button x:Name="DeleteButton"
                         Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TaskDelete]}"
                         Style="{DynamicResource ButtonBaseStyle}"

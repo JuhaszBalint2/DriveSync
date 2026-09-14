@@ -19,6 +19,7 @@ using DriveSync.WPF.ViewModels;
 using DriveSync.WPF.Localization;
 using DriveSync.WPF.Services;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace DriveSync.WPF.Views
@@ -88,6 +89,29 @@ namespace DriveSync.WPF.Views
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
         // Constructor
+        /// <summary>The schedule being changed, or null when a new one is being made.</summary>
+        private string _editingTask;
+
+        /// <summary>
+        /// Opens an existing schedule for changing.
+        ///
+        /// Everything the form was filled in with is restored, because the schedule carries
+        /// it: a snapshot of the form is stored alongside the task when it is made. Working
+        /// it back out of the task instead would mean reading a trigger, a repetition, an
+        /// expiry and a command line and guessing which boxes produced them, and a wrong
+        /// guess silently changes a schedule the user believed they were only retiming.
+        /// </summary>
+        public ScheduledSyncWindow(string taskName)
+            : this(string.Empty, string.Empty, string.Empty, string.Empty, SyncType.Mirror)
+        {
+            _editingTask = taskName;
+
+            Title = LocalizationManager.Instance["EditScheduleTitle"];
+            CreateTaskButton.Content = LocalizationManager.Instance["SaveChanges"];
+
+            Loaded += (_, _) => RestoreFrom(taskName);
+        }
+
         public ScheduledSyncWindow(string initialSourceRemote, string initialSourcePath,
             string initialTargetRemote, string initialTargetPath, SyncType initialSyncType)
         {
@@ -533,8 +557,9 @@ namespace DriveSync.WPF.Views
                     // Create new task definition
                     var td = ts.NewTask();
 
-                    // Set basic task properties
-                    string taskName = CreateDescriptiveTaskName();
+                    // A schedule being changed keeps its own name, so it is replaced rather
+                    // than joined by a second copy of itself.
+                    string taskName = _editingTask ?? CreateDescriptiveTaskName();
                     td.RegistrationInfo.Description = $"Scheduled DriveSync ({SelectedSyncMode.Value}) from {SelectedSourceRemote}:{SourcePath} to {SelectedTargetRemote}:{TargetPath}";
                     td.Principal.LogonType = TaskLogonType.InteractiveToken;
                     td.Principal.RunLevel = RunHighestPrivilegesCheckBox.IsChecked.GetValueOrDefault()
@@ -755,19 +780,27 @@ namespace DriveSync.WPF.Views
                     ));
 
                     // Register the task
+                    // What the form was filled in with, kept with the schedule so it can be
+                    // opened and changed later without anything being inferred.
+                    td.Data = SnapshotForm();
+
                     ts.RootFolder.RegisterTaskDefinition(
                         taskName,
                         td,
-                        TaskCreation.Create,
+                        _editingTask == null ? TaskCreation.Create : TaskCreation.CreateOrUpdate,
                         null,
                         null,
                         TaskLogonType.InteractiveToken
                     );
 
-                    _logger.LogInformation($"Task {taskName} created successfully");
+                    _logger.LogInformation($"Task {taskName} written successfully");
 
                     ThemedMessageBox.Show(
-                        string.Format(LocalizationManager.Instance["ScheduledTaskCreatedSuccessfully"], taskName),
+                        string.Format(
+                            LocalizationManager.Instance[_editingTask == null
+                                ? "ScheduledTaskCreatedSuccessfully"
+                                : "ScheduledTaskUpdatedSuccessfully"],
+                            taskName),
                         LocalizationManager.Instance["Success"],
                         MessageBoxButton.OK,
                         MessageBoxImage.Information
@@ -809,6 +842,150 @@ namespace DriveSync.WPF.Views
                 );
             }
         }
+        /// <summary>
+        /// Everything the form is set to, as text.
+        ///
+        /// Written generically over the window's own named controls rather than field by
+        /// field, so a control added to the form later is carried along without anyone
+        /// having to remember to add it here as well. Controls inside a style's template are
+        /// not reached: this walks what the window itself contains.
+        /// </summary>
+        private string SnapshotForm()
+        {
+            var state = new Dictionary<string, string>
+            {
+                ["source"] = SelectedSourceRemote ?? string.Empty,
+                ["sourcePath"] = SourcePath ?? string.Empty,
+                ["target"] = SelectedTargetRemote ?? string.Empty,
+                ["targetPath"] = TargetPath ?? string.Empty,
+                ["mode"] = (SelectedSyncMode?.Value ?? SyncType.Mirror).ToString()
+            };
+
+            foreach (var element in NamedElements(this))
+            {
+                switch (element)
+                {
+                    case CheckBox box:
+                        state["check:" + box.Name] = box.IsChecked.GetValueOrDefault() ? "1" : "0";
+                        break;
+
+                    case ComboBox combo:
+                        state["pick:" + combo.Name] =
+                            combo.SelectedIndex.ToString(CultureInfo.InvariantCulture);
+                        break;
+
+                    case DatePicker picker:
+                        state["date:" + picker.Name] = picker.SelectedDate.HasValue
+                            ? picker.SelectedDate.Value.ToString("O", CultureInfo.InvariantCulture)
+                            : string.Empty;
+                        break;
+                }
+            }
+
+            return JsonSerializer.Serialize(state);
+        }
+
+        /// <summary>Puts the form back the way it was when this schedule was made.</summary>
+        private void RestoreFrom(string taskName)
+        {
+            Dictionary<string, string> state = null;
+
+            try
+            {
+                using var service = new TaskService();
+                var task = service.GetTask(taskName);
+
+                if (!string.IsNullOrWhiteSpace(task?.Definition?.Data))
+                {
+                    state = JsonSerializer.Deserialize<Dictionary<string, string>>(
+                        task.Definition.Data);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read the schedule {Task}", taskName);
+            }
+
+            if (state == null)
+            {
+                // Made by a version that kept nothing to reopen. Rebuilding the form from
+                // the task itself would be guesswork, and a wrong guess would quietly change
+                // a schedule that works.
+                ThemedMessageBox.Show(
+                    LocalizationManager.Instance["ScheduleNotEditable"],
+                    LocalizationManager.Instance["EditScheduleTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+
+                DialogResult = false;
+                Close();
+                return;
+            }
+
+            if (state.TryGetValue("source", out var source)) SelectedSourceRemote = source;
+            if (state.TryGetValue("sourcePath", out var sourcePath)) SourcePath = sourcePath;
+            if (state.TryGetValue("target", out var target)) SelectedTargetRemote = target;
+            if (state.TryGetValue("targetPath", out var targetPath)) TargetPath = targetPath;
+
+            if (state.TryGetValue("mode", out var mode) &&
+                Enum.TryParse<SyncType>(mode, out var syncType))
+            {
+                SelectedSyncMode = AvailableSyncModes.FirstOrDefault(m => m.Value == syncType)
+                                   ?? SelectedSyncMode;
+            }
+
+            foreach (var element in NamedElements(this))
+            {
+                switch (element)
+                {
+                    case CheckBox box when state.TryGetValue("check:" + box.Name, out var ticked):
+                        box.IsChecked = ticked == "1";
+                        break;
+
+                    case ComboBox combo when state.TryGetValue("pick:" + combo.Name, out var index):
+                        if (int.TryParse(index, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) &&
+                            at >= 0 && at < combo.Items.Count)
+                        {
+                            combo.SelectedIndex = at;
+                        }
+                        break;
+
+                    case DatePicker picker when state.TryGetValue("date:" + picker.Name, out var date):
+                        picker.SelectedDate = DateTime.TryParse(
+                            date, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var when)
+                            ? when
+                            : null;
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The window's own named controls. The logical tree is walked rather than the visual
+        /// one so that the named parts inside control templates, of which the styles here have
+        /// many, are left alone.
+        /// </summary>
+        private static IEnumerable<FrameworkElement> NamedElements(DependencyObject parent)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(parent))
+            {
+                if (child is not DependencyObject node)
+                {
+                    continue;
+                }
+
+                if (node is FrameworkElement element && !string.IsNullOrEmpty(element.Name))
+                {
+                    yield return element;
+                }
+
+                foreach (var descendant in NamedElements(node))
+                {
+                    yield return descendant;
+                }
+            }
+        }
+
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = false;

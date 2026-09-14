@@ -1063,7 +1063,8 @@
         <StackPanel Grid.Row="2" 
                     Orientation="Horizontal"
                     HorizontalAlignment="Right">
-            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateTask]}"
+            <Button x:Name="CreateTaskButton"
+                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateTask]}"
                     Style="{DynamicResource ButtonBaseStyle}"
                     MinWidth="102"
                     Width="Auto"
