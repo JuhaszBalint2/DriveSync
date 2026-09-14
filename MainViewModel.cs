@@ -93,6 +93,7 @@ namespace DriveSync.WPF.ViewModels
                 SyncType.Mirror => LocalizationManager.Instance["SyncModeOption1"],
                 SyncType.Backup => LocalizationManager.Instance["SyncModeOption2"],
                 SyncType.Move => LocalizationManager.Instance["SyncModeOption3"],
+                SyncType.TwoWay => LocalizationManager.Instance["SyncModeOption4"],
                 _ => DisplayName
             };
 
@@ -101,6 +102,7 @@ namespace DriveSync.WPF.ViewModels
                 SyncType.Mirror => LocalizationManager.Instance["SyncModeOption1Detail"],
                 SyncType.Backup => LocalizationManager.Instance["SyncModeOption2Detail"],
                 SyncType.Move => LocalizationManager.Instance["SyncModeOption3Detail"],
+                SyncType.TwoWay => LocalizationManager.Instance["SyncModeOption4Detail"],
                 _ => Description
             };
 
@@ -108,6 +110,7 @@ namespace DriveSync.WPF.ViewModels
             {
                 SyncType.Mirror => LocalizationManager.Instance["SyncModeWarningDeletes"],
                 SyncType.Move => LocalizationManager.Instance["SyncModeWarningEmptiesSource"],
+                SyncType.TwoWay => LocalizationManager.Instance["SyncModeWarningTwoWay"],
                 _ => string.Empty
             };
         }
@@ -386,6 +389,7 @@ namespace DriveSync.WPF.ViewModels
                 {
                     SyncType.Mirror => "SummaryMirror",
                     SyncType.Move => "SummaryMove",
+                    SyncType.TwoWay => "SummaryTwoWay",
                     _ => "SummaryCopy"
                 };
 
@@ -409,6 +413,7 @@ namespace DriveSync.WPF.ViewModels
                 {
                     SyncType.Mirror => LocalizationManager.Instance["ConsequenceMirror"],
                     SyncType.Move => LocalizationManager.Instance["ConsequenceMove"],
+                    SyncType.TwoWay => LocalizationManager.Instance["ConsequenceTwoWay"],
                     _ => LocalizationManager.Instance["ConsequenceCopy"]
                 };
             }
@@ -1012,7 +1017,8 @@ namespace DriveSync.WPF.ViewModels
             {
                 new SyncTypeOption { DisplayName = LocalizationManager.Instance["SyncModeOption2"], Value = SyncType.Backup },
                 new SyncTypeOption { DisplayName = LocalizationManager.Instance["SyncModeOption1"], Value = SyncType.Mirror },
-                new SyncTypeOption { DisplayName = LocalizationManager.Instance["SyncModeOption3"], Value = SyncType.Move }
+                new SyncTypeOption { DisplayName = LocalizationManager.Instance["SyncModeOption3"], Value = SyncType.Move },
+                new SyncTypeOption { DisplayName = LocalizationManager.Instance["SyncModeOption4"], Value = SyncType.TwoWay }
             };
 
             foreach (var mode in AvailableSyncModes)
@@ -1732,14 +1738,55 @@ namespace DriveSync.WPF.ViewModels
                 _syncCancellationTokenSource = new CancellationTokenSource();
                 var progress = new Progress<SyncProgress>(OnSyncProgress);
 
-                string syncLog = await _rcloneService.SyncDirectories(
-                    SelectedSourceRemote,
-                    SourcePath,
-                    SelectedTargetRemote,
-                    TargetPath,
-                    SelectedSyncMode.Value,
-                    progress,
-                    _syncCancellationTokenSource.Token);
+                string syncLog;
+
+                try
+                {
+                    syncLog = await _rcloneService.SyncDirectories(
+                        SelectedSourceRemote,
+                        SourcePath,
+                        SelectedTargetRemote,
+                        TargetPath,
+                        SelectedSyncMode.Value,
+                        progress,
+                        _syncCancellationTokenSource.Token);
+                }
+                catch (Exception ex) when (
+                    SelectedSyncMode.Value == SyncType.TwoWay &&
+                    RcloneService.NeedsTwoWayFirstRun(ex.Message))
+                {
+                    // These two places have never been synced both ways together, so rclone
+                    // has no record of how they looked last time and cannot tell a new file
+                    // from a deleted one. The first run has to make them match, which means
+                    // deciding what "match" means, so it is put to the user rather than
+                    // assumed. Nothing has been changed at this point.
+                    var answer = ThemedMessageBox.Show(
+                        string.Format(
+                            LocalizationManager.Instance["TwoWayFirstRunQuestion"],
+                            SelectedSourceRemote,
+                            SelectedTargetRemote),
+                        LocalizationManager.Instance["TwoWayFirstRunTitle"],
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+
+                    if (answer != MessageBoxResult.Yes)
+                    {
+                        StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                        StatusIndicatorBrush = ColorSkip;
+                        return;
+                    }
+
+                    syncLog = await _rcloneService.SyncDirectories(
+                        SelectedSourceRemote,
+                        SourcePath,
+                        SelectedTargetRemote,
+                        TargetPath,
+                        SelectedSyncMode.Value,
+                        progress,
+                        _syncCancellationTokenSource.Token,
+                        dryRun: false,
+                        twoWayFirstRun: true);
+                }
 
                 var historyItem = new SyncHistoryItem
                 {
@@ -1926,6 +1973,20 @@ namespace DriveSync.WPF.ViewModels
         [RelayCommand]
         private void ScheduleSync()
         {
+            // A two way sync has to be run once with someone watching, because its first run
+            // for a pair of places asks a question only a person can answer. Until that has
+            // happened there is nothing for an unattended run to build on, so it is not
+            // offered rather than being offered and failing at three in the morning.
+            if (SelectedSyncMode?.Value == SyncType.TwoWay)
+            {
+                ThemedMessageBox.Show(
+                    LocalizationManager.Instance["TwoWayNotSchedulable"],
+                    LocalizationManager.Instance["ScheduleSync"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
             var scheduleWindow = new ScheduledSyncWindow(
                 SelectedSourceRemote,
                 SourcePath,

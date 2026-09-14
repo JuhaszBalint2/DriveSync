@@ -1319,8 +1319,18 @@ namespace DriveSync.Infrastructure.Services
             string targetPath,
             SyncType syncType,
             bool dryRun = false,
-            string? backupFolderName = null)
+            string? backupFolderName = null,
+            bool twoWayFirstRun = false)
         {
+            if (syncType == SyncType.TwoWay)
+            {
+                return BuildTwoWayArguments(
+                    $"{sourceRemote}:{sourcePath}",
+                    $"{targetRemote}:{targetPath}",
+                    dryRun,
+                    twoWayFirstRun);
+            }
+
             var commandVerb = syncType switch
             {
                 SyncType.Mirror => "sync",
@@ -1348,6 +1358,91 @@ namespace DriveSync.Infrastructure.Services
             return arguments;
         }
 
+        /// <summary>
+        /// What rclone is asked for a two way sync, which is deliberately not the same set of
+        /// settings as a one way one.
+        ///
+        /// bisync is a different command with its own rules. Keeping replaced files is
+        /// expressed differently there, and its limit on deletions is a percentage rather
+        /// than a count, so passing this application's number would read as a percentage and
+        /// quietly remove the protection instead of applying it. Only the settings that mean
+        /// the same thing to bisync are passed, and its own safeguards are left in place.
+        /// </summary>
+        private List<string> BuildTwoWayArguments(
+            string firstPath,
+            string secondPath,
+            bool dryRun,
+            bool firstRun)
+        {
+            var arguments = new List<string> { "bisync", firstPath, secondPath };
+
+            if (dryRun)
+            {
+                arguments.Add("--dry-run");
+            }
+
+            if (firstRun)
+            {
+                // Makes the two sides match and writes down the result, so that from then on
+                // rclone can tell a file that was added from one that was deleted. It is
+                // asked for explicitly, by the user, once per pair of places.
+                arguments.Add("--resync");
+            }
+
+            AppSettings settings;
+            try
+            {
+                settings = AppSettings.Load();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
+                return arguments;
+            }
+
+            arguments.Add("--transfers");
+            arguments.Add(settings.MaxTransfers.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--checkers");
+            arguments.Add(settings.CheckerThreads.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--retries");
+            arguments.Add(settings.RetryCount.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--contimeout");
+            arguments.Add(settings.ConnectTimeout.ToString(CultureInfo.InvariantCulture) + "s");
+
+            if (!string.IsNullOrWhiteSpace(settings.BandwidthSchedule))
+            {
+                arguments.Add("--bwlimit");
+                arguments.Add(settings.BandwidthSchedule.Trim());
+            }
+            else if (settings.BandwidthLimit > 0)
+            {
+                arguments.Add("--bwlimit");
+                arguments.Add(settings.BandwidthLimit.ToString(CultureInfo.InvariantCulture) + "M");
+            }
+
+            foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
+            {
+                arguments.Add("--exclude");
+                arguments.Add(pattern.Trim());
+            }
+
+            foreach (var pattern in settings.IncludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
+            {
+                arguments.Add("--include");
+                arguments.Add(pattern.Trim());
+            }
+
+            return arguments;
+        }
+
+        /// <summary>
+        /// Whether a two way sync stopped because it has never been run for these two places
+        /// and has no record of their previous state to compare against.
+        /// </summary>
+        public static bool NeedsTwoWayFirstRun(string message) =>
+            !string.IsNullOrEmpty(message) &&
+            message.IndexOf("--resync", StringComparison.OrdinalIgnoreCase) >= 0;
+
         public async Task<string> SyncDirectories(
             string sourceRemote,
             string sourcePath,
@@ -1356,7 +1451,8 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             IProgress<SyncProgress> progress,
             CancellationToken cancellationToken,
-            bool dryRun = false)
+            bool dryRun = false,
+            bool twoWayFirstRun = false)
         {
             var sourceFullPath = $"{sourceRemote}:{sourcePath}";
             var targetFullPath = $"{targetRemote}:{targetPath}";
@@ -1366,6 +1462,7 @@ namespace DriveSync.Infrastructure.Services
                 SyncType.Mirror => "sync",
                 SyncType.Backup => "copy",
                 SyncType.Move => "move",
+                SyncType.TwoWay => "bisync",
                 _ => "sync"
             };
 
@@ -1373,7 +1470,8 @@ namespace DriveSync.Infrastructure.Services
             // ending in a backslash used to escape its own closing quote and merge into the
             // next argument, which could send the transfer somewhere else entirely.
             var arguments = BuildSyncArguments(
-                sourceRemote, sourcePath, targetRemote, targetPath, syncType, dryRun).ToList();
+                sourceRemote, sourcePath, targetRemote, targetPath, syncType,
+                dryRun, null, twoWayFirstRun).ToList();
 
             // Only this run reports progress as it goes; a scheduled one has nobody to report
             // to and writes a log instead.

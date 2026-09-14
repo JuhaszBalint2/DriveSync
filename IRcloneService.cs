@@ -8,7 +8,15 @@ namespace DriveSync.Infrastructure.Services
     {
         Mirror, // Uses rclone sync.
         Backup, // Uses rclone copy.
-        Move    // Uses rclone move.
+        Move,   // Uses rclone move.
+
+        /// <summary>
+        /// Both places end up holding the same files, whichever side a change was made on.
+        /// Uses rclone bisync, which keeps a record of the previous state so it can tell a
+        /// new file from a deleted one, and which therefore has to be told to establish that
+        /// record the first time a pair of places is used.
+        /// </summary>
+        TwoWay
     }
 
     public interface IRcloneService
@@ -137,7 +145,8 @@ namespace DriveSync.Infrastructure.Services
             string targetPath,
             SyncType syncType,
             bool dryRun = false,
-            string? backupFolderName = null);
+            string? backupFolderName = null,
+            bool twoWayFirstRun = false);
 
         Task<string> SyncDirectories(
             string sourceRemote,
@@ -147,6 +156,7 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             IProgress<SyncProgress> progress,
             CancellationToken cancellationToken,
-            bool dryRun = false);
+            bool dryRun = false,
+            bool twoWayFirstRun = false);
     }
 }

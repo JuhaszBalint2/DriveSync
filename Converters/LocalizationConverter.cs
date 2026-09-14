@@ -26,6 +26,7 @@ namespace DriveSync.WPF.Converters
             {
                 return syncType switch
                 {
+                    SyncType.TwoWay => LocalizationManager.Instance["SyncModeOption4"],
                     SyncType.Mirror => LocalizationManager.Instance["SyncModeOption1"],
                     SyncType.Backup => LocalizationManager.Instance["SyncModeOption2"],
                     SyncType.Move => LocalizationManager.Instance["SyncModeOption3"],
