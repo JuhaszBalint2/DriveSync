@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.Input;
 using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.Localization;
 using DriveSync.WPF.Services;
+using DriveSync.WPF.Views;
 using Microsoft.Extensions.Logging;
 
 namespace DriveSync.WPF.ViewModels
@@ -257,6 +258,7 @@ namespace DriveSync.WPF.ViewModels
         {
             OnPropertyChanged(nameof(SelectedPath));
             OnPropertyChanged(nameof(CanSelect));
+            OnPropertyChanged(nameof(HasSelection));
             _ = UpdatePreviewAsync(value);
         }
 
@@ -288,6 +290,230 @@ namespace DriveSync.WPF.ViewModels
             if (item != null && item.IsDir)
             {
                 await NavigateAsync(item.FullPath);
+            }
+        }
+
+        //
+        // Working with the files themselves, rather than only choosing among them.
+        //
+        // Everything here goes through rclone, so it works the same on every kind of
+        // storage: a network share, a cloud account, a folder on this computer. Anything
+        // that removes or overwrites asks first and names what it is about to act on,
+        // because the browser is also a picker and a stray click should not cost a file.
+        //
+
+        /// <summary>True when something is highlighted that can be acted on.</summary>
+        public bool HasSelection => SelectedItem != null;
+
+        [RelayCommand]
+        private async Task NewFolder()
+        {
+            var taken = new HashSet<string>(
+                Items.Select(i => i.Name), StringComparer.OrdinalIgnoreCase);
+
+            var prompt = new TextPromptDialog(
+                LocalizationManager.Instance["NewFolderTitle"],
+                LocalizationManager.Instance["NewFolderCreate"],
+                complain: name => taken.Contains(name)
+                    ? LocalizationManager.Instance["NameAlreadyUsed"]
+                    : null)
+            {
+                Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            };
+
+            if (prompt.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var path = string.IsNullOrEmpty(CurrentPath)
+                ? prompt.Answer
+                : CurrentPath.TrimEnd('/') + "/" + prompt.Answer;
+
+            await RunFileOperation(
+                () => _rcloneService.CreateFolder(_remoteName, path, CancellationToken.None),
+                string.Format(LocalizationManager.Instance["FolderCreated"], prompt.Answer));
+        }
+
+        [RelayCommand]
+        private async Task RenameSelected()
+        {
+            var item = SelectedItem;
+
+            if (item == null)
+            {
+                return;
+            }
+
+            var taken = new HashSet<string>(
+                Items.Where(i => i != item).Select(i => i.Name), StringComparer.OrdinalIgnoreCase);
+
+            var prompt = new TextPromptDialog(
+                LocalizationManager.Instance["RenameTitle"],
+                LocalizationManager.Instance["RenameAccept"],
+                item.Name,
+                complain: name => taken.Contains(name)
+                    ? LocalizationManager.Instance["NameAlreadyUsed"]
+                    : null)
+            {
+                Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            };
+
+            if (prompt.ShowDialog() != true || prompt.Answer == item.Name)
+            {
+                return;
+            }
+
+            await RunFileOperation(
+                () => _rcloneService.RenameEntry(
+                    _remoteName, item.FullPath, prompt.Answer, CancellationToken.None),
+                string.Format(LocalizationManager.Instance["Renamed"], item.Name, prompt.Answer));
+        }
+
+        [RelayCommand]
+        private async Task DeleteSelected()
+        {
+            var item = SelectedItem;
+
+            if (item == null)
+            {
+                return;
+            }
+
+            // A folder takes everything inside it, which is the part people do not picture,
+            // so it is said outright rather than left to be discovered.
+            var question = string.Format(
+                LocalizationManager.Instance[item.IsDir ? "DeleteFolderQuestion" : "DeleteFileQuestion"],
+                item.Name);
+
+            if (ThemedMessageBox.Show(
+                    question,
+                    LocalizationManager.Instance["DeleteTitle"],
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            await RunFileOperation(
+                () => _rcloneService.DeleteEntry(
+                    _remoteName, item.FullPath, item.IsDir, CancellationToken.None),
+                string.Format(LocalizationManager.Instance["Deleted"], item.Name));
+        }
+
+        [RelayCommand]
+        private async Task DownloadSelected()
+        {
+            var item = SelectedItem;
+
+            if (item == null)
+            {
+                return;
+            }
+
+            string destination;
+
+            if (item.IsDir)
+            {
+                var picker = new Microsoft.Win32.OpenFolderDialog
+                {
+                    Title = LocalizationManager.Instance["DownloadFolderTitle"]
+                };
+
+                if (picker.ShowDialog() != true)
+                {
+                    return;
+                }
+
+                destination = System.IO.Path.Combine(picker.FolderName, item.Name);
+            }
+            else
+            {
+                var picker = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = LocalizationManager.Instance["DownloadFileTitle"],
+                    FileName = item.Name
+                };
+
+                if (picker.ShowDialog() != true)
+                {
+                    return;
+                }
+
+                destination = picker.FileName;
+            }
+
+            await RunFileOperation(
+                () => _rcloneService.DownloadTo(
+                    _remoteName, item.FullPath, item.IsDir, destination, CancellationToken.None),
+                string.Format(LocalizationManager.Instance["Downloaded"], item.Name),
+                refresh: false);
+        }
+
+        [RelayCommand]
+        private async Task UploadHere()
+        {
+            var picker = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = LocalizationManager.Instance["UploadTitle"],
+                Multiselect = true
+            };
+
+            if (picker.ShowDialog() != true || picker.FileNames.Length == 0)
+            {
+                return;
+            }
+
+            var files = picker.FileNames;
+
+            await RunFileOperation(
+                async () =>
+                {
+                    foreach (var file in files)
+                    {
+                        await _rcloneService.UploadFrom(
+                            file, false, _remoteName, CurrentPath, CancellationToken.None);
+                    }
+                },
+                string.Format(LocalizationManager.Instance["Uploaded"], files.Length));
+        }
+
+        /// <summary>
+        /// Runs one change to the files and puts the result on screen.
+        ///
+        /// The listing is read again afterwards because rclone has changed what is there and
+        /// the window would otherwise go on showing what used to be. A failure is reported
+        /// where the user is looking rather than only written to the log.
+        /// </summary>
+        private async Task RunFileOperation(Func<Task> operation, string doneMessage, bool refresh = true)
+        {
+            if (IsLoading)
+            {
+                return;
+            }
+
+            IsLoading = true;
+            ErrorMessage = null;
+
+            try
+            {
+                await operation();
+                StatusText = doneMessage;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "File operation failed on {Remote}", _remoteName);
+                ErrorMessage = ex.Message.Split('\n')[0].Trim();
+                refresh = false;
+            }
+            finally
+            {
+                IsLoading = false;
+            }
+
+            if (refresh)
+            {
+                await NavigateAsync(CurrentPath);
             }
         }
 

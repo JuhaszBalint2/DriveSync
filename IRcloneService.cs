@@ -49,6 +49,35 @@ namespace DriveSync.Infrastructure.Services
             CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Removes a file, or a folder and everything inside it. rclone has a separate
+        /// command for each, and asking the wrong one either refuses or takes far more than
+        /// was meant, so which it is has to be known rather than guessed.
+        /// </summary>
+        Task DeleteEntry(string remote, string path, bool isDirectory, CancellationToken cancellationToken = default);
+
+        /// <summary>Gives an entry a new name, leaving it where it is.</summary>
+        Task RenameEntry(string remote, string path, string newName, CancellationToken cancellationToken = default);
+
+        /// <summary>Makes a folder, including any folders above it that do not exist yet.</summary>
+        Task CreateFolder(string remote, string path, CancellationToken cancellationToken = default);
+
+        /// <summary>Copies one entry out of a location and onto this computer.</summary>
+        Task DownloadTo(
+            string remote,
+            string path,
+            bool isDirectory,
+            string destination,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Copies something from this computer into a folder of a location.</summary>
+        Task UploadFrom(
+            string localPath,
+            bool isDirectory,
+            string remote,
+            string targetFolder,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Reads at most maxBytes bytes from the start of a remote file as text,
         /// for the preview pane.
         /// </summary>

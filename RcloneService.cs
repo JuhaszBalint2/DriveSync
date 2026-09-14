@@ -200,6 +200,118 @@ namespace DriveSync.Infrastructure.Services
             }
         }
 
+        /// <summary>
+        /// Removes an entry. A file goes with "deletefile", which removes exactly the one
+        /// named; a folder goes with "purge", which removes the folder and its contents in
+        /// one operation rather than walking it. Using "delete" for either would empty a
+        /// folder of files and leave the folder itself behind.
+        /// </summary>
+        public async Task DeleteEntry(
+            string remote,
+            string path,
+            bool isDirectory,
+            CancellationToken cancellationToken = default)
+        {
+            await ExecuteCommand(
+                new[] { isDirectory ? "purge" : "deletefile", BuildRemotePath(remote, path) },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Renames in place, which for rclone means moving an entry to the same folder under
+        /// a different name. On storage with no rename of its own this is a copy and a
+        /// delete, which rclone handles; there is nothing useful this application can add.
+        /// </summary>
+        public async Task RenameEntry(
+            string remote,
+            string path,
+            string newName,
+            CancellationToken cancellationToken = default)
+        {
+            var parent = RemoteEntry.ParentPath(path);
+            var destination = string.IsNullOrEmpty(parent) ? newName : parent + "/" + newName;
+
+            await ExecuteCommand(
+                new[]
+                {
+                    "moveto",
+                    BuildRemotePath(remote, path),
+                    BuildRemotePath(remote, destination)
+                },
+                cancellationToken);
+        }
+
+        public async Task CreateFolder(
+            string remote,
+            string path,
+            CancellationToken cancellationToken = default)
+        {
+            await ExecuteCommand(
+                new[] { "mkdir", BuildRemotePath(remote, path) },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Copies an entry onto this computer. A folder is copied with "copy", which fills
+        /// the destination folder with its contents; a single file with "copyto", which
+        /// writes exactly the file named rather than putting it inside a folder of that name.
+        /// </summary>
+        public async Task DownloadTo(
+            string remote,
+            string path,
+            bool isDirectory,
+            string destination,
+            CancellationToken cancellationToken = default)
+        {
+            if (isDirectory)
+            {
+                Directory.CreateDirectory(destination);
+            }
+            else
+            {
+                var directory = Path.GetDirectoryName(destination);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+            }
+
+            await ExecuteCommand(
+                new[]
+                {
+                    isDirectory ? "copy" : "copyto",
+                    BuildRemotePath(remote, path),
+                    destination
+                },
+                cancellationToken);
+        }
+
+        /// <summary>Copies something from this computer into a folder of a location.</summary>
+        public async Task UploadFrom(
+            string localPath,
+            bool isDirectory,
+            string remote,
+            string targetFolder,
+            CancellationToken cancellationToken = default)
+        {
+            var name = isDirectory
+                ? new DirectoryInfo(localPath.TrimEnd('\\', '/')).Name
+                : Path.GetFileName(localPath);
+
+            var destination = string.IsNullOrEmpty(targetFolder)
+                ? name
+                : targetFolder.TrimEnd('/') + "/" + name;
+
+            await ExecuteCommand(
+                new[]
+                {
+                    isDirectory ? "copy" : "copyto",
+                    localPath,
+                    BuildRemotePath(remote, destination)
+                },
+                cancellationToken);
+        }
+
         public async Task DownloadFile(
             string remote,
             string path,

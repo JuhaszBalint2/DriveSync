@@ -400,6 +400,31 @@
                 </Grid>
             </Button>
 
+            <!-- Working with the files, not only choosing among them. Kept to the left of
+                 the view options because these do something, and those only change how the
+                 same thing looks. -->
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NewFolderAction]}"
+                    Command="{Binding NewFolderCommand}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="12,0,0,0"/>
+
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadAction]}"
+                    Command="{Binding UploadHereCommand}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DownloadAction]}"
+                    Command="{Binding DownloadSelectedCommand}"
+                    IsEnabled="{Binding HasSelection}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
             <CheckBox IsChecked="{Binding ShowFiles}"
                       Margin="12,0,0,0"
                       VerticalAlignment="Center"
@@ -475,6 +500,29 @@
                              VirtualizingPanel.VirtualizationMode="Recycling"
                              MouseDoubleClick="EntryList_MouseDoubleClick"
                              KeyDown="EntryList_KeyDown">
+                        <ListBox.ContextMenu>
+                            <!-- Placed on the list rather than on each tile so that it is reached
+                                 the same way in both views, and so a right click on empty space
+                                 still offers the things that need no selection. -->
+                            <ContextMenu>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DownloadAction]}"
+                                          Command="{Binding DownloadSelectedCommand}"
+                                          IsEnabled="{Binding HasSelection}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RenameAction]}"
+                                          Command="{Binding RenameSelectedCommand}"
+                                          IsEnabled="{Binding HasSelection}"/>
+                                <Separator/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NewFolderAction]}"
+                                          Command="{Binding NewFolderCommand}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadAction]}"
+                                          Command="{Binding UploadHereCommand}"/>
+                                <Separator/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteAction]}"
+                                          Command="{Binding DeleteSelectedCommand}"
+                                          IsEnabled="{Binding HasSelection}"
+                                          Style="{DynamicResource DangerMenuItemStyle}"/>
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
                         <ListBox.Style>
                             <Style TargetType="ListBox">
                                 <Setter Property="ItemTemplate" Value="{StaticResource BrowserListTemplate}"/>
