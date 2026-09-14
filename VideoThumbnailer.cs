@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -138,6 +138,15 @@ namespace DriveSync.WPF.Services
             arguments.Add("thumbnail=n=20,scale=" + width.ToString(CultureInfo.InvariantCulture) + ":-1");
             arguments.Add("-frames:v");
             arguments.Add("1");
+
+            // JPEG holds full range brightness, and ffmpeg refuses to write one from video
+            // that is tagged as limited range: it stops with "Non full-range YUV is
+            // non-standard" and produces nothing. Most video from a camera or a phone is
+            // tagged that way, so asking for the full range JPEG format outright, and letting
+            // ffmpeg convert, is what makes those files get a picture at all.
+            arguments.Add("-pix_fmt");
+            arguments.Add("yuvj420p");
+
             arguments.Add("-f");
             arguments.Add("image2");
             arguments.Add("-y");
