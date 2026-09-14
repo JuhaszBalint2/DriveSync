@@ -1,0 +1,298 @@
+﻿<views:ModernWindowBase
+    x:Class="DriveSync.WPF.Views.RemoteManagerWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:fas="http://schemas.awesome.incremented/wpf/xaml/fontawesome.sharp"
+    xmlns:loc="clr-namespace:DriveSync.WPF.Localization"
+    xmlns:views="clr-namespace:DriveSync.WPF.Views"
+    mc:Ignorable="d"
+    Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RemoteManagerTitle]}"
+    Height="580"
+    Width="780"
+    MinHeight="420"
+    MinWidth="640"
+    WindowStartupLocation="CenterOwner"
+    Background="{DynamicResource BackgroundBrush}"
+    UseLayoutRounding="True"
+    SnapsToDevicePixels="True"
+    TextOptions.TextFormattingMode="Display"
+    TextOptions.TextRenderingMode="ClearType">
+
+    <views:ModernWindowBase.Resources>
+        <!--
+            A row is the thing, and its actions belong to it. This used to be a toolbar of
+            six verbs above the list, five of them greyed out until a row was selected, so
+            the user had to work out that the buttons applied to "whatever is highlighted".
+        -->
+        <Style x:Key="RemoteRowStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Chrome"
+                                Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="14,12"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource RaisedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource WarningBrush}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </views:ModernWindowBase.Resources>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RemoteManagerTitle]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           FontSize="18"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[StorageLede]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           Margin="0,4,0,0"/>
+            </StackPanel>
+
+            <Button Grid.Column="1"
+                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AddStorage]}"
+                    Style="{DynamicResource PrimaryActionStyle}"
+                    Padding="16,10"
+                    VerticalAlignment="Center"
+                    Click="AddButton_Click"/>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <ListBox x:Name="RemoteList"
+                     ItemsSource="{Binding Remotes}"
+                     SelectedItem="{Binding SelectedRemote, Mode=TwoWay}"
+                     ItemContainerStyle="{StaticResource RemoteRowStyle}"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     Padding="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0"
+                                    Style="{DynamicResource ProviderMarkStyle}"
+                                    Background="{Binding Look.Tint}"
+                                    Margin="0,0,13,0">
+                                <fas:IconBlock Icon="{Binding Look.Icon}"
+                                               Foreground="{Binding Look.GlyphBrush}"
+                                               FontSize="16"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                            </Border>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <!-- The kind of place this is, not rclone's name for it. -->
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <TextBlock Text="{Binding Look.KindLabel}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       Margin="10,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{Binding IsLoadingSpace, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                    <TextBlock Text="{Binding SpaceText}"
+                                               FontSize="12"
+                                               Margin="10,0,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Visibility="{Binding SpaceText, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Border Grid.Column="2"
+                                    Style="{DynamicResource StatusPillStyle}"
+                                    Margin="10,0,0,0"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                    Visibility="{Binding StatusText, Converter={StaticResource PresentToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse x:Name="Dot"
+                                             Width="6" Height="6"
+                                             Margin="0,0,6,0"
+                                             VerticalAlignment="Center"
+                                             Fill="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock x:Name="PillText"
+                                               Text="{Binding StatusText}"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Signed out is the one state with an obvious next step, so the
+                                 step is offered right here rather than hidden in a menu. -->
+                            <Button Grid.Column="3"
+                                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SignInNow]}"
+                                    Style="{DynamicResource PrimaryActionStyle}"
+                                    FontSize="12"
+                                    Padding="12,6"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Tag="{Binding}"
+                                    Click="RowSignIn_Click"
+                                    Visibility="{Binding CanSignInFromRow, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                            <!-- A location built out of others, with one of them gone. The
+                                 edit form lists the locations that exist and so cannot show
+                                 a part that has been deleted, which is why the repair is
+                                 offered here, where the problem is stated. -->
+                            <Button Grid.Column="3"
+                                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RepairMembersAction]}"
+                                    Style="{DynamicResource PrimaryActionStyle}"
+                                    FontSize="12"
+                                    Padding="12,6"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Tag="{Binding}"
+                                    Click="RepairMembers_Click"
+                                    Visibility="{Binding HasMissingMembers, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                            <Button Grid.Column="4"
+                                    Style="{DynamicResource IconButtonStyle}"
+                                    Margin="8,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Tag="{Binding}"
+                                    Click="RowMenu_Click"
+                                    ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RemoteRowActions]}">
+                                <fas:IconBlock Icon="Ellipsis" FontSize="14"/>
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                        <!-- Each entry is offered only where it means
+                                             something for that row. Signing in stays
+                                             available while signed in, because that is how
+                                             a location is moved to a different account;
+                                             only its wording changes. -->
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TestRemote]}"
+                                                  IsEnabled="{Binding CanTest}"
+                                                  Click="TestButton_Click"/>
+                                        <MenuItem Header="{Binding SignInLabel}"
+                                                  Visibility="{Binding ShowSignIn, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="ReconnectButton_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RepairMembersAction]}"
+                                                  Visibility="{Binding HasMissingMembers, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="RepairMembers_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[EditRemote]}"
+                                                  Visibility="{Binding ShowEdit, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="EditButton_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SignOutRemote]}"
+                                                  Visibility="{Binding ShowSignOut, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  IsEnabled="{Binding CanSignOut}"
+                                                  Click="SignOutButton_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[EmptyTrash]}"
+                                                  Click="EmptyTrash_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FindDuplicates]}"
+                                                  Click="FindDuplicates_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpaceUsage]}"
+                                                  Click="SpaceUsage_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TaskDelete]}"
+                                                  Style="{DynamicResource DangerMenuItemStyle}"
+                                                  Click="DeleteButton_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                        </Grid>
+
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding StatusKind}" Value="Ok">
+                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource SuccessBrush}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding StatusKind}" Value="SignedOut">
+                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource WarningBrush}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding StatusKind}" Value="Unreachable">
+                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource ErrorBrush}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding StatusKind}" Value="NeedsRepair">
+                                <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource ErrorBrush}"/>
+                                <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYet]}"
+                       Style="{DynamicResource MutedTextStyle}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+            <Border Background="{DynamicResource BackgroundBrush}"
+                    Opacity="0.88"
+                    Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ProgressBar IsIndeterminate="True" Width="130" Height="4" Margin="0,0,0,12"/>
+                    <TextBlock Text="{Binding StatusMessage}"
+                               FontSize="12.5"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <TextBlock Text="{Binding StatusMessage}"
+                       VerticalAlignment="Center"
+                       FontSize="11.5"
+                       TextTrimming="CharacterEllipsis"
+                       MaxWidth="520"
+                       HorizontalAlignment="Left"
+                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Close]}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    HorizontalAlignment="Right"
+                    MinWidth="100"
+                    IsCancel="True"
+                    Click="CloseButton_Click"/>
+        </Grid>
+    </Grid>
+</views:ModernWindowBase>

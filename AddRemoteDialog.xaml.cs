@@ -1,0 +1,650 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using DriveSync.Infrastructure.Services;
+using DriveSync.WPF.Localization;
+using DriveSync.WPF.Services;
+
+namespace DriveSync.WPF.Views
+{
+    /// <summary>
+    /// Creates an rclone remote from a form. The whole point is that a user never has to
+    /// open a terminal: the form is generated from <see cref="RemoteDefinitions"/> and the
+    /// values are handed to rclone, which obscures any passwords on the way into its config.
+    /// </summary>
+    public partial class AddRemoteDialog : ModernWindowBase, INotifyPropertyChanged
+    {
+        private readonly IRcloneService _rcloneService;
+        private readonly string[] _existingRemotes;
+        private readonly Dictionary<string, FrameworkElement> _inputs = new Dictionary<string, FrameworkElement>();
+
+        private readonly string? _editingRemote;
+        private Dictionary<string, string> _existingSettings = new Dictionary<string, string>();
+
+        private TextBox? _nameBox;
+        private string? _errorMessage;
+        private string _statusMessage = string.Empty;
+
+        /// <param name="editingRemote">Name of the remote being changed, or null to add one.</param>
+        /// <param name="editingType">Backend type of the remote being changed.</param>
+        public AddRemoteDialog(
+            IRcloneService rcloneService,
+            IEnumerable<string> existingRemotes,
+            string? editingRemote = null,
+            string? editingType = null)
+        {
+            InitializeComponent();
+            DataContext = this;
+
+            _rcloneService = rcloneService;
+            _existingRemotes = existingRemotes.ToArray();
+            _editingRemote = editingRemote;
+
+            foreach (var definition in RemoteDefinitions.All)
+            {
+                // When changing a remote, only its own type makes sense.
+                if (_editingRemote != null && !string.Equals(definition.Type, editingType, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                TypeCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = LocalizationManager.Instance[definition.LabelKey],
+                    Tag = definition
+                });
+            }
+
+            TypeCombo.SelectedIndex = 0;
+
+            if (_editingRemote != null)
+            {
+                Title = LocalizationManager.Instance["EditRemoteTitle"];
+                TypeCombo.IsEnabled = false;
+                CreateButton.Content = LocalizationManager.Instance["SaveChanges"];
+                Loaded += async (_, _) => await LoadExistingAsync();
+            }
+        }
+
+        /// <summary>Pre-fills the form with what the remote is set to today.</summary>
+        private async Task LoadExistingAsync()
+        {
+            try
+            {
+                _existingSettings = await _rcloneService.GetRemoteConfig(_editingRemote!, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = ex.Message.Split('\n')[0].Trim();
+            }
+
+            BuildForm();
+        }
+
+        /// <summary>Name of the remote once it has been created.</summary>
+        public string CreatedRemoteName { get; private set; } = string.Empty;
+
+        public string? ErrorMessage
+        {
+            get => _errorMessage;
+            private set { _errorMessage = value; OnPropertyChanged(); }
+        }
+
+        public string StatusMessage
+        {
+            get => _statusMessage;
+            private set { _statusMessage = value; OnPropertyChanged(); }
+        }
+
+        private RemoteTypeDefinition? SelectedType =>
+            (TypeCombo.SelectedItem as ComboBoxItem)?.Tag as RemoteTypeDefinition;
+
+        private void TypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            BuildForm();
+        }
+
+        /// <summary>Regenerates the form for the selected backend.</summary>
+        private void BuildForm()
+        {
+            if (FieldsPanel == null)
+            {
+                return;
+            }
+
+            ErrorMessage = null;
+            FieldsPanel.Children.Clear();
+            _inputs.Clear();
+
+            var definition = SelectedType;
+            if (definition == null)
+            {
+                return;
+            }
+
+            DescriptionText.Text = LocalizationManager.Instance[definition.DescriptionKey];
+
+            // Every remote needs a name, whatever its type. Renaming in place is not
+            // something rclone supports, so the name is fixed while editing.
+            _nameBox = new TextBox { Height = 30, VerticalContentAlignment = VerticalAlignment.Center };
+            _nameBox.Text = _editingRemote ?? SuggestName(definition.Type);
+            _nameBox.IsEnabled = _editingRemote == null;
+            FieldsPanel.Children.Add(BuildRow(
+                LocalizationManager.Instance["FieldRemoteName"], _nameBox, string.Empty));
+
+            if (definition.RequiresSignIn)
+            {
+                FieldsPanel.Children.Add(new TextBlock
+                {
+                    Text = LocalizationManager.Instance["SignInExplain"],
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush")
+                });
+                return;
+            }
+
+            foreach (var field in definition.Fields)
+            {
+                var input = CreateInput(field);
+                _inputs[field.Key] = input;
+
+                var hint = string.IsNullOrEmpty(field.HintKey)
+                    ? string.Empty
+                    : LocalizationManager.Instance[field.HintKey];
+
+                FieldsPanel.Children.Add(BuildRow(
+                    LocalizationManager.Instance[field.LabelKey], input, hint, field));
+            }
+        }
+
+        private FrameworkElement CreateInput(RemoteFieldDefinition field)
+        {
+            switch (field.Kind)
+            {
+                case RemoteFieldKind.Password:
+                    return new PasswordBox { Height = 30, VerticalContentAlignment = VerticalAlignment.Center };
+
+                case RemoteFieldKind.Remote:
+                {
+                    var combo = new ComboBox { Height = 30, VerticalContentAlignment = VerticalAlignment.Center };
+                    foreach (var remote in _existingRemotes)
+                    {
+                        combo.Items.Add(remote);
+                    }
+
+                    // When editing, start on the location this one actually uses. Falling to
+                    // the first entry instead would quietly repoint it somewhere else the
+                    // moment the user pressed Save without touching this field.
+                    var storedName = StoredValue(field.Key).Split(':')[0];
+                    var storedRemote = _existingRemotes.FirstOrDefault(
+                        r => string.Equals(r, storedName, StringComparison.OrdinalIgnoreCase));
+
+                    if (storedRemote != null)
+                    {
+                        combo.SelectedItem = storedRemote;
+                    }
+                    else if (combo.Items.Count > 0)
+                    {
+                        combo.SelectedIndex = 0;
+                    }
+
+                    return combo;
+                }
+
+                case RemoteFieldKind.RemoteList:
+                {
+                    // Ticked to match what this location already includes, so the form shows
+                    // the current arrangement instead of an empty list the user would have
+                    // to rebuild from memory.
+                    var included = StoredValue(field.Key);
+                    var panel = new StackPanel();
+
+                    foreach (var remote in _existingRemotes)
+                    {
+                        panel.Children.Add(new CheckBox
+                        {
+                            Content = remote,
+                            Tag = remote,
+                            FontSize = 12,
+                            Margin = new Thickness(0, 2, 0, 2),
+                            IsChecked = UpstreamsInclude(included, remote)
+                        });
+                    }
+
+                    return panel;
+                }
+
+                case RemoteFieldKind.Choice:
+                {
+                    var combo = new ComboBox { Height = 30, VerticalContentAlignment = VerticalAlignment.Center };
+                    for (var i = 0; i < field.Choices.Length; i++)
+                    {
+                        var label = i < field.ChoiceLabelKeys.Length
+                            ? LocalizationManager.Instance[field.ChoiceLabelKeys[i]]
+                            : field.Choices[i];
+                        combo.Items.Add(new ComboBoxItem { Content = label, Tag = field.Choices[i] });
+                    }
+
+                    // The stored answer wins over the default. Without this, opening the
+                    // form and saving it changed settings nobody touched, and for an
+                    // encrypted location that includes how file names are scrambled.
+                    var stored = StoredValue(field.Key);
+                    var storedIndex = Array.IndexOf(field.Choices, stored);
+                    var defaultIndex = Array.IndexOf(field.Choices, field.DefaultValue);
+
+                    combo.SelectedIndex = storedIndex >= 0
+                        ? storedIndex
+                        : defaultIndex >= 0 ? defaultIndex : 0;
+
+                    return combo;
+                }
+
+                default:
+                    return new TextBox
+                    {
+                        Height = 30,
+                        VerticalContentAlignment = VerticalAlignment.Center,
+                        // Existing value when editing; passwords are never read back, since
+                        // rclone stores them obscured and showing that would be meaningless.
+                        Text = _existingSettings.TryGetValue(field.Key, out var current)
+                            ? current
+                            : field.DefaultValue
+                    };
+            }
+        }
+
+        /// <summary>What this location has stored for a setting, empty when adding a new one.</summary>
+        private string StoredValue(string key) =>
+            _existingSettings.TryGetValue(key, out var value) ? value ?? string.Empty : string.Empty;
+
+        /// <summary>
+        /// Splits a list of upstreams into its entries, each of the form "folder=remote:".
+        /// An entry may be quoted when either side contains a space.
+        /// </summary>
+        private static IEnumerable<string> SplitUpstreams(string upstreams) =>
+            CombineMembers.Split(upstreams);
+
+        /// <summary>The location an entry points at, with its folder label and path removed.</summary>
+        private static string UpstreamTarget(string entry) =>
+            CombineMembers.TargetOf(entry);
+
+        /// <summary>
+        /// Whether this location is one of the upstreams. The comparison is against the
+        /// right hand side of each entry, because the left hand side is the folder label
+        /// the user chose, which need not resemble the location's name at all: a network
+        /// share named after the machine it runs on is commonly listed as "nas=FileServer:".
+        /// </summary>
+        private static bool UpstreamsInclude(string upstreams, string remote)
+        {
+            if (string.IsNullOrEmpty(remote))
+            {
+                return false;
+            }
+
+            return SplitUpstreams(upstreams)
+                .Any(entry => string.Equals(UpstreamTarget(entry), remote, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>The folder label already in use for a location, or null if it is new.</summary>
+        private string ExistingUpstreamLabel(string remote)
+        {
+            foreach (var entry in SplitUpstreams(StoredValue("upstreams")))
+            {
+                if (!string.Equals(UpstreamTarget(entry), remote, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var separator = entry.IndexOf('=');
+                if (separator > 0)
+                {
+                    return entry.Substring(0, separator);
+                }
+            }
+
+            return null;
+        }
+
+        private FrameworkElement BuildRow(
+            string label,
+            FrameworkElement input,
+            string hint,
+            RemoteFieldDefinition? field = null)
+        {
+            var container = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+
+            container.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 4),
+                Foreground = (System.Windows.Media.Brush)FindResource("TextPrimaryBrush")
+            });
+
+            // A password field that can be generated gets a button beside it.
+            if (field is { CanGenerate: true } && input is PasswordBox passwordBox)
+            {
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var generate = new Button
+                {
+                    Content = LocalizationManager.Instance["GeneratePassword"],
+                    Height = 30,
+                    MinWidth = 92,
+                    Margin = new Thickness(7, 0, 0, 0),
+                    Style = (Style)FindResource("ButtonBaseStyle")
+                };
+                generate.Click += (_, _) => passwordBox.Password = GenerateSecret();
+
+                Grid.SetColumn(generate, 1);
+                row.Children.Add(input);
+                row.Children.Add(generate);
+                container.Children.Add(row);
+            }
+            else
+            {
+                container.Children.Add(input);
+            }
+
+            if (!string.IsNullOrEmpty(hint))
+            {
+                container.Children.Add(new TextBlock
+                {
+                    Text = hint,
+                    FontSize = 10.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0),
+                    Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush")
+                });
+            }
+
+            return container;
+        }
+
+        /// <summary>A readable, unique default so the user rarely has to invent a name.</summary>
+        /// <summary>
+        /// The name to start from. It used to be rclone's identifier for the backend with
+        /// its first letter capitalised, which produced "Drive" for Google Drive, "Smb" for
+        /// a network share and "Onedrive" for OneDrive: the name of the software's plugin
+        /// rather than the name of the thing the user is adding.
+        /// </summary>
+        /// <summary>
+        /// Whether rclone will accept this as a name. Its rule is narrower than it looks:
+        /// letters and digits, and only "_ - . + @" and space besides, never starting with
+        /// a dash or a space nor ending with one. Accented letters are fine. Checking here
+        /// means the user is told plainly instead of meeting rclone's own wording after
+        /// the attempt fails.
+        /// </summary>
+        private static bool IsUsableName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name[0] == '-' || name[0] == ' ')
+            {
+                return false;
+            }
+
+            if (name[name.Length - 1] == ' ')
+            {
+                return false;
+            }
+
+            foreach (var character in name)
+            {
+                if (char.IsLetterOrDigit(character))
+                {
+                    continue;
+                }
+
+                if (character != '_' && character != '-' && character != '.' &&
+                    character != '+' && character != '@' && character != ' ')
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private string SuggestName(string type)
+        {
+            var baseName = type switch
+            {
+                "onedrive" => "OneDrive",
+                "drive" => "Google Drive",
+                "dropbox" => "Dropbox",
+                "box" => "Box",
+                "pcloud" => "pCloud",
+                "mega" => "MEGA",
+                "opendrive" => "OpenDrive",
+                "b2" => "Backblaze B2",
+                "smb" => "Network share",
+                "sftp" => "SFTP server",
+                "ftp" => "FTP server",
+                "webdav" => "WebDAV",
+                "crypt" => "Encrypted",
+                "combine" => "AllStorage",
+                "alias" => "Shortcut",
+                _ => char.ToUpperInvariant(type[0]) + type.Substring(1)
+            };
+
+            var candidate = baseName;
+            var suffix = 2;
+            while (_existingRemotes.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+            {
+                candidate = baseName + suffix;
+                suffix++;
+            }
+            return candidate;
+        }
+
+        private static string GenerateSecret()
+        {
+            // URL-safe so it can be copied anywhere without escaping surprises.
+            var bytes = RandomNumberGenerator.GetBytes(24);
+            return Convert.ToBase64String(bytes).Replace('+', 'A').Replace('/', 'B').TrimEnd('=');
+        }
+
+        private string ReadValue(RemoteFieldDefinition field)
+        {
+            if (!_inputs.TryGetValue(field.Key, out var input))
+            {
+                return string.Empty;
+            }
+
+            return input switch
+            {
+                PasswordBox password => password.Password,
+                TextBox text => text.Text?.Trim() ?? string.Empty,
+                ComboBox combo when combo.SelectedItem is ComboBoxItem item => item.Tag as string ?? string.Empty,
+                ComboBox combo => combo.SelectedItem as string ?? string.Empty,
+                StackPanel panel => string.Join(" ", panel.Children.OfType<CheckBox>()
+                    .Where(c => c.IsChecked.GetValueOrDefault())
+                    .Select(c => FormatUpstream(c.Tag as string ?? string.Empty))),
+                _ => string.Empty
+            };
+        }
+
+        /// <summary>
+        /// Builds one entry of a combine/union upstream list. A remote whose name contains a
+        /// space has to have the whole "dir=remote:" pair quoted, not just the remote part,
+        /// or rclone rejects the list with "bare \" in non-quoted-field".
+        /// </summary>
+        private string FormatUpstream(string remote)
+        {
+            if (string.IsNullOrEmpty(remote))
+            {
+                return string.Empty;
+            }
+
+            // The left hand side becomes a folder inside the combined view, so an existing
+            // one is kept exactly as it is. Rewriting it would rename that folder, and
+            // anything pointing at the old name, without the user asking for it.
+            var directory = ExistingUpstreamLabel(remote);
+
+            if (string.IsNullOrEmpty(directory))
+            {
+                directory = new string(remote.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+
+                if (directory.Length == 0)
+                {
+                    directory = "remote";
+                }
+            }
+
+            var pair = directory + "=" + remote + ":";
+            return pair.Contains(' ') ? "\"" + pair + "\"" : pair;
+        }
+
+        private async void CreateButton_Click(object sender, RoutedEventArgs e)
+        {
+            var definition = SelectedType;
+            if (definition == null || _nameBox == null)
+            {
+                return;
+            }
+
+            var name = _nameBox.Text?.Trim() ?? string.Empty;
+            ErrorMessage = null;
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                ErrorMessage = LocalizationManager.Instance["RemoteNameRequired"];
+                return;
+            }
+
+            if (!IsUsableName(name))
+            {
+                ErrorMessage = LocalizationManager.Instance["RemoteNameInvalid"];
+                return;
+            }
+
+            if (_editingRemote == null && _existingRemotes.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                ErrorMessage = LocalizationManager.Instance["RemoteNameTaken"];
+                return;
+            }
+
+            var options = new Dictionary<string, string>();
+            string? wrappedRemote = null;
+            var path = string.Empty;
+
+            foreach (var field in definition.Fields)
+            {
+                var value = ReadValue(field);
+
+                if (field.Required && string.IsNullOrWhiteSpace(value))
+                {
+                    ErrorMessage = string.Format(
+                        LocalizationManager.Instance["FieldRequired"],
+                        LocalizationManager.Instance[field.LabelKey]);
+                    return;
+                }
+
+                if (field.Key == RemoteDefinitions.PathFieldKey)
+                {
+                    path = value;
+                    continue;
+                }
+
+                if (field.Key == "remote" && field.Kind == RemoteFieldKind.Remote)
+                {
+                    wrappedRemote = value;
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    options[field.Key] = value;
+                }
+            }
+
+            // A wrapper's target is written as "remote:folder".
+            if (wrappedRemote != null)
+            {
+                options["remote"] = string.IsNullOrWhiteSpace(path)
+                    ? wrappedRemote + ":"
+                    : wrappedRemote + ":" + path.Trim('/');
+            }
+
+            foreach (var fixedOption in definition.FixedOptions)
+            {
+                options[fixedOption.Key] = fixedOption.Value;
+            }
+
+            CreateButton.IsEnabled = false;
+
+            try
+            {
+                if (_editingRemote != null)
+                {
+                    StatusMessage = LocalizationManager.Instance["SavingRemote"];
+                    await _rcloneService.UpdateRemote(_editingRemote, options, CancellationToken.None);
+                }
+                else
+                {
+                    if (definition.RequiresSignIn)
+                    {
+                        // The browser opens on the provider's page; whichever account is
+                        // approved there is the one this remote will use.
+                        StatusMessage = LocalizationManager.Instance["WaitingForSignIn"];
+                        options["token"] = await _rcloneService.AuthorizeRemote(
+                            definition.Type, cancellationToken: CancellationToken.None);
+                    }
+
+                    StatusMessage = LocalizationManager.Instance["CreatingRemote"];
+                    // A browser based provider needs one more step after the token is
+                    // written: pointing the new location at the storage belonging to the
+                    // account that just signed in.
+                    await _rcloneService.CreateRemote(
+                        name, definition.Type, options, definition.RequiresSignIn, CancellationToken.None);
+                }
+
+                // Prove it actually works rather than just reporting that it was written.
+                StatusMessage = LocalizationManager.Instance["TestingRemote"];
+                var failure = await _rcloneService.TestRemote(name, CancellationToken.None);
+
+                if (failure != null)
+                {
+                    ErrorMessage = string.Format(
+                        LocalizationManager.Instance["RemoteCreatedButUnreachable"], failure);
+                    StatusMessage = string.Empty;
+                    CreateButton.IsEnabled = true;
+                    return;
+                }
+
+                CreatedRemoteName = _editingRemote ?? name;
+                DialogResult = true;
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = string.Format(
+                    LocalizationManager.Instance["RemoteCreateFailed"],
+                    ex.Message.Split('\n')[0].Trim());
+                StatusMessage = string.Empty;
+                CreateButton.IsEnabled = true;
+            }
+        }
+
+        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            DialogResult = false;
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
+    }
+}
