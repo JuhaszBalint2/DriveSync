@@ -54,9 +54,31 @@ namespace DriveSync.WPF.ViewModels
         partial void OnThumbnailChanged(BitmapSource? value)
         {
             OnPropertyChanged(nameof(HasThumbnail));
+            OnPropertyChanged(nameof(ShowsKindIcon));
         }
 
         public bool HasThumbnail => Thumbnail != null;
+
+        /// <summary>
+        /// True while this file's picture is being fetched. Thumbnails come from the
+        /// provider one at a time and a folder of photographs can take a while, so the tile
+        /// says it is working rather than showing a generic icon that then changes without
+        /// explanation.
+        /// </summary>
+        [ObservableProperty]
+        private bool isThumbnailLoading;
+
+        partial void OnIsThumbnailLoadingChanged(bool value)
+        {
+            OnPropertyChanged(nameof(ShowsKindIcon));
+        }
+
+        /// <summary>
+        /// The plain icon for this kind of file, shown when there is no picture and none is
+        /// on its way: a folder, a file the provider cannot render, or one whose thumbnail
+        /// could not be fetched.
+        /// </summary>
+        public bool ShowsKindIcon => !HasThumbnail && !IsThumbnailLoading;
     }
 
     /// <summary>One segment of the clickable path bar.</summary>
@@ -255,6 +277,7 @@ namespace DriveSync.WPF.ViewModels
                 foreach (var item in _allItems)
                 {
                     item.Thumbnail = null;
+                    item.IsThumbnailLoading = false;
                 }
             }
         }
@@ -491,6 +514,14 @@ namespace DriveSync.WPF.ViewModels
                 return;
             }
 
+            // Marked before any worker starts, so every tile that is going to get a picture
+            // shows that it is waiting from the outset rather than one at a time as the
+            // workers happen to reach it.
+            foreach (var target in targets)
+            {
+                target.IsThumbnailLoading = true;
+            }
+
             var queue = new ConcurrentQueue<BrowserItem>(targets);
             var workers = new List<Task>(ThumbnailWorkers);
 
@@ -500,16 +531,32 @@ namespace DriveSync.WPF.ViewModels
                 {
                     while (!token.IsCancellationRequested && queue.TryDequeue(out var item))
                     {
-                        var bitmap = await _previewCache
-                            .GetImageAsync(_remoteName, item.Entry, ThumbnailPixelWidth, token)
-                            .ConfigureAwait(false);
+                        BitmapSource? bitmap = null;
 
-                        if (bitmap == null || token.IsCancellationRequested)
+                        try
                         {
-                            continue;
+                            bitmap = await _previewCache
+                                .GetImageAsync(_remoteName, item.Entry, ThumbnailPixelWidth, token)
+                                .ConfigureAwait(false);
                         }
+                        finally
+                        {
+                            // Cleared whatever happened. A file the provider will not render
+                            // has to stop saying it is working and go back to its icon, or
+                            // the tile turns for as long as the window is open.
+                            var loaded = bitmap;
+                            var waiting = item;
 
-                        await _dispatcher.InvokeAsync(() => item.Thumbnail = bitmap);
+                            await _dispatcher.InvokeAsync(() =>
+                            {
+                                if (loaded != null)
+                                {
+                                    waiting.Thumbnail = loaded;
+                                }
+
+                                waiting.IsThumbnailLoading = false;
+                            });
+                        }
                     }
                 }, token));
             }

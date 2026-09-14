@@ -140,7 +140,13 @@
                           Fill="{DynamicResource TextSecondaryBrush}"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"
-                          Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                          Visibility="{Binding ShowsKindIcon, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <views:BusySpinner Width="18"
+                                       Height="18"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding IsThumbnailLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     <Image Source="{Binding Thumbnail}"
                            Stretch="Uniform"
                            Margin="4"
@@ -180,7 +186,13 @@
                           Height="17"
                           Stretch="Uniform"
                           Fill="{DynamicResource TextSecondaryBrush}"
-                          Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                          Visibility="{Binding ShowsKindIcon, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <views:BusySpinner Width="13"
+                                       Height="13"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding IsThumbnailLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                     <Image Source="{Binding Thumbnail}"
                            Width="22"
                            Height="22"
