@@ -139,11 +139,15 @@ namespace DriveSync.WPF.Services
                 ["local"]     = new Look("StorageKindLocal",        IconChar.HardDrive,   "#3A4446"),
             };
 
-        public static RemotePresentation For(string name, string type)
+        public static RemotePresentation For(string name, string type, bool isLocalFolder = false)
         {
-            var look = !string.IsNullOrWhiteSpace(type) && Looks.TryGetValue(type, out var found)
-                ? found
-                : new Look("StorageKindOther", IconChar.FolderOpen, "#3A4446");
+            // A folder on this computer is stored as an alias, and calling it a shortcut
+            // would describe how it is built rather than what it is.
+            var look = isLocalFolder
+                ? Looks["local"]
+                : !string.IsNullOrWhiteSpace(type) && Looks.TryGetValue(type, out var found)
+                    ? found
+                    : new Look("StorageKindOther", IconChar.FolderOpen, "#3A4446");
 
             return new RemotePresentation
             {

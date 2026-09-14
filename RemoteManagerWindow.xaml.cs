@@ -35,7 +35,8 @@ namespace DriveSync.WPF.Views
             Name = name;
             Type = type;
             Config = config;
-            Look = RemotePresentations.For(name, type);
+            IsLocalFolder = RemoteDefinitions.IsLocalFolder(type, config);
+            Look = RemotePresentations.For(name, type, IsLocalFolder);
         }
 
         /// <summary>
@@ -50,6 +51,9 @@ namespace DriveSync.WPF.Views
 
         /// <summary>What rclone has stored for this location, as read from its config.</summary>
         public IReadOnlyDictionary<string, string> Config { get; }
+
+        /// <summary>True when this is a folder on this computer rather than a shortcut.</summary>
+        public bool IsLocalFolder { get; }
 
         /// <summary>Whether this location holds an account, and of which kind.</summary>
         public RemoteAccountKind AccountKind => RemoteAccounts.KindOf(Type, Config);
@@ -569,7 +573,8 @@ namespace DriveSync.WPF.Views
                     _rcloneService,
                     Remotes.Select(r => r.Name),
                     selected.Name,
-                    selected.Type)
+                    selected.Type,
+                    RemoteDefinitions.KeyFor(selected.Type, selected.Config))
                 {
                     Owner = this
                 };

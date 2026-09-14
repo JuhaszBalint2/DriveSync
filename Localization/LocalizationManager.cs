@@ -223,6 +223,11 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "Error", "Error");
             SafeAddTranslation(englishTranslations, "UnexpectedErrorTitle", "Something went wrong");
             SafeAddTranslation(englishTranslations, "RemoteMissingMembers", "Missing part: {0}");
+            SafeAddTranslation(englishTranslations, "RemoteTypeLocalFolder", "A folder on this PC");
+            SafeAddTranslation(englishTranslations, "RemoteTypeLocalFolderDescription", "Somewhere on this computer, so it can be copied to or from a cloud account.");
+            SafeAddTranslation(englishTranslations, "FieldFolderOnThisPc", "Folder");
+            SafeAddTranslation(englishTranslations, "BrowseThisPc", "Choose...");
+            SafeAddTranslation(englishTranslations, "BrowseThisPcTitle", "Choose a folder on this PC");
             SafeAddTranslation(englishTranslations, "CheckingWhatChanges", "Checking what would change...");
             SafeAddTranslation(englishTranslations, "ScheduledRunSucceeded", "Scheduled sync finished ({0})");
             SafeAddTranslation(englishTranslations, "ScheduledRunFailed", "Scheduled sync failed ({0})");
@@ -958,6 +963,11 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "Error", "Hiba");
             SafeAddTranslation(hungarianTranslations, "UnexpectedErrorTitle", "Váratlan hiba");
             SafeAddTranslation(hungarianTranslations, "RemoteMissingMembers", "Hiányzó rész: {0}");
+            SafeAddTranslation(hungarianTranslations, "RemoteTypeLocalFolder", "Mappa ezen a gépen");
+            SafeAddTranslation(hungarianTranslations, "RemoteTypeLocalFolderDescription", "Egy hely ezen a számítógépen, hogy felhőfiókba vagy onnan másolhasson.");
+            SafeAddTranslation(hungarianTranslations, "FieldFolderOnThisPc", "Mappa");
+            SafeAddTranslation(hungarianTranslations, "BrowseThisPc", "Tallózás...");
+            SafeAddTranslation(hungarianTranslations, "BrowseThisPcTitle", "Válasszon mappát ezen a gépen");
             SafeAddTranslation(hungarianTranslations, "CheckingWhatChanges", "Ellenőrzés, mi változna...");
             SafeAddTranslation(hungarianTranslations, "ScheduledRunSucceeded", "Ütemezett szinkronizálás kész ({0})");
             SafeAddTranslation(hungarianTranslations, "ScheduledRunFailed", "Ütemezett szinkronizálás nem sikerült ({0})");

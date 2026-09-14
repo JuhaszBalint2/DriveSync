@@ -17,7 +17,10 @@ namespace DriveSync.WPF.Services
         RemoteList,
 
         /// <summary>Picks one of a fixed set of values.</summary>
-        Choice
+        Choice,
+
+        /// <summary>Picks a folder on this computer, through the Windows folder picker.</summary>
+        FolderPath
     }
 
     public class RemoteFieldDefinition
@@ -50,6 +53,18 @@ namespace DriveSync.WPF.Services
         /// <summary>The rclone backend name, e.g. "crypt".</summary>
         public string Type { get; set; } = string.Empty;
 
+        /// <summary>
+        /// What this application calls the entry, where that differs from the backend name.
+        ///
+        /// A folder on this computer and a shortcut to another location are the same rclone
+        /// backend underneath, and they are two entirely different things to the person
+        /// choosing one. The key tells the forms apart where the backend name cannot.
+        /// </summary>
+        public string Key { get; set; } = string.Empty;
+
+        /// <summary>The key if it has one, otherwise the backend name.</summary>
+        public string Id => string.IsNullOrEmpty(Key) ? Type : Key;
+
         public string LabelKey { get; set; } = string.Empty;
         public string DescriptionKey { get; set; } = string.Empty;
         public RemoteFieldDefinition[] Fields { get; set; } = System.Array.Empty<RemoteFieldDefinition>();
@@ -75,6 +90,30 @@ namespace DriveSync.WPF.Services
     /// </summary>
     public static class RemoteDefinitions
     {
+        /// <summary>
+        /// Whether this location is a folder on this computer rather than a shortcut to
+        /// another location. Both are stored as an alias; what tells them apart is whether
+        /// the thing it points at is a path on a disk or the name of another location.
+        /// </summary>
+        public static bool IsLocalFolder(string type, IReadOnlyDictionary<string, string> config)
+        {
+            if (!string.Equals(type, "alias", System.StringComparison.OrdinalIgnoreCase) ||
+                config == null ||
+                !config.TryGetValue("remote", out var target) ||
+                string.IsNullOrWhiteSpace(target))
+            {
+                return false;
+            }
+
+            // "C:\..." or "\\server\share", as against "OneDrive:Photos".
+            return (target.Length > 2 && target[1] == ':' && (target[2] == '\\' || target[2] == '/'))
+                   || target.StartsWith("\\\\", System.StringComparison.Ordinal);
+        }
+
+        /// <summary>Which form edits this location.</summary>
+        public static string KeyFor(string type, IReadOnlyDictionary<string, string> config) =>
+            IsLocalFolder(type, config) ? "localfolder" : type;
+
         /// <summary>Pseudo field: the folder inside the wrapped remote.</summary>
         public const string PathFieldKey = "__path";
 
@@ -189,6 +228,26 @@ namespace DriveSync.WPF.Services
                     {
                         Key = "upstreams", LabelKey = "FieldIncludeRemotes",
                         Kind = RemoteFieldKind.RemoteList, Required = true
+                    }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
+                // A folder on this computer is an rclone "alias" pointing at a path rather
+                // than at another location. rclone has a backend for the local disk as a
+                // whole, but it holds no path of its own, so it cannot stand for "my
+                // Documents folder" the way a location in this application has to.
+                Key = "localfolder",
+                Type = "alias",
+                LabelKey = "RemoteTypeLocalFolder",
+                DescriptionKey = "RemoteTypeLocalFolderDescription",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition
+                    {
+                        Key = "remote", LabelKey = "FieldFolderOnThisPc",
+                        Kind = RemoteFieldKind.FolderPath, Required = true
                     }
                 }
             },

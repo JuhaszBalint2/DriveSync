@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -39,7 +40,8 @@ namespace DriveSync.WPF.Views
             IRcloneService rcloneService,
             IEnumerable<string> existingRemotes,
             string? editingRemote = null,
-            string? editingType = null)
+            string? editingType = null,
+            string? editingKey = null)
         {
             InitializeComponent();
             DataContext = this;
@@ -50,8 +52,13 @@ namespace DriveSync.WPF.Views
 
             foreach (var definition in RemoteDefinitions.All)
             {
-                // When changing a remote, only its own type makes sense.
-                if (_editingRemote != null && !string.Equals(definition.Type, editingType, StringComparison.OrdinalIgnoreCase))
+                // When changing a location, only the form that belongs to it makes sense.
+                // Matched on the key rather than the backend name, because a folder on this
+                // computer and a shortcut to another location share a backend and would
+                // otherwise offer each other's form.
+                var wanted = editingKey ?? editingType;
+
+                if (_editingRemote != null && !string.Equals(definition.Id, wanted, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -221,6 +228,57 @@ namespace DriveSync.WPF.Views
                     }
 
                     return panel;
+                }
+
+                case RemoteFieldKind.FolderPath:
+                {
+                    // The path is shown, and picked with the Windows folder picker rather
+                    // than typed: this application is for people who should never have to
+                    // know how a path is spelled.
+                    var grid = new Grid();
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var path = new TextBox
+                    {
+                        Height = 30,
+                        VerticalContentAlignment = VerticalAlignment.Center,
+                        Text = StoredValue(field.Key)
+                    };
+
+                    var browse = new Button
+                    {
+                        Content = LocalizationManager.Instance["BrowseThisPc"],
+                        Height = 30,
+                        Padding = new Thickness(14, 0, 14, 0),
+                        Margin = new Thickness(8, 0, 0, 0),
+                        Style = TryFindResource("QuietButtonStyle") as Style
+                    };
+
+                    browse.Click += (_, _) =>
+                    {
+                        var picker = new Microsoft.Win32.OpenFolderDialog
+                        {
+                            Title = LocalizationManager.Instance["BrowseThisPcTitle"],
+                            Multiselect = false
+                        };
+
+                        if (!string.IsNullOrWhiteSpace(path.Text) && Directory.Exists(path.Text))
+                        {
+                            picker.InitialDirectory = path.Text;
+                        }
+
+                        if (picker.ShowDialog(this) == true)
+                        {
+                            path.Text = picker.FolderName;
+                        }
+                    };
+
+                    Grid.SetColumn(browse, 1);
+                    grid.Children.Add(path);
+                    grid.Children.Add(browse);
+
+                    return grid;
                 }
 
                 case RemoteFieldKind.Choice:
@@ -467,11 +525,25 @@ namespace DriveSync.WPF.Views
                 TextBox text => text.Text?.Trim() ?? string.Empty,
                 ComboBox combo when combo.SelectedItem is ComboBoxItem item => item.Tag as string ?? string.Empty,
                 ComboBox combo => combo.SelectedItem as string ?? string.Empty,
+                Grid grid => FolderIn(grid),
                 StackPanel panel => string.Join(" ", panel.Children.OfType<CheckBox>()
                     .Where(c => c.IsChecked.GetValueOrDefault())
                     .Select(c => FormatUpstream(c.Tag as string ?? string.Empty))),
                 _ => string.Empty
             };
+        }
+
+        /// <summary>
+        /// The folder chosen in a picker row, without a trailing separator: rclone treats
+        /// "C:\\Users\\Me\\" and "C:\\Users\\Me" the same, but the first reads as unfinished
+        /// wherever the path is shown back to the user. A drive on its own keeps its slash,
+        /// because "C:" alone does not mean the root of C.
+        /// </summary>
+        private static string FolderIn(Grid grid)
+        {
+            var text = grid.Children.OfType<TextBox>().FirstOrDefault()?.Text?.Trim() ?? string.Empty;
+
+            return text.Length > 3 ? text.TrimEnd('\\', '/') : text;
         }
 
         /// <summary>

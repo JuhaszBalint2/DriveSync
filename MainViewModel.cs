@@ -273,6 +273,12 @@ namespace DriveSync.WPF.ViewModels
         private readonly Dictionary<string, string> _spaceSummaries =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        // Which locations are folders on this computer. Stored as aliases like any other
+        // shortcut, so the config has to be read to tell them apart, and the chooser would
+        // otherwise describe someone's Documents folder as a shortcut.
+        private readonly HashSet<string> _localFolders =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         private readonly Dictionary<string, string> _remoteTypes =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -315,11 +321,15 @@ namespace DriveSync.WPF.ViewModels
         public bool HasSource => !string.IsNullOrWhiteSpace(SelectedSourceRemote);
         public bool HasTarget => !string.IsNullOrWhiteSpace(SelectedTargetRemote);
 
-        public RemotePresentation SourceLook =>
-            RemotePresentations.For(SelectedSourceRemote, TypeOf(SelectedSourceRemote));
+        public RemotePresentation SourceLook => RemotePresentations.For(
+            SelectedSourceRemote,
+            TypeOf(SelectedSourceRemote),
+            _localFolders.Contains(SelectedSourceRemote ?? string.Empty));
 
-        public RemotePresentation TargetLook =>
-            RemotePresentations.For(SelectedTargetRemote, TypeOf(SelectedTargetRemote));
+        public RemotePresentation TargetLook => RemotePresentations.For(
+            SelectedTargetRemote,
+            TypeOf(SelectedTargetRemote),
+            _localFolders.Contains(SelectedTargetRemote ?? string.Empty));
 
         public string SourceTitle => HasSource
             ? SelectedSourceRemote
@@ -1836,6 +1846,7 @@ namespace DriveSync.WPF.ViewModels
                 AvailableRemotes.Clear();
                 RemoteChoices.Clear();
                 _remoteTypes.Clear();
+                _localFolders.Clear();
 
                 // The backend type of each location, so the chooser can show what kind of
                 // place it is rather than only its name.
@@ -1844,6 +1855,14 @@ namespace DriveSync.WPF.ViewModels
                     foreach (var detail in await _rcloneService.ListRemoteDetails())
                     {
                         _remoteTypes[detail.Name] = detail.Type;
+                    }
+
+                    foreach (var stored in await _rcloneService.GetAllRemoteConfigs())
+                    {
+                        if (RemoteDefinitions.IsLocalFolder(TypeOf(stored.Key), stored.Value))
+                        {
+                            _localFolders.Add(stored.Key);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -1857,7 +1876,8 @@ namespace DriveSync.WPF.ViewModels
                     {
                         var name = remote.TrimEnd(':');
                         AvailableRemotes.Add(name);
-                        RemoteChoices.Add(RemotePresentations.For(name, TypeOf(name)));
+                        RemoteChoices.Add(RemotePresentations.For(
+                            name, TypeOf(name), _localFolders.Contains(name)));
                     }
 
                     OnPropertyChanged(nameof(SourceLook));
