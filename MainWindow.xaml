@@ -1,9 +1,8 @@
-﻿<views:ModernWindowBase 
+﻿<views:ModernWindowBase
     x:Class="DriveSync.WPF.Views.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converters="clr-namespace:DriveSync.WPF.Converters"
-    xmlns:fa="http://schemas.fontawesome.io/icons/"
     xmlns:fas="http://schemas.awesome.incremented/wpf/xaml/fontawesome.sharp"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -13,10 +12,10 @@
     mc:Ignorable="d"
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ApplicationTitle]}"
     SizeToContent="Manual"
-    Height="637"
-    Width="935"
-    MinHeight="500"
-    MinWidth="800"
+    Height="660"
+    Width="960"
+    MinHeight="560"
+    MinWidth="860"
     WindowStartupLocation="CenterScreen"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
@@ -25,52 +24,92 @@
     TextOptions.TextRenderingMode="ClearType">
 
     <views:ModernWindowBase.Resources>
+        <!--
+            Icon colours come from IconBrush, which each theme defines. They used to be
+            chosen by comparing the window's background against a hard coded #303030 or
+            #FAFAFA, which silently stopped working the moment the palette changed.
+        -->
         <Style x:Key="SyncOperationIconStyle" TargetType="fas:IconBlock">
-            <Setter Property="Width" Value="24"/>
-            <Setter Property="Height" Value="24"/>
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
             <Setter Property="Margin" Value="0,0,10,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="24"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type Window}}, Path=Background.Color}" Value="#303030">
-                    <Setter Property="Foreground" Value="White"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type Window}}, Path=Background.Color}" Value="#FAFAFA">
-                    <Setter Property="Foreground" Value="#0078D4"/>
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="Foreground" Value="{DynamicResource IconBrush}"/>
         </Style>
-        
+
         <Style x:Key="SecondaryInfoIconStyle" TargetType="fas:IconBlock">
-            <Setter Property="Width" Value="16"/>
-            <Setter Property="Height" Value="16"/>
+            <Setter Property="Width" Value="14"/>
+            <Setter Property="Height" Value="14"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type Window}}, Path=Background.Color}" Value="#303030">
-                    <Setter Property="Foreground" Value="White"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type Window}}, Path=Background.Color}" Value="#FAFAFA">
-                    <Setter Property="Foreground" Value="#0078D4"/>
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         </Style>
 
         <Style x:Key="SecondaryInfoTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type Window}}, Path=Background.Color}" Value="#303030">
-                    <Setter Property="Foreground" Value="White"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding RelativeSource={RelativeSource FindAncestor, AncestorType={x:Type Window}}, Path=Background.Color}" Value="#FAFAFA">
-                    <Setter Property="Foreground" Value="#0078D4"/>
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
+
+        <!-- One storage location as offered in a chooser. -->
+        <DataTemplate x:Key="StorageChoiceTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="28" Height="28" CornerRadius="6"
+                        Background="{Binding Tint}"
+                        VerticalAlignment="Center"
+                        Margin="0,0,11,0">
+                    <fas:IconBlock Icon="{Binding Icon}"
+                                   Foreground="{Binding GlyphBrush}"
+                                   FontSize="13"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
+                    <!--
+                        What kind of place it is and how full it is, on one line. These rows
+                        sit in a popup that has to stay short enough to take in at a glance,
+                        and the figure is often what decides which location to pick.
+                    -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding KindLabel}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Grid.Column="1"
+                                   Text=" &#183; "
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding SpaceText, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                        <views:BusySpinner Grid.Column="2"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="7,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Visibility="{Binding IsLoadingSpace, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <TextBlock Grid.Column="3"
+                                   Text="{Binding SpaceText}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
     </views:ModernWindowBase.Resources>
-
-
 
     <Grid>
         <Grid.RowDefinitions>
@@ -79,409 +118,572 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" 
-              Background="{DynamicResource PrimaryBrush}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
+        <!--=================================================== navigation -->
+        <!--
+            One quiet row instead of five buttons of equal weight. "Ütemezés" and
+            "Ütemezések" used to sit next to each other here, one letter apart and leading
+            to different screens; creating a schedule now lives on the card below, beside
+            the source and target it would use.
+        -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource BackgroundBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="0,0,0,1">
+            <Grid Margin="16,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ApplicationTitle]}"
-                       Grid.Column="0"
-                       Style="{DynamicResource HeadingStyle}"
-                       Foreground="White"
-                       FontSize="24"
-                       VerticalAlignment="Center"
-                       Margin="17,12"/>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ApplicationTitle]}"
+                           FontSize="15"
+                           FontWeight="Bold"
+                           VerticalAlignment="Center"
+                           Margin="2,0,20,0"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
 
-            <StackPanel Grid.Column="2" 
-                        Orientation="Horizontal" 
-                        HorizontalAlignment="Right"
-                        Margin="17,12">
-                <Button Content="{Binding ButtonText}"
-                        Command="{Binding SyncCommand}"
-                        Style="{DynamicResource ButtonBaseStyle}"
-                        IsEnabled="{Binding IsValid}"
-                        MinWidth="102"
-                        Height="32"
-                        Padding="10,6"
-                        Margin="0,0,8,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NavSync]}"
+                            Style="{DynamicResource NavLinkCurrentStyle}"
+                            Margin="0,0,3,0"/>
+                    <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ManageSchedules]}"
+                            Command="{Binding OpenScheduledTasksCommand}"
+                            Style="{DynamicResource NavLinkStyle}"
+                            Margin="0,0,3,0"/>
+                    <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ManageRemotes]}"
+                            Command="{Binding OpenRemoteManagerCommand}"
+                            Style="{DynamicResource NavLinkStyle}"
+                            Margin="0,0,3,0"/>
+                    <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NavHistory]}"
+                            Command="{Binding OpenSyncHistoryListCommand}"
+                            Style="{DynamicResource NavLinkStyle}"
+                            Margin="0,0,3,0"/>
+                    <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NavRestore]}"
+                            Command="{Binding OpenRestoreCommand}"
+                            Style="{DynamicResource NavLinkStyle}"/>
+                </StackPanel>
 
-                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Schedule]}"
-                        Command="{Binding ScheduleSyncCommand}"
-                        Style="{DynamicResource ButtonBaseStyle}"
-                        MinWidth="102"
-                        Height="32"
-                        Padding="10,6"
-                        Margin="0,0,8,0"/>
-
-                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncHistory]}"
-                        Command="{Binding OpenSyncHistoryListCommand}"
-                        Style="{DynamicResource ButtonBaseStyle}"
-                        MinWidth="102"
-                        Height="32"
-                        Padding="10,6"
-                        Margin="0,0,8,0"/>
-
-                <ComboBox x:Name="LanguageComboBox"
-                         MinWidth="85"
-                         Height="32"
-                         FontFamily="Segoe UI"
-                         FontSize="13"
-                         Margin="0,0,8,0"
-                         VerticalContentAlignment="Center"
-                         SelectionChanged="LanguageComboBox_SelectionChanged">
-                    <ComboBoxItem Content="English" 
-                                 IsSelected="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=CurrentLanguage, Converter={StaticResource EnglishSelectedConverter}}"/>
-                    <ComboBoxItem Content="Magyar" 
-                                 IsSelected="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=CurrentLanguage, Converter={StaticResource HungarianSelectedConverter}}"/>
-                </ComboBox>
-
-                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Settings]}"
+                <!-- The language picker moved in here, where it already lived in Settings,
+                     instead of taking a place of its own in the header. -->
+                <Button Grid.Column="2"
                         Command="{Binding OpenSettingsCommand}"
-                        Style="{DynamicResource ButtonBaseStyle}"
-                        MinWidth="102"
-                        Height="32"
-                        Padding="10,6"/>
-            </StackPanel>
-        </Grid>
+                        Style="{DynamicResource IconButtonStyle}"
+                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Settings]}">
+                    <fas:IconBlock Icon="Gear" FontSize="15"/>
+                </Button>
+            </Grid>
+        </Border>
 
-        <Grid Grid.Row="1" Margin="20">
-            <Border Background="{DynamicResource SurfaceBrush}"
-                    CornerRadius="7"
-                    Padding="17"
-                    BorderBrush="{DynamicResource BorderDefaultBrush}"
-                    BorderThickness="1">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="40"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="24"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+        <!--===================================================== the job -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0">
+            <Grid Margin="20,18,20,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncConfiguration]}"
-                              Style="{DynamicResource SubheadingStyle}"
-                              FontSize="20"
-                              Margin="0,0,0,16"
-                              Grid.Row="0"/>
+                <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NavSync]}"
+                               Style="{DynamicResource SubheadingStyle}"
+                               FontSize="19"/>
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncLede]}"
+                               Style="{DynamicResource MutedTextStyle}"
+                               Margin="0,4,0,0"/>
 
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
+                    <!-- Nothing configured yet. This used to be a sentence in the status bar
+                         along the bottom of the window, which is the last place someone
+                         opening the application for the first time would think to look. -->
+                    <Border Style="{DynamicResource CardStyle}"
+                            Margin="0,16,0,0"
+                            Padding="20"
+                            Visibility="{Binding HasNoStorage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetTitle]}"
+                                       Style="{DynamicResource SubheadingStyle}"/>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetBody]}"
+                                       Style="{DynamicResource MutedTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,14"/>
+                            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetAction]}"
+                                    Command="{Binding OpenRemoteManagerCommand}"
+                                    Style="{DynamicResource PrimaryActionStyle}"
+                                    HorizontalAlignment="Left"
+                                    Padding="16,8"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
 
-                        <DockPanel Grid.Column="0" Margin="0,0,7,0">
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Source]}"
-                                     Style="{DynamicResource BodyTextStyle}"
-                                     FontSize="13"
-                                     DockPanel.Dock="Top"
-                                     Margin="0,0,0,8"/>
-                            <ComboBox ItemsSource="{Binding AvailableRemotes}"
-                                    SelectedItem="{Binding SelectedSourceRemote}"
-                                    Height="32"
-                                    DockPanel.Dock="Top"
-                                    FontSize="13"
-                                    Margin="0,0,0,8"/>
-                            <Grid DockPanel.Dock="Top">
+                <!-- Source and target: one control each, in place of a dropdown, a browse
+                     button and a path field per side. -->
+                <Grid Grid.Row="1" Margin="0,0,0,20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Source]}"
+                                   Style="{DynamicResource CaptionLabelStyle}"/>
+                        <Button x:Name="SourceChooser"
+                                Command="{Binding OpenSourcePickerCommand}"
+                                Style="{DynamicResource ChooserButtonStyle}"
+                                AutomationProperties.Name="{Binding SourceTitle}">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-
-                                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Browse]}"
-                                        Command="{Binding BrowseSourceCommand}"
-                                        Style="{DynamicResource ButtonBaseStyle}"
-                                        MinWidth="102"
-                                        Height="32"
-                                        Padding="10,6"
-                                        Grid.Column="0"
-                                        Margin="0,0,8,0"/>
-
-                                <Border Grid.Column="1"
-                                        Background="{DynamicResource SurfaceBrush}"
-                                        BorderBrush="{DynamicResource BorderDefaultBrush}"
-                                        BorderThickness="1"
-                                        Height="32"
-                                        CornerRadius="4">
-                                    <TextBlock Text="{Binding SourcePath}"
-                                             ToolTip="{Binding SourcePath}"
-                                             VerticalAlignment="Center"
-                                             Margin="8,0"
-                                             FontSize="13"
-                                             Foreground="{DynamicResource TextPrimaryBrush}"
-                                             TextWrapping="NoWrap"
-                                             TextTrimming="CharacterEllipsis"/>
-                                </Border>
-                            </Grid>
-                        </DockPanel>
-
-                        <TextBlock Grid.Column="1"
-                                     Text="➔"
-                                     FontSize="24"
-                                     VerticalAlignment="Top"
-                                     Margin="13,32"
-                                     Foreground="{DynamicResource TextPrimaryBrush}"/>
-
-                        <DockPanel Grid.Column="2" Margin="7,0,0,0">
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Target]}"
-                                     Style="{DynamicResource BodyTextStyle}"
-                                     FontSize="13"
-                                     DockPanel.Dock="Top"
-                                     Margin="0,0,0,8"/>
-                            <ComboBox ItemsSource="{Binding AvailableRemotes}"
-                                    SelectedItem="{Binding SelectedTargetRemote}"
-                                    Height="32"
-                                    DockPanel.Dock="Top"
-                                    FontSize="13"
-                                    Margin="0,0,0,8"/>
-                            <Grid DockPanel.Dock="Top">
-                                <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-
-                                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Browse]}"
-                                        Command="{Binding BrowseTargetCommand}"
-                                        Style="{DynamicResource ButtonBaseStyle}"
-                                        MinWidth="102"
-                                        Height="32"
-                                        Padding="10,6"
-                                        Grid.Column="0"
-                                        Margin="0,0,8,0"/>
-                                <Border Grid.Column="1"
-                                        Background="{DynamicResource SurfaceBrush}"
-                                        BorderBrush="{DynamicResource BorderDefaultBrush}"
-                                        BorderThickness="1"
-                                        Height="32"
-                                        CornerRadius="4"
-                                        Padding="7,0"
-                                        VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding TargetPath}"
-                                             ToolTip="{Binding TargetPath}"
-                                             VerticalAlignment="Center"
-                                             Margin="8,0"
-                                             FontSize="13"
-                                             Foreground="{DynamicResource TextPrimaryBrush}"
-                                             TextWrapping="NoWrap"
-                                             TextTrimming="CharacterEllipsis"/>
+                                <Border Style="{DynamicResource ProviderMarkStyle}"
+                                        Background="{Binding SourceLook.Tint}"
+                                        Margin="0,0,12,0">
+                                    <fas:IconBlock Icon="{Binding SourceLook.Icon}"
+                                                   Foreground="{Binding SourceLook.GlyphBrush}"
+                                                   FontSize="16"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
                                 </Border>
-                            </Grid>
-                        </DockPanel>
-                    </Grid>
-
-                    <DockPanel Grid.Row="3" 
-                             LastChildFill="False">
-                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncMode]}"
-                                 Style="{DynamicResource BodyTextStyle}"
-                                 FontSize="13"
-                                 VerticalAlignment="Center"
-                                 DockPanel.Dock="Left"
-                                 Margin="0,0,8,0"/>
-                        <ComboBox ItemsSource="{Binding AvailableSyncModes}"
-                                SelectedItem="{Binding SelectedSyncMode}"
-                                Width="200"
-                                Height="32"
-                                FontSize="13"
-                                DockPanel.Dock="Left">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding DisplayName, Converter={StaticResource LocalizationConverter}}"
-                                             FontSize="13"/>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </DockPanel>
-
-                    <Border Grid.Row="5" 
-        Background="{DynamicResource BackgroundBrush}"
-        BorderBrush="{DynamicResource BorderDefaultBrush}"
-        BorderThickness="1"
-        CornerRadius="8"
-        Padding="24">
-                        <Grid>
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WaitingForSync]}"
-                  Style="{DynamicResource BodyTextStyle}"
-                  FontSize="14"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  Visibility="{Binding IsSyncing, Converter={StaticResource InverseBooleanToVisibilityConverter}}"/>
-
-                            <Grid Visibility="{Binding IsSyncing, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-
-                                <DockPanel Grid.Row="0" 
-                      Margin="0,0,0,20"
-                      LastChildFill="True">
-                                    <StackPanel DockPanel.Dock="Left" 
-                          Orientation="Horizontal"
-                          VerticalAlignment="Center">
-                                        <fas:IconBlock Icon="{Binding CurrentFile, Converter={StaticResource SyncOperationIconConverter}}"
-                                 Style="{StaticResource SyncOperationIconStyle}"/>
-                                        <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonOperationConverter}}"
-                                                  Style="{StaticResource SecondaryInfoTextStyle}"
-                                                  FontSize="16"
-                                                  FontWeight="SemiBold"
-                                                  VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SourceTitle}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding SourceSubtitle}"
+                                               ToolTip="{Binding SourcePath}"
+                                               FontSize="12"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="{Binding IsSourceSpaceLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <TextBlock Text="{Binding SourceSpaceSummary}"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding SourceSpaceSummary, Converter={StaticResource PresentToVisibilityConverter}}"/>
                                     </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeChoice]}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AccentBrush}"/>
+                            </Grid>
+                        </Button>
 
-                                    <TextBlock Text="{Binding ProgressPercentage}"
-                         Style="{DynamicResource BodyTextStyle}"
-                         FontSize="14"
-                         FontWeight="SemiBold"
-                         HorizontalAlignment="Right"
-                         VerticalAlignment="Center"
-                         Margin="0,0,0,8"/>
-                                </DockPanel>
+                        <Popup IsOpen="{Binding IsSourcePickerOpen, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=SourceChooser}"
+                               Placement="Bottom"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               HorizontalOffset="0"
+                               VerticalOffset="4">
+                            <Border Style="{DynamicResource CardStyle}"
+                                    MinWidth="300"
+                                    MaxWidth="440"
+                                    MaxHeight="330"
+                                    Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PickStorage]}"
+                                               Style="{DynamicResource CaptionLabelStyle}"
+                                               Margin="6,4,6,8"/>
+                                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding RemoteChoices}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding DataContext.PickSourceCommand, RelativeSource={RelativeSource AncestorType=Popup}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{DynamicResource NavLinkStyle}"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            Padding="8,7"
+                                                            Margin="0,0,0,2"
+                                                            Content="{Binding}"
+                                                            ContentTemplate="{StaticResource StorageChoiceTemplate}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
 
-                                <StackPanel Grid.Row="1" 
-                                            Orientation="Horizontal"
-                                            Margin="30,0,0,16">
-                                    <fas:IconBlock Icon="File" 
-                                                   Style="{StaticResource SecondaryInfoIconStyle}"/>
-                                    <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonFilenameConverter}}" 
-                                               Style="{StaticResource SecondaryInfoTextStyle}"
-                                               FontWeight="SemiBold"/>
+                    <fas:IconBlock Grid.Column="1"
+                                   Icon="ArrowRight"
+                                   FontSize="17"
+                                   Margin="14,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Target]}"
+                                   Style="{DynamicResource CaptionLabelStyle}"/>
+                        <Button x:Name="TargetChooser"
+                                Command="{Binding OpenTargetPickerCommand}"
+                                Style="{DynamicResource ChooserButtonStyle}"
+                                AutomationProperties.Name="{Binding TargetTitle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{DynamicResource ProviderMarkStyle}"
+                                        Background="{Binding TargetLook.Tint}"
+                                        Margin="0,0,12,0">
+                                    <fas:IconBlock Icon="{Binding TargetLook.Icon}"
+                                                   Foreground="{Binding TargetLook.GlyphBrush}"
+                                                   FontSize="16"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding TargetTitle}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding TargetSubtitle}"
+                                               ToolTip="{Binding TargetPath}"
+                                               FontSize="12"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="{Binding IsTargetSpaceLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <TextBlock Text="{Binding TargetSpaceSummary}"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding TargetSpaceSummary, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeChoice]}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AccentBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Popup IsOpen="{Binding IsTargetPickerOpen, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=TargetChooser}"
+                               Placement="Bottom"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               VerticalOffset="4">
+                            <Border Style="{DynamicResource CardStyle}"
+                                    MinWidth="300"
+                                    MaxWidth="440"
+                                    MaxHeight="330"
+                                    Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PickStorage]}"
+                                               Style="{DynamicResource CaptionLabelStyle}"
+                                               Margin="6,4,6,8"/>
+                                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding RemoteChoices}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding DataContext.PickTargetCommand, RelativeSource={RelativeSource AncestorType=Popup}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{DynamicResource NavLinkStyle}"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            Padding="8,7"
+                                                            Margin="0,0,0,2"
+                                                            Content="{Binding}"
+                                                            ContentTemplate="{StaticResource StorageChoiceTemplate}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Each mode states what it does to the files already at the destination. -->
+                <StackPanel Grid.Row="2" Margin="0,0,0,18">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeQuestion]}"
+                               Style="{DynamicResource CaptionLabelStyle}"/>
+                    <ListBox ItemsSource="{Binding AvailableSyncModes}"
+                             SelectedItem="{Binding SelectedSyncMode, Mode=TwoWay}"
+                             ItemContainerStyle="{DynamicResource ChoiceCardStyle}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                        <Ellipse Style="{DynamicResource ChoiceDotStyle}" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Description}"
+                                               FontSize="11.5"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <Border Style="{DynamicResource WarningChipStyle}"
+                                            Margin="0,7,0,0"
+                                            Visibility="{Binding HasWarning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <fas:IconBlock Icon="TriangleExclamation"
+                                                           FontSize="10"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,5,0"
+                                                           Foreground="{DynamicResource WarningBrush}"/>
+                                            <TextBlock Text="{Binding Warning}"
+                                                       FontSize="10.5"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource WarningBrush}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+
+                <!-- The whole operation in one sentence, in the user's own words. -->
+                <Border Grid.Row="3" Style="{DynamicResource SummaryStyle}" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="{Binding SyncSummary}"
+                                   FontSize="13"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding SyncConsequence}"
+                                   FontSize="12.5"
+                                   Margin="0,5,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding SyncConsequence, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                        <TextBlock Text="{Binding TargetSpaceText}"
+                                   FontSize="12.5"
+                                   Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding TargetSpaceText, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Row="4" Margin="0,0,0,18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Content="{Binding ButtonText}"
+                            Command="{Binding SyncCommand}"
+                            IsEnabled="{Binding IsValid}"
+                            Style="{DynamicResource PrimaryActionStyle}"
+                            MinWidth="190"
+                            Margin="0,0,10,0"/>
+
+                    <!-- Changes nothing and reports what it would have done. Worth its own
+                         place on the screen: it is how someone checks a mirror before it
+                         deletes anything. -->
+                    <Button Grid.Column="1"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DryRunButton]}"
+                            ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DryRunTooltip]}"
+                            Command="{Binding DryRunCommand}"
+                            IsEnabled="{Binding IsValid}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Margin="0,0,10,0"/>
+
+                    <Button Grid.Column="2"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[VerifyButton]}"
+                            ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[VerifyTooltip]}"
+                            Command="{Binding VerifyCommand}"
+                            IsEnabled="{Binding IsValid}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Margin="0,0,10,0"/>
+
+                    <Button Grid.Column="3"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateSchedule]}"
+                            Command="{Binding ScheduleSyncCommand}"
+                            IsEnabled="{Binding IsValid}"
+                            Style="{DynamicResource QuietButtonStyle}"/>
+
+                    <TextBlock Grid.Column="4"
+                               Text="{Binding LastSyncSummary}"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               Margin="12,0,0,0"
+                               FontSize="12"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </Grid>
+
+                <!-- Progress. Present only while something is running: the empty grey panel
+                     that used to sit here said "waiting for sync" and did nothing else. -->
+                <Border Grid.Row="5"
+                        Style="{DynamicResource CardStyle}"
+                        Padding="20"
+                        Visibility="{Binding IsSyncing, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,16" LastChildFill="True">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <fas:IconBlock Icon="{Binding CurrentFile, Converter={StaticResource SyncOperationIconConverter}}"
+                                               Style="{StaticResource SyncOperationIconStyle}"/>
+                                <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonOperationConverter}}"
+                                           Style="{StaticResource SecondaryInfoTextStyle}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding ProgressPercentage}"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </DockPanel>
+
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="32,0,0,14">
+                            <fas:IconBlock Icon="File" Style="{StaticResource SecondaryInfoIconStyle}"/>
+                            <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonFilenameConverter}}"
+                                       Style="{StaticResource SecondaryInfoTextStyle}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+
+                        <Grid Grid.Row="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" CornerRadius="7" Height="12" Margin="0,0,0,14">
+                                <ProgressBar Value="{Binding ProgressValue}"
+                                             Maximum="100"
+                                             Minimum="0"
+                                             Height="12"
+                                             Background="Transparent"
+                                             BorderThickness="0">
+                                    <ProgressBar.Style>
+                                        <Style TargetType="ProgressBar">
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ProgressBar">
+                                                        <Grid>
+                                                            <Border x:Name="PART_Track"
+                                                                    Background="{DynamicResource RaisedBrush}"
+                                                                    CornerRadius="6"/>
+                                                            <Border x:Name="PART_Indicator"
+                                                                    Background="{DynamicResource AccentBrush}"
+                                                                    CornerRadius="6"
+                                                                    HorizontalAlignment="Left">
+                                                                <Border.Width>
+                                                                    <MultiBinding>
+                                                                        <MultiBinding.Converter>
+                                                                            <converters:ProgressToWidthConverter/>
+                                                                        </MultiBinding.Converter>
+                                                                        <Binding Path="Value" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                                                        <Binding Path="Minimum" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                                                        <Binding Path="Maximum" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                                                        <Binding Path="ActualWidth" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                                                    </MultiBinding>
+                                                                </Border.Width>
+                                                            </Border>
+                                                        </Grid>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ProgressBar.Style>
+                                </ProgressBar>
+                            </Border>
+
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <fas:IconBlock Icon="Bolt" Style="{StaticResource SecondaryInfoIconStyle}"/>
+                                    <TextBlock Text="{Binding CurrentSpeed}" Style="{StaticResource SecondaryInfoTextStyle}"/>
                                 </StackPanel>
 
-                                <Grid Grid.Row="2">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <fas:IconBlock Icon="Calendar" Style="{StaticResource SecondaryInfoIconStyle}"/>
+                                    <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonTimestampConverter}}"
+                                               Style="{StaticResource SecondaryInfoTextStyle}"/>
+                                </StackPanel>
 
-                                    <Border Grid.Row="0" 
-            Background="{DynamicResource BackgroundBrush}"
-            CornerRadius="8"
-            Height="14"
-            Margin="0,0,0,16">
-                                        <Border.Effect>
-                                            <DropShadowEffect ShadowDepth="1" 
-                        BlurRadius="4" 
-                        Opacity="0.1"/>
-                                        </Border.Effect>
-                                        <Grid>
-                                            <ProgressBar Value="{Binding ProgressValue}"
-             Maximum="100"
-             Minimum="0"
-             Height="14"
-             Background="Transparent"
-             BorderThickness="0">
-                                                <ProgressBar.Style>
-                                                    <Style TargetType="ProgressBar">
-                                                        <Setter Property="Template">
-                                                            <Setter.Value>
-                                                                <ControlTemplate TargetType="ProgressBar">
-                                                                    <Grid>
-                                                                        <Border x:Name="PART_Track"
-                                    Background="{DynamicResource SurfaceBrush}"
-                                    CornerRadius="7"/>
-                                                                        <Border x:Name="PART_Indicator"
-                                    Background="{DynamicResource AccentBrush}"
-                                    CornerRadius="7"
-                                    HorizontalAlignment="Left">
-                                                                            <Border.Width>
-                                                                                <MultiBinding>
-                                                                                    <MultiBinding.Converter>
-                                                                                        <converters:ProgressToWidthConverter/>
-                                                                                    </MultiBinding.Converter>
-                                                                                    <Binding Path="Value" 
-                                                 RelativeSource="{RelativeSource TemplatedParent}"/>
-                                                                                    <Binding Path="Minimum" 
-                                                 RelativeSource="{RelativeSource TemplatedParent}"/>
-                                                                                    <Binding Path="Maximum" 
-                                                 RelativeSource="{RelativeSource TemplatedParent}"/>
-                                                                                    <Binding Path="ActualWidth" 
-                                                 RelativeSource="{RelativeSource TemplatedParent}"/>
-                                                                                </MultiBinding>
-                                                                            </Border.Width>
-                                                                        </Border>
-                                                                    </Grid>
-                                                                </ControlTemplate>
-                                                            </Setter.Value>
-                                                        </Setter>
-                                                    </Style>
-                                                </ProgressBar.Style>
-                                            </ProgressBar>
-                                        </Grid>
-                                    </Border>
-
-                                    <Grid Grid.Row="1">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0" 
-                                                    Orientation="Horizontal"
-                                                    Margin="0,0,0,0">
-                                            <fas:IconBlock Icon="Bolt"
-                                                           Style="{StaticResource SecondaryInfoIconStyle}"/>
-                                            <TextBlock Text="{Binding CurrentSpeed}"
-                                                       Style="{StaticResource SecondaryInfoTextStyle}"
-                                                       Margin="4,0,0,0"/>
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="1"
-                                                    Orientation="Horizontal"
-                                                    HorizontalAlignment="Center"
-                                                    Margin="0,0,0,0">
-                                            <fas:IconBlock Icon="Calendar" 
-                                                           Style="{StaticResource SecondaryInfoIconStyle}"/>
-                                            <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonTimestampConverter}}"
-                                                       Style="{StaticResource SecondaryInfoTextStyle}"
-                                                       Margin="4,0,0,0"/>
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="2"
-                                                   Orientation="Horizontal"
-                                                   HorizontalAlignment="Right"
-                                                   Margin="0,0,0,0">
-                                            <fas:IconBlock Icon="Clock" 
-                                                          Style="{StaticResource SecondaryInfoIconStyle}"/>
-                                            <TextBlock Text="{Binding RemainingTime}"
-                                                      Style="{StaticResource SecondaryInfoTextStyle}"
-                                                      Margin="4,0,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Grid>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <fas:IconBlock Icon="Clock" Style="{StaticResource SecondaryInfoIconStyle}"/>
+                                    <TextBlock Text="{Binding RemainingTime}" Style="{StaticResource SecondaryInfoTextStyle}"/>
+                                </StackPanel>
                             </Grid>
                         </Grid>
-                    </Border>
-                </Grid>
-            </Border>
-        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </ScrollViewer>
 
-        <Grid Grid.Row="2" 
-          Background="{DynamicResource SurfaceBrush}"
-          Height="24">
-            <StackPanel Orientation="Horizontal" 
-                    HorizontalAlignment="Right" 
-                    Margin="0,0,20,0">
+        <!--================================================== status bar -->
+        <!-- The rclone version used to live here, where it meant nothing to most people.
+             It is now the tooltip, and the bar carries what the app is doing instead. -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="0,1,0,0"
+                ToolTip="{Binding RcloneVersion, StringFormat='Rclone v{0}'}">
+            <Grid Height="26" Margin="16,0">
+                <TextBlock Text="{Binding StatusMessage}"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Center"
+                           FontSize="11"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="560"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+
                 <TextBlock Text="{Binding UpdateMessage}"
-                       HorizontalAlignment="Right"
-                       VerticalAlignment="Center"
-                       FontSize="10"
-                       Foreground="{DynamicResource TextSecondaryBrush}"
-                       Margin="0,0,10,0"/>
-
-                <TextBlock Text="{Binding RcloneVersion, StringFormat='Rclone v{0}'}"
-                       HorizontalAlignment="Right"
-                       VerticalAlignment="Center"
-                       FontSize="10"
-                       Foreground="{DynamicResource TextSecondaryBrush}"/>
-            </StackPanel>
-        </Grid>
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Grid>
+        </Border>
     </Grid>
 </views:ModernWindowBase>
