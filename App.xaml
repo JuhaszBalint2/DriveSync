@@ -8,6 +8,10 @@
                 <ResourceDictionary Source="pack://application:,,,/Themes/LightTheme.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Themes/DarkTheme.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Themes/WindowChrome.xaml" />
+                <!-- Shared control styles. Merged after the themes so that swapping a
+                     theme at runtime, which removes and re-adds only the theme
+                     dictionaries, leaves these in place. -->
+                <ResourceDictionary Source="pack://application:,,,/Themes/Controls.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <converters:EnglishSelectedConverter x:Key="EnglishSelectedConverter"/>
@@ -19,6 +23,9 @@
             <converters:JsonFilenameConverter x:Key="JsonFilenameConverter"/>
             <converters:JsonTimestampConverter x:Key="JsonTimestampConverter"/>
             <converters:SyncOperationIconConverter x:Key="SyncOperationIconConverter"/>
+            <converters:RemoteEntryKindToGeometryConverter x:Key="RemoteEntryKindToGeometryConverter"/>
+            <converters:PresentToVisibilityConverter x:Key="PresentToVisibilityConverter"/>
+            <converters:BrowserSortFieldConverter x:Key="BrowserSortFieldConverter"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

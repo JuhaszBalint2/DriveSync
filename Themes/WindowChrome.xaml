@@ -104,6 +104,21 @@
                                 <StackPanel Grid.Column="2" 
                                           Orientation="Horizontal" 
                                           HorizontalAlignment="Right">
+                                    <!-- Back to the main screen; hidden on the main screen itself -->
+                                    <Button x:Name="HomeButton"
+                                            Width="46"
+                                            Height="32"
+                                            Command="{x:Static views:ModernWindowBase.HomeCommand}"
+                                            Style="{StaticResource WindowButtonStyle}">
+                                        <Path Data="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"
+                                              Fill="White"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                                    </Button>
+
                                     <!-- Minimize Button -->
                                     <Button x:Name="MinimizeButton"
                                             Width="46" 

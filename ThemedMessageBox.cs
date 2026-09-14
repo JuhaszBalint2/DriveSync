@@ -5,30 +5,35 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using DriveSync.WPF.Localization;
 
 namespace DriveSync.WPF.Views
 {
     public static class ThemedMessageBox
     {
-        private static Button CreateButton(string content, Action clickAction, string theme)
+        /// <summary>A resource from the running application, or a fallback if it is missing.</summary>
+        private static T Resource<T>(string key, T fallback) where T : class =>
+            Application.Current?.TryFindResource(key) as T ?? fallback;
+
+        /// <summary>The word for a button, in the language the application is showing.</summary>
+        private static string Word(string key) => LocalizationManager.Instance[key];
+
+        /// <summary>
+        /// Buttons take the application's own styles rather than colours of their own. They
+        /// used to be painted here from hardcoded greys picked to match an older palette, so
+        /// once the palette changed they matched nothing, and they were labelled in English
+        /// whatever language the rest of the window was in.
+        /// </summary>
+        private static Button CreateButton(string content, Action clickAction, bool isPrimary = false, bool isCancel = false)
         {
             var button = new Button
             {
                 Content = content,
-                Width = 100,
-                Height = 36,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(5, 0, 0, 0),
-                Background = theme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-                    ? new SolidColorBrush(Color.FromRgb(64, 64, 64))
-                    : new SolidColorBrush(Color.FromRgb(225, 225, 225)),
-                Foreground = theme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-                    ? Brushes.White
-                    : Brushes.Black,
-                BorderThickness = new Thickness(1),
-                BorderBrush = theme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-                    ? new SolidColorBrush(Color.FromRgb(97, 97, 97))
-                    : new SolidColorBrush(Color.FromRgb(173, 173, 173))
+                MinWidth = 96,
+                Margin = new Thickness(8, 0, 0, 0),
+                IsDefault = isPrimary,
+                IsCancel = isCancel,
+                Style = Resource<Style>(isPrimary ? "PrimaryActionStyle" : "QuietButtonStyle", null)
             };
 
             button.Click += (s, e) => clickAction();
@@ -42,8 +47,11 @@ namespace DriveSync.WPF.Views
 
             var messageWindow = new Window
             {
-                Width = 400,
-                Height = 200,
+                Width = 430,
+                MinHeight = 170,
+                // Grows with the message. At a fixed height a longer sentence, which is
+                // usual once translated, was simply cut off.
+                SizeToContent = SizeToContent.Height,
                 WindowStyle = WindowStyle.None,
                 AllowsTransparency = true,
                 Background = Brushes.Transparent,
@@ -53,12 +61,8 @@ namespace DriveSync.WPF.Views
 
             var mainBorder = new Border
             {
-                Background = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-                    ? new SolidColorBrush(Color.FromRgb(48, 48, 48))
-                    : new SolidColorBrush(Color.FromRgb(250, 250, 250)),
-                BorderBrush = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-                    ? new SolidColorBrush(Color.FromRgb(97, 97, 97))
-                    : new SolidColorBrush(Color.FromRgb(221, 221, 221)),
+                Background = Resource<Brush>("SurfaceBrush", Brushes.White),
+                BorderBrush = Resource<Brush>("BorderDefaultBrush", Brushes.Gray),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Effect = new System.Windows.Media.Effects.DropShadowEffect
@@ -112,21 +116,35 @@ namespace DriveSync.WPF.Views
                 messageGrid.Children.Add(iconControl);
             }
 
-            var messageTextBlock = new TextBlock
+            // The caption every caller passes was accepted and then dropped on the floor,
+            // so these windows arrived with no heading at all. Shown now, with the message
+            // in a normal weight underneath instead of the whole thing in bold.
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+
+            if (!string.IsNullOrWhiteSpace(caption))
+            {
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = caption,
+                    FontSize = 15,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 7),
+                    Foreground = Resource<Brush>("TextPrimaryBrush", Brushes.Black)
+                });
+            }
+
+            textStack.Children.Add(new TextBlock
             {
                 Text = message,
                 TextWrapping = TextWrapping.Wrap,
-                FontSize = 14,
-                FontWeight = FontWeights.Bold,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
-                    ? Brushes.White
-                    : new SolidColorBrush(Color.FromRgb(33, 33, 33))
-            };
+                FontSize = 13.5,
+                LineHeight = 19,
+                Foreground = Resource<Brush>("TextPrimaryBrush", Brushes.Black)
+            });
 
-            // Set message to second column
-            Grid.SetColumn(messageTextBlock, icon != MessageBoxImage.None ? 1 : 0);
-            messageGrid.Children.Add(messageTextBlock);
+            Grid.SetColumn(textStack, icon != MessageBoxImage.None ? 1 : 0);
+            messageGrid.Children.Add(textStack);
 
             // Add message grid to content grid
             contentGrid.Children.Add(messageGrid);
@@ -134,9 +152,9 @@ namespace DriveSync.WPF.Views
             var buttonPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 15, 0, 0)  // Add top margin for spacing from message
+                Margin = new Thickness(0, 20, 0, 0)
             };
             Grid.SetRow(buttonPanel, 1);
 
@@ -145,52 +163,52 @@ namespace DriveSync.WPF.Views
             switch (button)
             {
                 case MessageBoxButton.OK:
-                    buttonPanel.Children.Add(CreateButton("OK", () =>
+                    buttonPanel.Children.Add(CreateButton(Word("OK"), () =>
                     {
                         result = MessageBoxResult.OK;
                         messageWindow.Close();
-                    }, effectiveTheme));
+                    }, isPrimary: true, isCancel: true));
                     break;
                 case MessageBoxButton.OKCancel:
-                    buttonPanel.Children.Add(CreateButton("OK", () =>
+                    buttonPanel.Children.Add(CreateButton(Word("OK"), () =>
                     {
                         result = MessageBoxResult.OK;
                         messageWindow.Close();
-                    }, effectiveTheme));
-                    buttonPanel.Children.Add(CreateButton("Cancel", () =>
+                    }, isPrimary: true));
+                    buttonPanel.Children.Add(CreateButton(Word("Cancel"), () =>
                     {
                         result = MessageBoxResult.Cancel;
                         messageWindow.Close();
-                    }, effectiveTheme));
+                    }, isCancel: true));
                     break;
                 case MessageBoxButton.YesNo:
-                    buttonPanel.Children.Add(CreateButton("Yes", () =>
+                    buttonPanel.Children.Add(CreateButton(Word("Yes"), () =>
                     {
                         result = MessageBoxResult.Yes;
                         messageWindow.Close();
-                    }, effectiveTheme));
-                    buttonPanel.Children.Add(CreateButton("No", () =>
+                    }, isPrimary: true));
+                    buttonPanel.Children.Add(CreateButton(Word("No"), () =>
                     {
                         result = MessageBoxResult.No;
                         messageWindow.Close();
-                    }, effectiveTheme));
+                    }, isCancel: true));
                     break;
                 case MessageBoxButton.YesNoCancel:
-                    buttonPanel.Children.Add(CreateButton("Yes", () =>
+                    buttonPanel.Children.Add(CreateButton(Word("Yes"), () =>
                     {
                         result = MessageBoxResult.Yes;
                         messageWindow.Close();
-                    }, effectiveTheme));
-                    buttonPanel.Children.Add(CreateButton("No", () =>
+                    }, isPrimary: true));
+                    buttonPanel.Children.Add(CreateButton(Word("No"), () =>
                     {
                         result = MessageBoxResult.No;
                         messageWindow.Close();
-                    }, effectiveTheme));
-                    buttonPanel.Children.Add(CreateButton("Cancel", () =>
+                    }));
+                    buttonPanel.Children.Add(CreateButton(Word("Cancel"), () =>
                     {
                         result = MessageBoxResult.Cancel;
                         messageWindow.Close();
-                    }, effectiveTheme));
+                    }, isCancel: true));
                     break;
             }
 

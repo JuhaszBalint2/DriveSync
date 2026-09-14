@@ -5,18 +5,27 @@
     <!--============-->
     <!-- DARK COLORS -->
     <!--============-->
-    <Color x:Key="PrimaryColor">#1E1E1E</Color>
+    <Color x:Key="PrimaryColor">#17191C</Color>
     <Color x:Key="AccentColor">#778899</Color>
-    <Color x:Key="AccentHoverColor">#6A7D8C</Color>
-    <Color x:Key="AccentPressedColor">#5C6F7F</Color>
-    <Color x:Key="ListItemHoverColor">#2D2D2D</Color>
-    <Color x:Key="ListItemSelectedColor">#363636</Color>
-    <Color x:Key="ErrorColor">#F44336</Color>
-    <Color x:Key="BackgroundColor">#303030</Color>
-    <Color x:Key="SurfaceColor">#424242</Color>
-    <Color x:Key="TextPrimaryColor">#FFFFFF</Color>
-    <Color x:Key="TextSecondaryColor">#C0C0C0</Color>
-    <Color x:Key="BorderColor">#616161</Color>
+    <Color x:Key="AccentHoverColor">#8795A4</Color>
+    <Color x:Key="AccentPressedColor">#6A7885</Color>
+    <Color x:Key="ListItemHoverColor">#282D33</Color>
+    <Color x:Key="ListItemSelectedColor">#2F353C</Color>
+    <Color x:Key="ErrorColor">#E3584E</Color>
+    <Color x:Key="BackgroundColor">#1C1F23</Color>
+    <Color x:Key="SurfaceColor">#23272C</Color>
+    <Color x:Key="TextPrimaryColor">#ECEEF1</Color>
+    <Color x:Key="TextSecondaryColor">#A0A6AE</Color>
+    <Color x:Key="BorderColor">#3A4048</Color>
+    <!-- Added with the interface refresh: a raised surface for controls that sit on
+         a card, a readable colour for text placed on the accent, and the two semantic
+         colours that tell the user something is fine or needs attention. -->
+    <Color x:Key="RaisedColor">#2B3037</Color>
+    <Color x:Key="AccentOnColor">#0E1114</Color>
+    <Color x:Key="WarningColor">#E0A33E</Color>
+    <Color x:Key="SuccessColor">#57B98C</Color>
+    <Color x:Key="IconColor">#ECEEF1</Color>
+
     <Color x:Key="HeaderButtonColor">#40E0D0</Color>
     <Color x:Key="HeaderButtonHoverColor">#38C0B0</Color>
     <Color x:Key="HeaderButtonPressedColor">#30A0A0</Color>
@@ -36,6 +45,11 @@
     <SolidColorBrush x:Key="BorderDefaultBrush" Color="{DynamicResource BorderColor}"/>
     <SolidColorBrush x:Key="ListItemHoverBrush" Color="{DynamicResource ListItemHoverColor}"/>
     <SolidColorBrush x:Key="ListItemSelectedBrush" Color="{DynamicResource ListItemSelectedColor}"/>
+    <SolidColorBrush x:Key="RaisedBrush" Color="{DynamicResource RaisedColor}"/>
+    <SolidColorBrush x:Key="AccentOnBrush" Color="{DynamicResource AccentOnColor}"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="{DynamicResource WarningColor}"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="{DynamicResource SuccessColor}"/>
+    <SolidColorBrush x:Key="IconBrush" Color="{DynamicResource IconColor}"/>
     <SolidColorBrush x:Key="HeaderButtonBrush" Color="{DynamicResource HeaderButtonColor}"/>
     <SolidColorBrush x:Key="HeaderButtonHoverBrush" Color="{DynamicResource HeaderButtonHoverColor}"/>
     <SolidColorBrush x:Key="HeaderButtonPressedBrush" Color="{DynamicResource HeaderButtonPressedColor}"/>
