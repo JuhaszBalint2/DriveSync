@@ -7,8 +7,21 @@ namespace DriveSync.WPF
 {
     public class AppSettings
     {
+        private const string SettingsFileName = "appsettings.json";
+
+        /// <summary>
+        /// Settings live with the app's other user data. They used to be written next to the
+        /// executable, which is not writable under Program Files, so saving threw and the
+        /// user's choices were lost on restart.
+        /// </summary>
         private static readonly string SettingsFile = Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DriveSync",
+            SettingsFileName);
+
+        /// <summary>The previous location, still read once so existing settings carry over.</summary>
+        private static readonly string LegacySettingsFile = Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, SettingsFileName);
 
         // Application Configuration
         public string RcloneExecutablePath { get; set; } = "rclone";
@@ -16,27 +29,52 @@ namespace DriveSync.WPF
         public bool LaunchAtStartup { get; set; } = false;
         public bool MinimizeToTray { get; set; } = false;
 
+        /// <summary>Whether sync outcomes are announced as Windows toast notifications.</summary>
+        public bool ShowNotifications { get; set; } = true;
+
+        /// <summary>
+        /// Watermark for scheduled run reporting. Runs older than this have already been
+        /// announced, so the same failure is not repeated on every launch.
+        /// </summary>
+        public DateTime LastScheduledCheckUtc { get; set; } = DateTime.MinValue;
+
         // Interface Configuration
         public string Theme { get; set; } = "Light";
         public bool UseSystemTheme { get; set; } = true;
-        public int FontSize { get; set; } = 14;
         public string Language { get; set; } = "English";
-
-        // Security Settings
-        public bool RequirePassword { get; set; } = false;
-        public bool RequirePasswordForSettings { get; set; } = false;
-        public bool RequirePasswordForSync { get; set; } = false;
 
         // Sync Behavior Settings
         public bool DeleteEmptyDirs { get; set; } = false;
         public bool IgnoreExisting { get; set; } = false;
-        public bool CompareSize { get; set; } = true;
-        public bool PreservePermissions { get; set; } = true;
-        public bool PreserveTimes { get; set; } = true;
+        // Off by default on purpose. This asks rclone to decide whether a file changed
+        // from its size alone, which is weaker than its usual size-and-time comparison and
+        // can miss an edit that leaves the size unchanged.
+        public bool CompareSize { get; set; } = false;
         public string[] ExcludedPaths { get; set; } = Array.Empty<string>();
         public string[] IncludedPaths { get; set; } = Array.Empty<string>();
 
         // Transfer Security Settings
+        // How many files a mirror may remove before it stops instead. Without a cap, a
+        // source that fails to mount reads as empty and the mirror faithfully empties the
+        // destination to match. 0 means no limit, which is rclone's own behaviour.
+        public int MaxDeleteLimit { get; set; } = 100;
+
+        // Move whatever a sync would have overwritten or deleted into a dated folder
+        // instead, so a mirror can be undone.
+        public bool BackupReplacedFiles { get; set; } = false;
+
+        // Leave a file alone when the copy at the destination is the newer one.
+        public bool NeverOverwriteNewer { get; set; } = false;
+
+        // Recognise a file that was only renamed or moved and move it at the far end,
+        // rather than uploading the same contents again.
+        public bool TrackRenames { get; set; } = false;
+
+        // Tolerance when comparing modification times, in seconds. Network shares often
+        // record times a second or two out, which otherwise makes every sync copy files
+        // that never changed. 0 leaves rclone's exact comparison alone.
+        public int ModifyWindowSeconds { get; set; } = 0;
+
         public bool Checksum { get; set; } = false;
         public bool IgnoreTimes { get; set; } = false;
         public bool CreateEmptyDirs { get; set; } = true;
@@ -50,7 +88,11 @@ namespace DriveSync.WPF
         public int RetryCount { get; set; } = 3;
         public int ConnectTimeout { get; set; } = 60;
         public bool FastList { get; set; } = true;
-        public bool UseServerModTime { get; set; } = true;
+        /// <summary>
+        /// Off by default to match rclone. Turning it on changes how modification times are
+        /// compared, which can force a one-off re-transfer of everything.
+        /// </summary>
+        public bool UseServerModTime { get; set; } = false;
 
         public bool NoTraverse { get; set; } = false;
 
@@ -59,6 +101,12 @@ namespace DriveSync.WPF
         public int BandwidthLimit { get; set; } = 0;
         public string CutoffMode { get; set; } = "hard";
 
+        /// <summary>
+        /// A timetable of speed limits, in rclone's own notation, for example
+        /// "08:00,512k 19:00,off". Empty means the single limit above applies at all times.
+        /// </summary>
+        public string BandwidthSchedule { get; set; } = string.Empty;
+
         public string GetEffectiveTheme()
         {
             if (UseSystemTheme)
@@ -66,6 +114,52 @@ namespace DriveSync.WPF
                 return DetectSystemTheme();
             }
             return Theme;
+        }
+
+        /// <summary>
+        /// The rclone to run: the path from Settings when one is given, otherwise the bare
+        /// name for Windows to resolve from the system path.
+        ///
+        /// Read through here rather than hardcoded in each caller, because the path the user
+        /// typed into Settings used to be saved and then ignored by everything that actually
+        /// launched rclone.
+        /// </summary>
+        public static string ResolveRcloneExecutable()
+        {
+            try
+            {
+                var configured = Load().RcloneExecutablePath;
+                return string.IsNullOrWhiteSpace(configured) ? "rclone" : configured.Trim();
+            }
+            catch (Exception)
+            {
+                return "rclone";
+            }
+        }
+
+        /// <summary>
+        /// Keeps a settings file that could not be read, instead of letting the next save
+        /// write over it. The defaults returned after a failure are indistinguishable from
+        /// a fresh install, so without this a damaged file takes every setting with it and
+        /// leaves nothing behind to show what happened.
+        /// </summary>
+        private static void PreserveUnreadableSettings()
+        {
+            try
+            {
+                if (!File.Exists(SettingsFile))
+                {
+                    return;
+                }
+
+                var kept = SettingsFile + ".unreadable";
+                File.Copy(SettingsFile, kept, overwrite: true);
+                Console.WriteLine($"Kept the unreadable settings file as {kept}");
+            }
+            catch (Exception)
+            {
+                // Nothing more can be done here, and the defaults still load.
+            }
         }
 
         public static string DetectSystemTheme()
@@ -93,10 +187,15 @@ namespace DriveSync.WPF
         {
             try
             {
-                if (File.Exists(SettingsFile))
+                var sourceFile = File.Exists(SettingsFile) ? SettingsFile : LegacySettingsFile;
+
+                if (File.Exists(sourceFile))
                 {
-                    string json = File.ReadAllText(SettingsFile);
-                    var settings = JsonSerializer.Deserialize<AppSettings>(json);
+                    string json = File.ReadAllText(sourceFile);
+
+                    // A file holding literal "null" deserialises to null, which used to throw
+                    // and silently reset every setting by way of the catch below.
+                    var settings = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
 
                     if (settings.UseSystemTheme)
                     {
@@ -110,6 +209,7 @@ namespace DriveSync.WPF
             catch (Exception ex)
             {
                 Console.WriteLine($"Error loading settings: {ex.Message}");
+                PreserveUnreadableSettings();
             }
 
             return new AppSettings();
@@ -131,7 +231,20 @@ namespace DriveSync.WPF
                     WriteIndented = true
                 });
 
-                File.WriteAllText(SettingsFile, json);
+                // Written beside the real file and then swapped in, so a reader always
+                // sees one whole version. Writing straight over it meant an interrupted
+                // save left half a file, which the next start could not read.
+                var temporary = SettingsFile + ".tmp";
+                File.WriteAllText(temporary, json);
+
+                if (File.Exists(SettingsFile))
+                {
+                    File.Replace(temporary, SettingsFile, null);
+                }
+                else
+                {
+                    File.Move(temporary, SettingsFile);
+                }
             }
             catch (Exception ex)
             {
@@ -142,15 +255,15 @@ namespace DriveSync.WPF
 
         private void ValidateAndFixSettings()
         {
-            // Interface settings validation
-            FontSize = Math.Max(8, Math.Min(FontSize, 72));
-
             // Transfer settings validation
             MaxTransfers = Math.Max(1, Math.Min(MaxTransfers, 32));
             CheckerThreads = Math.Max(1, Math.Min(CheckerThreads, 64));
             BufferSize = Math.Max(1, Math.Min(BufferSize, 1024));
             RetryCount = Math.Max(0, Math.Min(RetryCount, 100));
             ConnectTimeout = Math.Max(1, Math.Min(ConnectTimeout, 3600));
+
+            MaxDeleteLimit = Math.Max(0, Math.Min(MaxDeleteLimit, 100000));
+            ModifyWindowSeconds = Math.Max(0, Math.Min(ModifyWindowSeconds, 60));
 
             // Bandwidth settings validation
             BandwidthLimit = Math.Max(0, BandwidthLimit);

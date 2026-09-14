@@ -17,10 +17,10 @@ namespace DriveSync.WPF.Views.SettingsPanels
             SetComboBoxValueByContent(BufferSizeTextBox, settings.BufferSize.ToString());
             UseMemoryMappingCheckBox.IsChecked = settings.UseMmap;
 
-            // Convert bandwidth settings from KB/s to MiB/s for display
-            double bwLimitMiB = (settings.BandwidthLimit / 1024.0);
-            SetComboBoxValueByContent(BandwidthLimitTextBox, Math.Round(bwLimitMiB).ToString());
+            // Stored in MiB/s, which is what the label offers and what rclone is given.
+            SetComboBoxValueByContent(BandwidthLimitTextBox, settings.BandwidthLimit.ToString());
             CutoffModeCombo.SelectedIndex = settings.CutoffMode == "hard" ? 0 : 1;
+            BandwidthScheduleBox.Text = settings.BandwidthSchedule ?? string.Empty;
         }
 
         public void SaveSettings(AppSettings settings)
@@ -39,12 +39,15 @@ namespace DriveSync.WPF.Views.SettingsPanels
 
             settings.UseMmap = UseMemoryMappingCheckBox.IsChecked ?? false;
 
-            // Convert bandwidth from MiB/s to KB/s for storage
+            // Stored exactly as chosen. This used to be multiplied by 1024 on the way in
+            // while the sync appended "M" to it on the way out, so a limit of 10 MiB/s
+            // reached rclone as 10240M and nothing was ever limited.
             if (BandwidthLimitTextBox.SelectedItem is ComboBoxItem bwItem &&
                 double.TryParse(bwItem.Content.ToString(), out double bwLimitMiB))
-                settings.BandwidthLimit = (int)(bwLimitMiB * 1024);
+                settings.BandwidthLimit = (int)Math.Round(bwLimitMiB);
 
             settings.CutoffMode = CutoffModeCombo.SelectedIndex == 0 ? "hard" : "soft";
+            settings.BandwidthSchedule = BandwidthScheduleBox.Text?.Trim() ?? string.Empty;
         }
 
         private void SetComboBoxValueByContent(ComboBox comboBox, string value)

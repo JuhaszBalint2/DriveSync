@@ -1,4 +1,5 @@
-﻿using System.Threading;
+﻿using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace DriveSync.Infrastructure.Services
@@ -15,6 +16,129 @@ namespace DriveSync.Infrastructure.Services
         Task<bool> ValidateRcloneInstallation();
         Task<string[]> ListRemotes();
         Task<string[]> ListDirectories(string remote, string path = "");
+
+        /// <summary>
+        /// Lists one directory level of a remote, returning both folders and files with
+        /// their size, modification time and MIME type.
+        /// </summary>
+        /// <param name="remote">Remote name, without the trailing colon.</param>
+        /// <param name="path">Path relative to the remote root; empty for the root.</param>
+        /// <param name="foldersOnly">When true, files are excluded from the listing.</param>
+        Task<RemoteEntry[]> ListEntries(
+            string remote,
+            string path = "",
+            bool foldersOnly = false,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Copies a single remote file to a local path, creating parent directories as needed.
+        /// Used to populate the preview cache.
+        /// </summary>
+        Task DownloadFile(
+            string remote,
+            string path,
+            string destinationFile,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Reads at most maxBytes bytes from the start of a remote file as text,
+        /// for the preview pane.
+        /// </summary>
+        Task<string> ReadTextHead(
+            string remote,
+            string path,
+            int maxBytes,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Configured remotes with their backend type.</summary>
+        Task<RemoteInfo[]> ListRemoteDetails(CancellationToken cancellationToken = default);
+
+        /// <summary>Creates a remote in rclone.conf, obscuring any password fields.</summary>
+        Task CreateRemote(
+            string name,
+            string type,
+            IDictionary<string, string> options,
+            bool attachToSignedInAccount = false,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Clears the named credentials, leaving the remote configured.</summary>
+        Task SignOutRemote(
+            string name,
+            IEnumerable<string> keysToClear,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Changes settings on an existing remote.</summary>
+        Task UpdateRemote(
+            string name,
+            IDictionary<string, string> options,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Current settings of a remote, for pre-filling an edit form.</summary>
+        Task<Dictionary<string, string>> GetRemoteConfig(
+            string name,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Settings of every configured remote, as rclone stores them.</summary>
+        Task<Dictionary<string, Dictionary<string, string>>> GetAllRemoteConfigs(
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Runs a provider's browser sign in and returns the resulting token.</summary>
+        Task<string> AuthorizeRemote(
+            string type,
+            string? clientId = null,
+            string? clientSecret = null,
+            CancellationToken cancellationToken = default);
+
+        Task DeleteRemote(string name, CancellationToken cancellationToken = default);
+
+        /// <summary>Returns null when the remote is reachable, otherwise the failure reason.</summary>
+        Task<string?> TestRemote(string name, CancellationToken cancellationToken = default);
+
+        /// <summary>How much room a location has, or null when the provider does not say.</summary>
+        Task<RemoteSpace?> GetSpace(string remote, CancellationToken cancellationToken = default);
+
+        /// <summary>Compares two places file by file without changing either of them.</summary>
+        Task<CheckOutcome> CompareDirectories(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>A link anyone can open, for providers that offer them.</summary>
+        Task<string?> CreateShareLink(string remote, string path, CancellationToken cancellationToken = default);
+
+        /// <summary>Empties the provider's own recycle bin, where it has one.</summary>
+        Task EmptyTrash(string remote, CancellationToken cancellationToken = default);
+
+        /// <summary>Reports files stored under the same name, changing nothing.</summary>
+        Task<IReadOnlyList<DuplicateSet>> FindDuplicates(
+            string remote, string path, CancellationToken cancellationToken = default);
+
+        /// <summary>What the folders directly under this path add up to, largest first.</summary>
+        Task<IReadOnlyList<FolderUsage>> GetFolderUsage(
+            string remote, string path, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Attaches an account to a remote through the provider's browser sign in,
+        /// replacing whichever account it used before.
+        /// </summary>
+        Task SignInRemote(string name, string type, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Everything rclone needs for one transfer, the user's settings included. Public so
+        /// that a scheduled sync, which Windows runs on its own, is given the same limits and
+        /// safeguards as one started from the window.
+        /// </summary>
+        IReadOnlyList<string> BuildSyncArguments(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType,
+            bool dryRun = false,
+            string? backupFolderName = null);
+
         Task<string> SyncDirectories(
             string sourceRemote,
             string sourcePath,
@@ -22,6 +146,7 @@ namespace DriveSync.Infrastructure.Services
             string targetPath,
             SyncType syncType,
             IProgress<SyncProgress> progress,
-            CancellationToken cancellationToken);
+            CancellationToken cancellationToken,
+            bool dryRun = false);
     }
 }

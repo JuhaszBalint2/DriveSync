@@ -20,7 +20,6 @@ namespace DriveSync.WPF.Views
         // Settings panels
         private readonly GeneralSettingsPanel _generalPanel;
         private readonly InterfaceSettingsPanel _interfacePanel;
-        private readonly SecuritySettingsPanel _securityPanel;
         private readonly SyncSettingsPanel _syncPanel;
         private readonly PerformanceSettingsPanel _performancePanel;
         private readonly AdvancedSettingsPanel _advancedPanel;
@@ -38,7 +37,6 @@ namespace DriveSync.WPF.Views
             // Initialize all panels
             _generalPanel = new GeneralSettingsPanel();
             _interfacePanel = new InterfaceSettingsPanel();
-            _securityPanel = new SecuritySettingsPanel();
             _syncPanel = new SyncSettingsPanel();
             _performancePanel = new PerformanceSettingsPanel();
             _advancedPanel = new AdvancedSettingsPanel();
@@ -83,7 +81,6 @@ namespace DriveSync.WPF.Views
             {
                 _generalPanel.LoadSettings(_settings);
                 _interfacePanel.LoadSettings(_settings);
-                _securityPanel.LoadSettings(_settings);
                 _syncPanel.LoadSettings(_settings);
                 _performancePanel.LoadSettings(_settings);
                 _advancedPanel.LoadSettings(_settings);
@@ -91,7 +88,7 @@ namespace DriveSync.WPF.Views
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error loading settings into panels");
-                MessageBox.Show(
+                ThemedMessageBox.Show(
                     "Failed to load some settings. Some values may be set to defaults.",
                     "Settings Load Error",
                     MessageBoxButton.OK,
@@ -131,7 +128,6 @@ namespace DriveSync.WPF.Views
             {
                 var s when s == _localizationManager["PanelGeneral"] => "PanelGeneral",
                 var s when s == _localizationManager["PanelInterface"] => "PanelInterface",
-                var s when s == _localizationManager["PanelSecurity"] => "PanelSecurity",
                 var s when s == _localizationManager["PanelSync"] => "PanelSync",
                 var s when s == _localizationManager["PanelPerformance"] => "PanelPerformance",
                 var s when s == _localizationManager["PanelAdvanced"] => "PanelAdvanced",
@@ -142,14 +138,17 @@ namespace DriveSync.WPF.Views
             SettingsHeader.Text = _localizationManager[localizationKey];
 
             // Determine which panel to show based on selection
+            // These indexes are positions in the navigation list beside them. A panel for
+            // settings that were never wired up sat at index 2 without a navigation entry of
+            // its own, which shifted every panel below it: choosing Sync opened that panel,
+            // Performance opened Sync, and Advanced could not be reached at all.
             _currentPanel = SettingsNavigation.SelectedIndex switch
             {
                 0 => _generalPanel,
                 1 => _interfacePanel,
-                2 => _securityPanel,
-                3 => _syncPanel,
-                4 => _performancePanel,
-                5 => _advancedPanel,
+                2 => _syncPanel,
+                3 => _performancePanel,
+                4 => _advancedPanel,
                 _ => _generalPanel
             };
 
@@ -168,7 +167,6 @@ namespace DriveSync.WPF.Views
                 // Save settings from all panels
                 _generalPanel.SaveSettings(_settings);
                 _interfacePanel.SaveSettings(_settings);
-                _securityPanel.SaveSettings(_settings);
                 _syncPanel.SaveSettings(_settings);
                 _performancePanel.SaveSettings(_settings);
                 _advancedPanel.SaveSettings(_settings);
@@ -203,7 +201,7 @@ namespace DriveSync.WPF.Views
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error saving settings");
-                MessageBox.Show(
+                ThemedMessageBox.Show(
                     $"Failed to save settings: {ex.Message}\n\nPlease check the application logs for more details.",
                     "Settings Save Error",
                     MessageBoxButton.OK,
@@ -220,7 +218,7 @@ namespace DriveSync.WPF.Views
 
         private void ResetButton_Click(object sender, RoutedEventArgs e)
         {
-            var result = MessageBox.Show(
+            var result = ThemedMessageBox.Show(
                 _localizationManager["ConfirmReset"],
                 _localizationManager["Reset"],
                 MessageBoxButton.YesNo,
@@ -241,7 +239,7 @@ namespace DriveSync.WPF.Views
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Error resetting settings");
-                    MessageBox.Show(
+                    ThemedMessageBox.Show(
                         "Failed to reset settings to defaults. Please try again.",
                         "Reset Error",
                         MessageBoxButton.OK,

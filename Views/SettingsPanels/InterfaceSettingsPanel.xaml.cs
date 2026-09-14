@@ -25,7 +25,6 @@ namespace DriveSync.WPF.Views.SettingsPanels
             }
 
             // Font size
-            FontSizeTextBox.Text = settings.FontSize.ToString();
 
             // Language
             LanguageCombo.SelectedIndex = LocalizationManager.Instance.CurrentLanguage == AppLanguage.Hungarian ? 1 : 0;
@@ -43,10 +42,6 @@ namespace DriveSync.WPF.Views.SettingsPanels
             };
 
             // Font size
-            if (int.TryParse(FontSizeTextBox.Text, out int fontSize))
-            {
-                settings.FontSize = Math.Max(8, Math.Min(fontSize, 72));
-            }
 
             // Language
             LocalizationManager.Instance.CurrentLanguage = LanguageCombo.SelectedIndex == 0

@@ -76,19 +76,13 @@
                            Style="{DynamicResource SubheadingStyle}"
                            Margin="0,0,0,16"/>
 
-                <CheckBox x:Name="FastListCheckBox"
-                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FastListFlag]}"
-                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FastListTooltip]}"
+                <CheckBox x:Name="ShowNotificationsCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShowNotifications]}"
                           Margin="0,0,0,12"/>
 
                 <CheckBox x:Name="UseServerModTimeCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseServerModTimeFlag]}"
                           ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseServerModTimeTooltip]}"
-                          Margin="0,0,0,12"/>
-
-                <CheckBox x:Name="CheckAccessCheckBox"
-                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CheckAccessFlag]}"
-                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CheckAccessTooltip]}"
                           Margin="0,0,0,12"/>
 
                 <CheckBox x:Name="CreateEmptyDirsCheckBox"

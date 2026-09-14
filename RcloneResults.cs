@@ -1,0 +1,93 @@
+﻿using System.Collections.Generic;
+
+namespace DriveSync.Infrastructure.Services
+{
+    /// <summary>How much room a storage location has, as rclone reports it.</summary>
+    public sealed class RemoteSpace
+    {
+        /// <summary>Null where the provider does not say; not every backend reports all of these.</summary>
+        public long? Total { get; set; }
+
+        public long? Used { get; set; }
+
+        public long? Free { get; set; }
+
+        public long? Trashed { get; set; }
+
+        public bool HasAnything => Total.HasValue || Used.HasValue || Free.HasValue;
+
+        /// <summary>
+        /// Free room, worked out from the total and what is used when the provider does not
+        /// state it outright. Backends differ in which of these three they report, and there
+        /// is no reason to show nothing when two of them are enough to know the third.
+        /// </summary>
+        public long? FreeOrDerived =>
+            Free ?? (Total.HasValue && Used.HasValue && Total > Used ? Total - Used : null);
+    }
+
+    /// <summary>
+    /// The result of comparing two places file by file. Counted from rclone's own summary
+    /// rather than inferred from the exit code, which only says "something differed".
+    /// </summary>
+    public sealed class CheckOutcome
+    {
+        public int Matching { get; set; }
+
+        public int Differences { get; set; }
+
+        public int Missing { get; set; }
+
+        public int Errors { get; set; }
+
+        /// <summary>True when every file is present at both ends and identical.</summary>
+        public bool Identical => Differences == 0 && Missing == 0 && Errors == 0;
+
+        /// <summary>rclone's own last word, kept for when the counts do not tell the story.</summary>
+        public string Detail { get; set; } = string.Empty;
+    }
+
+    /// <summary>Turns a count of bytes into something worth showing a person.</summary>
+    public static class ByteSize
+    {
+        private static readonly string[] Units = { "B", "KB", "MB", "GB", "TB", "PB" };
+
+        public static string Format(long bytes)
+        {
+            if (bytes <= 0)
+            {
+                return "0 B";
+            }
+
+            double value = bytes;
+            var unit = 0;
+
+            while (value >= 1024 && unit < Units.Length - 1)
+            {
+                value /= 1024;
+                unit++;
+            }
+
+            // Whole numbers once the figure is large enough that a decimal adds nothing.
+            var format = unit == 0 || value >= 100 ? "0" : "0.0";
+            return value.ToString(format, System.Globalization.CultureInfo.CurrentCulture) + " " + Units[unit];
+        }
+    }
+
+    /// <summary>One folder and how much its contents add up to.</summary>
+    public sealed class FolderUsage
+    {
+        public string Name { get; set; } = string.Empty;
+
+        public long Bytes { get; set; }
+
+        public int Files { get; set; }
+    }
+
+    /// <summary>A set of files stored under the same name, as rclone's duplicate check reports.</summary>
+    public sealed class DuplicateSet
+    {
+        public string Name { get; set; } = string.Empty;
+
+        public List<string> Copies { get; set; } = new List<string>();
+    }
+}

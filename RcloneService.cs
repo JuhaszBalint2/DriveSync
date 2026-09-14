@@ -1,5 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -46,13 +51,28 @@ namespace DriveSync.Infrastructure.Services
         public string CurrentFile { get; set; }
         public string CurrentOperation { get; set; }
         public bool IsScanning { get; set; } = false; // New property to track scanning state
+
+        /// <summary>
+        /// Progress is raised from rclone's output threads while this same instance keeps
+        /// being mutated, and IProgress delivery to the UI thread is asynchronous. Reporting
+        /// a copy stops the UI from rendering a half-updated mix of two states.
+        /// </summary>
+        public SyncProgress Snapshot() => new SyncProgress
+        {
+            PercentComplete = PercentComplete,
+            Speed = Speed,
+            TimeRemaining = TimeRemaining,
+            CurrentFile = CurrentFile,
+            CurrentOperation = CurrentOperation,
+            IsScanning = IsScanning
+        };
     }
 
 
     public class RcloneService : IRcloneService
     {
         private readonly ILogger<RcloneService> _logger;
-        private const string RcloneExecutable = "rclone";
+        private static string RcloneExecutable => AppSettings.ResolveRcloneExecutable();
 
         // Operation type constants remain unchanged.
         private const string OP_CHECK = "CHECK";
@@ -109,42 +129,175 @@ namespace DriveSync.Infrastructure.Services
             }
         }
 
-        public async Task<string> SyncDirectories(
-            string sourceRemote,
-            string sourcePath,
-            string targetRemote,
-            string targetPath,
-            SyncType syncType,
-            IProgress<SyncProgress> progress,
-            CancellationToken cancellationToken)
+        /// <summary>
+        /// Builds the "remote:path" argument rclone expects. The result is passed through
+        /// ArgumentList, so names containing spaces need no manual quoting.
+        /// </summary>
+        private static string BuildRemotePath(string remote, string path)
         {
-            var sourceFullPath = $"{sourceRemote}:{sourcePath}";
-            var targetFullPath = $"{targetRemote}:{targetPath}";
+            var clean = (path ?? string.Empty).Replace('\\', '/').Trim('/');
+            return string.IsNullOrEmpty(clean) ? remote + ":" : remote + ":" + clean;
+        }
 
-            // Choose the appropriate command based on sync type.
-            string commandVerb = syncType switch
+        public async Task<RemoteEntry[]> ListEntries(
+            string remote,
+            string path = "",
+            bool foldersOnly = false,
+            CancellationToken cancellationToken = default)
+        {
+            var arguments = new List<string> { "lsjson", BuildRemotePath(remote, path) };
+            if (foldersOnly)
             {
-                SyncType.Mirror => "sync",
-                SyncType.Backup => "copy",
-                SyncType.Move => "move",
-                _ => "sync"
+                arguments.Add("--dirs-only");
+            }
+
+            try
+            {
+                var json = await ExecuteCommand(arguments, cancellationToken);
+                if (string.IsNullOrWhiteSpace(json))
+                {
+                    return Array.Empty<RemoteEntry>();
+                }
+
+                var raw = JsonSerializer.Deserialize<List<LsJsonEntry>>(json, LsJsonOptions)
+                          ?? new List<LsJsonEntry>();
+
+                var basePath = (path ?? string.Empty).Replace('\\', '/').Trim('/');
+                var entries = new List<RemoteEntry>(raw.Count);
+                foreach (var item in raw)
+                {
+                    if (string.IsNullOrEmpty(item.Name))
+                    {
+                        continue;
+                    }
+
+                    entries.Add(new RemoteEntry
+                    {
+                        Name = item.Name,
+                        Path = RemoteEntry.CombinePath(basePath, item.Name),
+                        Size = item.Size,
+                        ModTime = ParseRcloneTime(item.ModTime),
+                        IsDir = item.IsDir,
+                        MimeType = item.MimeType ?? string.Empty
+                    });
+                }
+
+                return entries.ToArray();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError(ex, $"Could not parse lsjson output for {remote}:{path}");
+                throw new Exception($"Unexpected output from rclone while listing {remote}:{path}", ex);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Failed to list entries for {remote}:{path}");
+                throw;
+            }
+        }
+
+        public async Task DownloadFile(
+            string remote,
+            string path,
+            string destinationFile,
+            CancellationToken cancellationToken = default)
+        {
+            var directory = Path.GetDirectoryName(destinationFile);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            // Previews should fail fast rather than sit through rclone's default retry budget.
+            var arguments = new List<string>
+            {
+                "copyto",
+                BuildRemotePath(remote, path),
+                destinationFile,
+                "--retries", "1",
+                "--low-level-retries", "2"
             };
 
-            var arguments = new StringBuilder();
-            arguments.Append($"{commandVerb} \"{sourceFullPath}\" \"{targetFullPath}\" ");
-            arguments.Append("--progress ");
-            arguments.Append("--stats-one-line ");
-            arguments.Append("--stats 1s ");
-            arguments.Append("-vv "); // Very verbose output
+            await ExecuteCommand(arguments, cancellationToken);
+        }
 
-            _logger.LogInformation($"Starting {commandVerb} with command: rclone {arguments}");
+        public async Task<string> ReadTextHead(
+            string remote,
+            string path,
+            int maxBytes,
+            CancellationToken cancellationToken = default)
+        {
+            var arguments = new List<string>
+            {
+                "cat",
+                BuildRemotePath(remote, path),
+                "--head", maxBytes.ToString(CultureInfo.InvariantCulture),
+                "--retries", "1",
+                "--low-level-retries", "2"
+            };
 
-            var fullLog = new StringBuilder();
+            return await ExecuteCommand(arguments, cancellationToken);
+        }
+
+        private static readonly JsonSerializerOptions LsJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        // rclone reports timestamps with up to nanosecond precision, which is more
+        // fractional digits than DateTimeOffset.Parse accepts, so the tail is trimmed.
+        private static readonly Regex ExcessFractionRegex =
+            new Regex(@"(\.\d{7})\d+", RegexOptions.Compiled);
+
+        private static DateTimeOffset? ParseRcloneTime(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            var normalized = ExcessFractionRegex.Replace(value, "$1");
+            return DateTimeOffset.TryParse(
+                normalized,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var parsed)
+                ? parsed
+                : (DateTimeOffset?)null;
+        }
+
+        // rclone prints numbers the same way everywhere, with a dot for the decimal
+        // point. Reading them with the machine's own format fails outright where the
+        // separator is a comma, as it is on a Hungarian system, so the progress these
+        // lines carry would simply never be applied.
+
+        /// <summary>Shape of a single element of "rclone lsjson" output.</summary>
+        private class LsJsonEntry
+        {
+            public string Name { get; set; } = string.Empty;
+            public string Path { get; set; } = string.Empty;
+            public long Size { get; set; }
+            public string MimeType { get; set; } = string.Empty;
+            public string ModTime { get; set; } = string.Empty;
+            public bool IsDir { get; set; }
+        }
+
+        /// <summary>
+        /// Runs rclone with an argument list rather than a single command line, so paths
+        /// containing spaces are passed through intact, and supports cancellation.
+        /// </summary>
+        private async Task<string> ExecuteCommand(
+            IReadOnlyList<string> arguments,
+            CancellationToken cancellationToken)
+        {
             using var process = new Process();
             process.StartInfo = new ProcessStartInfo
             {
                 FileName = RcloneExecutable,
-                Arguments = arguments.ToString(),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -152,6 +305,1106 @@ namespace DriveSync.Infrastructure.Services
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
+
+            foreach (var argument in arguments)
+            {
+                process.StartInfo.ArgumentList.Add(argument);
+            }
+
+            var output = new StringBuilder();
+            var error = new StringBuilder();
+
+            process.OutputDataReceived += (sender, e) =>
+            {
+                if (e.Data != null)
+                {
+                    output.AppendLine(e.Data);
+                }
+            };
+            process.ErrorDataReceived += (sender, e) =>
+            {
+                if (e.Data != null)
+                {
+                    error.AppendLine(e.Data);
+                }
+            };
+
+            try
+            {
+                process.Start();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                await process.WaitForExitAsync(cancellationToken);
+
+                if (process.ExitCode != 0)
+                {
+                    throw new Exception("Command failed: " + Explain(error.ToString()));
+                }
+                return output.ToString().TrimEnd();
+            }
+            catch (OperationCanceledException)
+            {
+                TryKillProcess(process);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Failed to execute rclone command: {string.Join(" ", arguments)}");
+                throw;
+            }
+        }
+
+        private static void TryKillProcess(Process process)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // The process already exited on its own; nothing to clean up.
+            }
+        }
+
+        /// <summary>Name and backend type of a configured remote.</summary>
+        public async Task<RemoteInfo[]> ListRemoteDetails(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var output = await ExecuteCommand(new[] { "listremotes", "--long" }, cancellationToken);
+                var remotes = new List<RemoteInfo>();
+
+                foreach (var line in output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    // "Name:<spaces>type"
+                    var colon = line.IndexOf(':');
+                    if (colon <= 0)
+                    {
+                        continue;
+                    }
+
+                    var name = line.Substring(0, colon).Trim();
+                    var type = line.Substring(colon + 1).Trim();
+                    if (name.Length > 0)
+                    {
+                        remotes.Add(new RemoteInfo { Name = name, Type = type });
+                    }
+                }
+
+                return remotes.ToArray();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to list remote details");
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Creates a remote. Values for password style fields are handed over in the clear
+        /// and rclone obscures them on the way into its config, which is what --obscure does;
+        /// they are passed through ArgumentList so no shell ever sees them.
+        /// </summary>
+        /// <param name="attachToSignedInAccount">
+        /// For providers that record which of the account's storage areas to open, points
+        /// the new remote at the one belonging to the account that just signed in.
+        /// </param>
+        public async Task CreateRemote(
+            string name,
+            string type,
+            IDictionary<string, string> options,
+            bool attachToSignedInAccount = false,
+            CancellationToken cancellationToken = default)
+        {
+            var arguments = new List<string> { "config", "create", name, type };
+
+            foreach (var option in options)
+            {
+                if (string.IsNullOrWhiteSpace(option.Value))
+                {
+                    continue;
+                }
+                arguments.Add(option.Key + "=" + option.Value);
+            }
+
+            arguments.Add("--obscure");
+
+            if (attachToSignedInAccount)
+            {
+                // Stops rclone reopening the browser for a token that was just obtained.
+                arguments.Add("config_refresh_token=false");
+            }
+
+            // --non-interactive stops rclone waiting on a prompt no one can answer.
+            arguments.Add("--non-interactive");
+
+            await ExecuteCommand(arguments, cancellationToken);
+
+            if (attachToSignedInAccount)
+            {
+                await AttachToSignedInAccount(name, type, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Points a remote at the storage belonging to the account that has just signed in.
+        ///
+        /// OneDrive records which drive it opens, and that drive belongs to whichever
+        /// account was signed in when it was recorded, so after signing in with a different
+        /// account the location still points at the previous account's drive.
+        ///
+        /// rclone can be left to answer that question itself, but it must not be: asked
+        /// which drive to use it takes the first one the account offers, and an account can
+        /// offer several. On this user's account the first is a hidden system drive whose
+        /// root cannot be read at all, which rclone then retries indefinitely, so the
+        /// command never returns and the drive it chose would have been the wrong one.
+        ///
+        /// "me" is the signed in account's own drive, whoever that is. It is applied only
+        /// when the recorded drive no longer works, and only kept when it does work, so a
+        /// location that is already correct is never altered.
+        /// </summary>
+        private async Task AttachToSignedInAccount(
+            string name,
+            string type,
+            CancellationToken cancellationToken)
+        {
+            if (!string.Equals(type, "onedrive", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var config = await GetRemoteConfig(name, cancellationToken);
+            config.TryGetValue("drive_id", out var previous);
+
+            // A location with no drive recorded cannot be opened at all, so there is nothing
+            // to weigh up and nothing to lose by setting one.
+            if (string.IsNullOrEmpty(previous))
+            {
+                await SetDriveId(name, "me", cancellationToken);
+                return;
+            }
+
+            if (await CanReachRemote(name, cancellationToken))
+            {
+                return;
+            }
+
+            await SetDriveId(name, "me", cancellationToken);
+
+            if (await CanReachRemote(name, cancellationToken))
+            {
+                _logger.LogInformation("{Remote} now opens the signed in account's own drive", name);
+                return;
+            }
+
+            // Neither works, so the account is the problem rather than the drive. Put back
+            // what was recorded instead of leaving a value of this application's choosing.
+            await SetDriveId(name, previous, cancellationToken);
+        }
+
+        private async Task SetDriveId(string name, string driveId, CancellationToken cancellationToken)
+        {
+            await ExecuteCommand(
+                new[] { "config", "update", name, "drive_id=" + driveId, "--non-interactive" },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Whether a remote can actually be read.
+        ///
+        /// Asked twice, because rclone does not retry a failure to open the location itself:
+        /// unlike a failure part way through a transfer, a moment of failing DNS is reported
+        /// as unreachable immediately. This answer decides whether a working location's
+        /// settings get rewritten, so one unlucky moment should not be enough to decide it.
+        /// </summary>
+        private async Task<bool> CanReachRemote(string name, CancellationToken cancellationToken)
+        {
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (attempt > 0)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+                }
+
+                using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                probe.CancelAfter(TimeSpan.FromSeconds(60));
+
+                try
+                {
+                    await ExecuteCommand(new[] { "lsf", name + ":", "--max-depth", "1" }, probe.Token);
+                    return true;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Unreachable for now; the loop decides whether that was a one off.
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Signs out of a remote by emptying the credentials it has stored. The location
+        /// itself stays configured, so a different account can be signed in afterwards.
+        ///
+        /// This cannot be done with rclone's "config disconnect", which asks the backend to
+        /// revoke its token at the provider: hardly any backend implements that, and the
+        /// ones the app offers answer "doesn't support Disconnect" instead of signing out.
+        /// It is still worth attempting, since where it does work the token stops being
+        /// valid at the provider as well, but the sign out cannot depend on it.
+        /// </summary>
+        public async Task SignOutRemote(
+            string name,
+            IEnumerable<string> keysToClear,
+            CancellationToken cancellationToken = default)
+        {
+            var keys = keysToClear.ToArray();
+            if (keys.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                using var revoke = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                revoke.CancelAfter(TimeSpan.FromSeconds(20));
+                await ExecuteCommand(new[] { "config", "disconnect", name + ":" }, revoke.Token);
+            }
+            catch (Exception ex)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogDebug(ex, "{Remote} could not revoke its sign in at the provider", name);
+            }
+
+            var arguments = new List<string> { "config", "update", name };
+
+            foreach (var key in keys)
+            {
+                arguments.Add(key + "=");
+            }
+
+            // --no-obscure is what makes this work. Obscuring is applied to password fields
+            // by default, and obscuring an empty string produces a value rather than none,
+            // so the password would still count as set and the sign out would do nothing.
+            arguments.Add("--no-obscure");
+            arguments.Add("--non-interactive");
+
+            await ExecuteCommand(arguments, cancellationToken);
+        }
+
+        /// <summary>Changes settings on an existing remote, leaving anything not supplied alone.</summary>
+        public async Task UpdateRemote(
+            string name,
+            IDictionary<string, string> options,
+            CancellationToken cancellationToken = default)
+        {
+            var arguments = new List<string> { "config", "update", name };
+
+            foreach (var option in options)
+            {
+                if (string.IsNullOrWhiteSpace(option.Value))
+                {
+                    continue;
+                }
+                arguments.Add(option.Key + "=" + option.Value);
+            }
+
+            arguments.Add("--obscure");
+            arguments.Add("--non-interactive");
+
+            await ExecuteCommand(arguments, cancellationToken);
+        }
+
+        /// <summary>
+        /// Settings of every configured remote.
+        ///
+        /// Read from "config dump" rather than "config show" because show masks password
+        /// fields as "*** ENCRYPTED ***", which would make a password that has been cleared
+        /// impossible to tell apart from one that is still set.
+        /// </summary>
+        public async Task<Dictionary<string, Dictionary<string, string>>> GetAllRemoteConfigs(
+            CancellationToken cancellationToken = default)
+        {
+            var output = await ExecuteCommand(new[] { "config", "dump" }, cancellationToken);
+            var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+
+            var start = output.IndexOf('{');
+            var end = output.LastIndexOf('}');
+            if (start < 0 || end <= start)
+            {
+                return result;
+            }
+
+            using var document = JsonDocument.Parse(output.Substring(start, end - start + 1));
+
+            foreach (var remote in document.RootElement.EnumerateObject())
+            {
+                var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var option in remote.Value.EnumerateObject())
+                {
+                    settings[option.Name] = option.Value.ValueKind == JsonValueKind.String
+                        ? option.Value.GetString() ?? string.Empty
+                        : option.Value.ToString();
+                }
+
+                result[remote.Name] = settings;
+            }
+
+            return result;
+        }
+
+        /// <summary>Current settings of one remote, for pre-filling an edit form.</summary>
+        public async Task<Dictionary<string, string>> GetRemoteConfig(
+            string name,
+            CancellationToken cancellationToken = default)
+        {
+            var all = await GetAllRemoteConfigs(cancellationToken);
+
+            return all.TryGetValue(name, out var settings)
+                ? settings
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Runs the provider's sign in flow and returns the resulting token.
+        ///
+        /// rclone opens the account page in the default browser, serves a local callback and
+        /// prints the token when the user has approved access. Driving it this way keeps the
+        /// whole exchange inside the application: there is no prompt for anyone to answer and
+        /// nothing for the user to copy anywhere.
+        /// </summary>
+        /// <summary>The fixed port rclone listens on for the provider's reply.</summary>
+        private const int SignInCallbackPort = 53682;
+
+        /// <summary>
+        /// Ends a sign in left running from an earlier attempt.
+        ///
+        /// rclone receives the provider's reply on one fixed port, which cannot be changed
+        /// because the address is registered with the provider. A sign in that was never
+        /// finished, because the browser was closed or this application was, keeps that port
+        /// for as long as it runs, and every later sign in then fails before it starts with
+        /// "Only one usage of each socket address". Nothing frees it on its own, and because
+        /// this application runs elevated its leftovers cannot be ended from an ordinary
+        /// session either, so it has to clear them itself.
+        /// </summary>
+        public static void ClearAbandonedSignIn(ILogger logger = null)
+        {
+            foreach (var processId in ProcessesHoldingSignInPort())
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(processId);
+
+                    // Only ever rclone, and only because it is holding rclone's own sign in
+                    // port. Anything else on that port is somebody else's business.
+                    if (!process.ProcessName.Equals("rclone", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(5000);
+                    logger?.LogInformation(
+                        "Closed a sign in left running from earlier (process {ProcessId})", processId);
+                }
+                catch (Exception ex)
+                {
+                    logger?.LogDebug(ex, "Could not close the earlier sign in ({ProcessId})", processId);
+                }
+            }
+        }
+
+        private static IEnumerable<int> ProcessesHoldingSignInPort()
+        {
+            var holders = new List<int>();
+
+            try
+            {
+                using var netstat = new Process
+                {
+                    StartInfo = new ProcessStartInfo
+                    {
+                        FileName = "netstat",
+                        Arguments = "-ano -p tcp",
+                        RedirectStandardOutput = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    }
+                };
+
+                netstat.Start();
+                var output = netstat.StandardOutput.ReadToEnd();
+                netstat.WaitForExit(5000);
+
+                foreach (var line in output.Split('\n'))
+                {
+                    if (line.IndexOf(":" + SignInCallbackPort, StringComparison.Ordinal) < 0 ||
+                        line.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+
+                    var columns = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+
+                    if (columns.Length > 0 && int.TryParse(columns[columns.Length - 1], out int processId))
+                    {
+                        holders.Add(processId);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Without this list the sign in simply proceeds and may fail on the port,
+                // which is no worse than before.
+            }
+
+            return holders;
+        }
+
+        public async Task<string> AuthorizeRemote(
+            string type,
+            string? clientId = null,
+            string? clientSecret = null,
+            CancellationToken cancellationToken = default)
+        {
+            // An unfinished sign in from earlier still holds the port this one needs.
+            ClearAbandonedSignIn(_logger);
+
+            var arguments = new List<string> { "authorize", type };
+
+            // A remote set up against the user's own application registration has to be
+            // reauthorised against that same one, or the provider refuses the request.
+            if (!string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(clientSecret))
+            {
+                arguments.Add(clientId!);
+                arguments.Add(clientSecret!);
+            }
+
+            // Signing in happens at the user's pace in a browser, so the wait is long, but
+            // it is not unbounded: an abandoned sign in would leave rclone running forever.
+            using var signIn = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            signIn.CancelAfter(TimeSpan.FromMinutes(5));
+
+            var output = await ExecuteCommand(arguments, signIn.Token);
+
+            // The token is the JSON object in the output; rclone frames it with paste markers
+            // that are meant for a human, so the braces are the reliable landmark.
+            var start = output.IndexOf('{');
+            var end = output.LastIndexOf('}');
+
+            if (start < 0 || end <= start)
+            {
+                throw new Exception("The sign in did not return an access token.");
+            }
+
+            return output.Substring(start, end - start + 1);
+        }
+
+        /// <summary>
+        /// How much room a location has. rclone reports this as JSON in bytes, and a backend
+        /// that cannot say simply leaves a figure out, so every field is optional here.
+        /// </summary>
+        public async Task<RemoteSpace?> GetSpace(string remote, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                bounded.CancelAfter(TimeSpan.FromSeconds(45));
+
+                var output = await ExecuteCommand(
+                    new[] { "about", remote + ":", "--json" }, bounded.Token);
+
+                var start = output.IndexOf('{');
+                var end = output.LastIndexOf('}');
+                if (start < 0 || end <= start)
+                {
+                    return null;
+                }
+
+                using var document = JsonDocument.Parse(output.Substring(start, end - start + 1));
+                var root = document.RootElement;
+
+                long? Read(string name) =>
+                    root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number)
+                        ? number
+                        : (long?)null;
+
+                var space = new RemoteSpace
+                {
+                    Total = Read("total"),
+                    Used = Read("used"),
+                    Free = Read("free"),
+                    Trashed = Read("trashed")
+                };
+
+                return space.HasAnything ? space : null;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Plenty of backends have no notion of a quota. That is not a failure.
+                _logger.LogDebug(ex, "No space information for {Remote}", remote);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Compares two places and reports what differs, without writing anything.
+        ///
+        /// The counts come from rclone's own summary lines rather than from the exit code,
+        /// which only distinguishes "everything matched" from "something did not".
+        /// </summary>
+        public async Task<CheckOutcome> CompareDirectories(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            CancellationToken cancellationToken = default)
+        {
+            var outcome = new CheckOutcome();
+            string output;
+
+            try
+            {
+                output = await ExecuteCommand(
+                    new[]
+                    {
+                        "check",
+                        $"{sourceRemote}:{sourcePath}",
+                        $"{targetRemote}:{targetPath}",
+                        "--checkers", "8"
+                    },
+                    cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // A difference is reported as a failure, so its text is the result here.
+                output = ex.Message;
+            }
+
+            foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var matching = Regex.Match(line, @"(\d+) matching files");
+                if (matching.Success) outcome.Matching = int.Parse(matching.Groups[1].Value, CultureInfo.InvariantCulture);
+
+                var differences = Regex.Match(line, @"(\d+) differences found");
+                if (differences.Success) outcome.Differences = int.Parse(differences.Groups[1].Value, CultureInfo.InvariantCulture);
+
+                var missing = Regex.Match(line, @"(\d+) files missing");
+                if (missing.Success) outcome.Missing += int.Parse(missing.Groups[1].Value, CultureInfo.InvariantCulture);
+
+                var errors = Regex.Match(line, @"(\d+) errors while checking");
+                if (errors.Success) outcome.Errors = int.Parse(errors.Groups[1].Value, CultureInfo.InvariantCulture);
+            }
+
+            outcome.Detail = FirstLine(output);
+            return outcome;
+        }
+
+        /// <summary>A link anyone can open. Not every provider offers them.</summary>
+        public async Task<string?> CreateShareLink(
+            string remote, string path, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var output = await ExecuteCommand(
+                    new[] { "link", $"{remote}:{path}" }, cancellationToken);
+
+                var link = output
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .FirstOrDefault(l => l.StartsWith("http", StringComparison.OrdinalIgnoreCase));
+
+                return link?.Trim();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No share link available for {Remote}:{Path}", remote, path);
+                return null;
+            }
+        }
+
+        /// <summary>Empties the provider's recycle bin, on providers that keep one.</summary>
+        public async Task EmptyTrash(string remote, CancellationToken cancellationToken = default)
+        {
+            await ExecuteCommand(new[] { "cleanup", remote + ":" }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Reports files kept under the same name in the same folder, which some providers
+        /// allow. Listing only: nothing is renamed or removed, because deciding which copy
+        /// to keep is the user's call and not a side effect of looking.
+        /// </summary>
+        public async Task<IReadOnlyList<DuplicateSet>> FindDuplicates(
+            string remote, string path, CancellationToken cancellationToken = default)
+        {
+            var output = await ExecuteCommand(
+                new[] { "dedupe", "--dedupe-mode", "list", $"{remote}:{path}" },
+                cancellationToken);
+
+            var sets = new List<DuplicateSet>();
+            DuplicateSet? current = null;
+
+            foreach (var raw in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = raw.TrimEnd();
+
+                // rclone prints the name, then its copies indented beneath it.
+                if (line.StartsWith("  ", StringComparison.Ordinal) && current != null)
+                {
+                    current.Copies.Add(line.Trim());
+                    continue;
+                }
+
+                var name = line.Trim().TrimEnd(':');
+                if (string.IsNullOrWhiteSpace(name) || name.Contains("NOTICE") || name.Contains("ERROR"))
+                {
+                    continue;
+                }
+
+                current = new DuplicateSet { Name = name };
+                sets.Add(current);
+            }
+
+            return sets.Where(s => s.Copies.Count > 1).ToList();
+        }
+
+        /// <summary>
+        /// What each folder directly under this path adds up to, largest first. Built from a
+        /// single recursive listing, so it costs one pass rather than one call per folder.
+        /// </summary>
+        public async Task<IReadOnlyList<FolderUsage>> GetFolderUsage(
+            string remote, string path, CancellationToken cancellationToken = default)
+        {
+            var arguments = new List<string>
+            {
+                "lsjson", BuildRemotePath(remote, path),
+                "--recursive", "--files-only", "--no-modtime"
+            };
+
+            var output = await ExecuteCommand(arguments, cancellationToken);
+
+            var start = output.IndexOf('[');
+            var end = output.LastIndexOf(']');
+            if (start < 0 || end <= start)
+            {
+                return new List<FolderUsage>();
+            }
+
+            var totals = new Dictionary<string, FolderUsage>(StringComparer.OrdinalIgnoreCase);
+
+            using var document = JsonDocument.Parse(output.Substring(start, end - start + 1));
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                var itemPath = element.TryGetProperty("Path", out var p) ? p.GetString() ?? string.Empty : string.Empty;
+                var size = element.TryGetProperty("Size", out var s) && s.TryGetInt64(out var bytes) ? bytes : 0;
+
+                var separator = itemPath.IndexOf('/');
+                var folder = separator > 0 ? itemPath.Substring(0, separator) : string.Empty;
+
+                if (!totals.TryGetValue(folder, out var usage))
+                {
+                    usage = new FolderUsage { Name = folder };
+                    totals[folder] = usage;
+                }
+
+                usage.Bytes += size > 0 ? size : 0;
+                usage.Files++;
+            }
+
+            return totals.Values.OrderByDescending(u => u.Bytes).ToList();
+        }
+
+        public async Task DeleteRemote(string name, CancellationToken cancellationToken = default)
+        {
+            await ExecuteCommand(new[] { "config", "delete", name }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Checks that a remote can actually be reached, which is how an expired OAuth token
+        /// is surfaced before the user tries to sync with it.
+        /// </summary>
+        public async Task<string?> TestRemote(string name, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await ExecuteCommand(
+                    new[] { "lsf", name + ":", "--max-depth", "1", "--retries", "1", "--low-level-retries", "1" },
+                    cancellationToken);
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return FirstLine(ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Attaches an account to a remote, replacing whichever one it used before. rclone
+        /// opens the provider's page in the default browser; the account approved there is
+        /// the one the location then uses, which is how a different account is picked.
+        ///
+        /// Only the token is written here, and --non-interactive makes rclone stop rather
+        /// than carry on into the questions it would otherwise ask about the account. What
+        /// those questions would change is handled afterwards, and deliberately not by
+        /// rclone's own default answers.
+        /// </summary>
+        public async Task SignInRemote(string name, string type, CancellationToken cancellationToken = default)
+        {
+            var existing = await GetRemoteConfig(name, cancellationToken);
+            existing.TryGetValue("client_id", out var clientId);
+            existing.TryGetValue("client_secret", out var clientSecret);
+
+            var token = await AuthorizeRemote(type, clientId, clientSecret, cancellationToken);
+
+            await ExecuteCommand(
+                new[]
+                {
+                    "config", "update", name,
+                    "token=" + token,
+                    "config_refresh_token=false",
+                    "--non-interactive"
+                },
+                cancellationToken);
+
+            await AttachToSignedInAccount(name, type, cancellationToken);
+        }
+
+        /// <summary>
+        /// Picks the line of rclone's output that says what went wrong. Its first line is
+        /// often a NOTICE about something else entirely, so reporting that one told the user
+        /// to check a redirect URL when the real problem was a port already in use.
+        /// </summary>
+        private static string Explain(string errorOutput)
+        {
+            if (string.IsNullOrWhiteSpace(errorOutput))
+            {
+                return string.Empty;
+            }
+
+            var lines = errorOutput
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Trim())
+                .Where(l => l.Length > 0)
+                .ToArray();
+
+            var fatal = lines.FirstOrDefault(l => l.IndexOf("Fatal error", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? lines.FirstOrDefault(l => l.IndexOf("ERROR", StringComparison.Ordinal) >= 0)
+                ?? lines.FirstOrDefault(l => l.IndexOf("Failed to", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? lines[0];
+
+            // Trim rclone's leading timestamp and level, which mean nothing to the reader.
+            var marker = fatal.IndexOf("Fatal error:", StringComparison.OrdinalIgnoreCase);
+            if (marker >= 0)
+            {
+                fatal = fatal.Substring(marker + "Fatal error:".Length).Trim();
+            }
+
+            return fatal;
+        }
+
+        private static string FirstLine(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return string.Empty;
+            }
+
+            var line = message
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?
+                .Trim() ?? message.Trim();
+
+            return line.Length > 240 ? line.Substring(0, 240) + "..." : line;
+        }
+
+        /// <summary>
+        /// Translates the user's saved settings into rclone flags.
+        ///
+        /// Only values that differ from rclone's own defaults produce a flag, so a default
+        /// configuration issues exactly the command it did before these settings were
+        /// honoured. Settings with no unambiguous rclone equivalent are deliberately left
+        /// out rather than guessed at, because the wrong flag changes what a sync does to
+        /// the user's files. Preserving permissions and timestamps fell in that group and
+        /// the settings for them have been removed instead of being left to look useful.
+        /// </summary>
+        private void AppendSettingsArguments(List<string> arguments, SyncType syncType)
+        {
+            AppSettings settings;
+            try
+            {
+                settings = AppSettings.Load();
+            }
+            catch (Exception ex)
+            {
+                // A broken settings file must not stop a sync; fall back to rclone defaults.
+                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
+                return;
+            }
+
+            // Concurrency and buffering. AppSettings clamps these to sane ranges, and the
+            // shipped defaults are rclone's own, so passing them always is a no-op until
+            // the user changes something.
+            arguments.Add("--transfers");
+            arguments.Add(settings.MaxTransfers.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--checkers");
+            arguments.Add(settings.CheckerThreads.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--buffer-size");
+            arguments.Add(settings.BufferSize.ToString(CultureInfo.InvariantCulture) + "M");
+            arguments.Add("--retries");
+            arguments.Add(settings.RetryCount.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--contimeout");
+            arguments.Add(settings.ConnectTimeout.ToString(CultureInfo.InvariantCulture) + "s");
+
+            // A timetable, where one is set, replaces the single limit: rclone takes either
+            // one figure or a series of times, never both.
+            if (!string.IsNullOrWhiteSpace(settings.BandwidthSchedule))
+            {
+                arguments.Add("--bwlimit");
+                arguments.Add(settings.BandwidthSchedule.Trim());
+            }
+            else if (settings.BandwidthLimit > 0)
+            {
+                arguments.Add("--bwlimit");
+                arguments.Add(settings.BandwidthLimit.ToString(CultureInfo.InvariantCulture) + "M");
+            }
+
+            if (!string.Equals(settings.CutoffMode, "hard", StringComparison.OrdinalIgnoreCase))
+            {
+                arguments.Add("--cutoff-mode");
+                arguments.Add(settings.CutoffMode.ToLowerInvariant());
+            }
+
+            // rclone defaults every one of these to off, so they appear only when switched on.
+            if (settings.UseMmap) arguments.Add("--use-mmap");
+            if (settings.FastList) arguments.Add("--fast-list");
+            if (settings.UseServerModTime) arguments.Add("--use-server-modtime");
+            if (settings.CompareSize) arguments.Add("--size-only");
+            if (settings.NeverOverwriteNewer) arguments.Add("--update");
+            if (settings.TrackRenames) arguments.Add("--track-renames");
+
+            if (settings.ModifyWindowSeconds > 0)
+            {
+                arguments.Add("--modify-window");
+                arguments.Add(settings.ModifyWindowSeconds.ToString(CultureInfo.InvariantCulture) + "s");
+            }
+
+            // Only a mirror removes files at the destination, so the cap belongs to it.
+            if (settings.MaxDeleteLimit > 0 && syncType == SyncType.Mirror)
+            {
+                arguments.Add("--max-delete");
+                arguments.Add(settings.MaxDeleteLimit.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (settings.Checksum) arguments.Add("--checksum");
+            if (settings.IgnoreTimes) arguments.Add("--ignore-times");
+            if (settings.IgnoreExisting) arguments.Add("--ignore-existing");
+            if (settings.NoTraverse) arguments.Add("--no-traverse");
+            if (settings.CreateEmptyDirs) arguments.Add("--create-empty-src-dirs");
+
+            // --delete-empty-src-dirs exists only on "rclone move". Passing it to sync or
+            // copy makes rclone reject the entire command, which would break every sync.
+            if (settings.DeleteEmptyDirs && syncType == SyncType.Move)
+            {
+                arguments.Add("--delete-empty-src-dirs");
+            }
+
+            foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
+            {
+                arguments.Add("--exclude");
+                arguments.Add(pattern.Trim());
+            }
+
+            foreach (var pattern in settings.IncludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
+            {
+                arguments.Add("--include");
+                arguments.Add(pattern.Trim());
+            }
+        }
+
+        /// <summary>
+        /// Sends whatever a sync would overwrite or delete to a dated folder instead.
+        ///
+        /// The folder has to sit outside the part of the remote being written to, or rclone
+        /// refuses the whole command, so it is placed at the root of the destination remote.
+        /// A destination that is itself the root therefore has nowhere safe to put it, and
+        /// the sync runs without the backup rather than failing.
+        /// </summary>
+        private void AppendBackupDirArgument(
+            List<string> arguments,
+            SyncType syncType,
+            string targetRemote,
+            string targetPath,
+            string? folderName = null)
+        {
+            AppSettings settings;
+            try
+            {
+                settings = AppSettings.Load();
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            if (!settings.BackupReplacedFiles || syncType == SyncType.Backup)
+            {
+                // A copy never removes or replaces anything, so there is nothing to keep.
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(targetPath) || targetPath.Trim() == "/")
+            {
+                _logger.LogWarning(
+                    "Keeping replaced files was requested, but {Remote} is being written to at its root, " +
+                    "so there is nowhere outside the sync to put them; continuing without it",
+                    targetRemote);
+                return;
+            }
+
+            // A run started by hand files what it replaced under today's date. A scheduled
+            // run cannot: the arguments of a scheduled task are fixed when it is created, so
+            // a date written there would be the date it was set up, for ever. Those runs are
+            // filed under the name of the schedule instead, which is at least as easy to
+            // recognise in the restore window.
+            var folder = folderName ?? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            arguments.Add("--backup-dir");
+            arguments.Add($"{targetRemote}:{ReplacedFolderName}/{folder}");
+        }
+
+        /// <summary>Where replaced files are kept, at the root of the destination remote.</summary>
+        public const string ReplacedFolderName = "DriveSync replaced files";
+
+        /// <summary>
+        /// Everything rclone needs to carry out one transfer, the user's settings included.
+        ///
+        /// This is public because a scheduled sync is run by Windows, not by this
+        /// application, and it has to be given the same arguments. Without them a sync
+        /// running while nobody is watching had none of the safeguards of one started by
+        /// hand: no limit on how much it could delete, no copy kept of what it replaced,
+        /// none of the bandwidth or transfer settings. The unattended run is the one where
+        /// those matter most.
+        /// </summary>
+        public IReadOnlyList<string> BuildSyncArguments(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType,
+            bool dryRun = false,
+            string? backupFolderName = null)
+        {
+            var commandVerb = syncType switch
+            {
+                SyncType.Mirror => "sync",
+                SyncType.Backup => "copy",
+                SyncType.Move => "move",
+                _ => "sync"
+            };
+
+            var arguments = new List<string>
+            {
+                commandVerb,
+                $"{sourceRemote}:{sourcePath}",
+                $"{targetRemote}:{targetPath}"
+            };
+
+            if (dryRun)
+            {
+                // rclone reports everything it would have done and changes nothing.
+                arguments.Add("--dry-run");
+            }
+
+            AppendSettingsArguments(arguments, syncType);
+            AppendBackupDirArgument(arguments, syncType, targetRemote, targetPath, backupFolderName);
+
+            return arguments;
+        }
+
+        public async Task<string> SyncDirectories(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType,
+            IProgress<SyncProgress> progress,
+            CancellationToken cancellationToken,
+            bool dryRun = false)
+        {
+            var sourceFullPath = $"{sourceRemote}:{sourcePath}";
+            var targetFullPath = $"{targetRemote}:{targetPath}";
+
+            var commandVerb = syncType switch
+            {
+                SyncType.Mirror => "sync",
+                SyncType.Backup => "copy",
+                SyncType.Move => "move",
+                _ => "sync"
+            };
+
+            // Passed through ArgumentList rather than a hand-quoted command line: a path
+            // ending in a backslash used to escape its own closing quote and merge into the
+            // next argument, which could send the transfer somewhere else entirely.
+            var arguments = BuildSyncArguments(
+                sourceRemote, sourcePath, targetRemote, targetPath, syncType, dryRun).ToList();
+
+            // Only this run reports progress as it goes; a scheduled one has nobody to report
+            // to and writes a log instead.
+            arguments.Add("--progress");
+            arguments.Add("--stats-one-line");
+            arguments.Add("--stats");
+            arguments.Add("1s");
+            arguments.Add("-vv");
+
+            _logger.LogInformation(
+                "Starting {Verb} with command: rclone {Arguments}",
+                commandVerb,
+                string.Join(" ", arguments));
+
+            var fullLog = new StringBuilder();
+            using var process = new Process();
+            process.StartInfo = new ProcessStartInfo
+            {
+                FileName = RcloneExecutable,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+
+            foreach (var argument in arguments)
+            {
+                process.StartInfo.ArgumentList.Add(argument);
+            }
 
             // Create a constant for the scanning message
             string scanningMessage = LocalizationManager.Instance["ScanningForChanges"];
@@ -168,7 +1421,7 @@ namespace DriveSync.Infrastructure.Services
             };
 
             // Report initial state
-            progress?.Report(syncProgress);
+            progress?.Report(syncProgress.Snapshot());
 
             var errorBuilder = new StringBuilder();
             bool operationStarted = false;
@@ -208,6 +1461,13 @@ namespace DriveSync.Infrastructure.Services
             try
             {
                 process.Start();
+
+                // Disposing a Process only releases the handle, it does not end the
+                // program. Without this, cancelling left rclone running: it carried on
+                // copying and, in Mirror mode, carried on deleting at the destination
+                // while the UI reported the sync as cancelled.
+                using var cancellationKill = cancellationToken.Register(() => TryKillProcess(process));
+
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
 
@@ -221,7 +1481,7 @@ namespace DriveSync.Infrastructure.Services
                     {
                         syncProgress.CurrentOperation = LocalizationManager.Instance["ScanningOperation"];
                         syncProgress.CurrentFile = scanningMessage;
-                        progress.Report(syncProgress);
+                        progress.Report(syncProgress.Snapshot());
                         lastUpdateTime = DateTime.Now;
                     }
 
@@ -241,7 +1501,7 @@ namespace DriveSync.Infrastructure.Services
                 syncProgress.Speed = LocalizationManager.Instance["ZeroSpeed"];
                 syncProgress.TimeRemaining = "-";
                 syncProgress.IsScanning = false;
-                progress.Report(syncProgress);
+                progress.Report(syncProgress.Snapshot());
 
                 _logger.LogInformation($"Successfully executed {commandVerb} from {sourceFullPath} to {targetFullPath}");
                 return fullLog.ToString();
@@ -295,7 +1555,7 @@ namespace DriveSync.Infrastructure.Services
 
                 if (process.ExitCode != 0)
                 {
-                    throw new Exception($"Command failed: {error}");
+                    throw new Exception("Command failed: " + Explain(error.ToString()));
                 }
                 return output.ToString().TrimEnd();
             }
@@ -333,11 +1593,12 @@ namespace DriveSync.Infrastructure.Services
                         // Update percentage if available
                         var scanPercentRegex = new Regex(@"(?i)(\d+(?:\.\d+)?)\s*%");
                         var scanPercentMatch = scanPercentRegex.Match(line);
-                        if (scanPercentMatch.Success && double.TryParse(scanPercentMatch.Groups[1].Value, out double scanPercent))
+                        if (scanPercentMatch.Success && double.TryParse(scanPercentMatch.Groups[1].Value, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out double scanPercent))
                         {
                             progressObj.PercentComplete = Math.Min(100, Math.Max(0, scanPercent));
                             _logger.LogDebug("Progress Update - Percentage: {percent}%", scanPercent);
-                            reporter?.Report(progressObj);
+                            reporter?.Report(progressObj.Snapshot());
                         }
 
                         // Update speed and time remaining if available
@@ -360,7 +1621,7 @@ namespace DriveSync.Infrastructure.Services
                             }
                             if (statsUpdated)
                             {
-                                reporter?.Report(progressObj);
+                                reporter?.Report(progressObj.Snapshot());
                             }
                         }
 
@@ -380,7 +1641,7 @@ namespace DriveSync.Infrastructure.Services
                     progressObj.CurrentOperation = LocalizationManager.Instance["MoveOperation"];
                     CreateFileOperation(progressObj, "MoveOperation", "Directory move in progress", DateTime.Now);
                     _logger.LogDebug("Global move operation detected");
-                    reporter?.Report(progressObj);
+                    reporter?.Report(progressObj.Snapshot());
                     return;
                 }
 
@@ -396,7 +1657,7 @@ namespace DriveSync.Infrastructure.Services
                         // For Move sync type, always show as Move operation
                         progressObj.CurrentOperation = LocalizationManager.Instance["MoveOperation"];
                         CreateFileOperation(progressObj, "MoveOperation", filename, DateTime.Now);
-                        reporter?.Report(progressObj);
+                        reporter?.Report(progressObj.Snapshot());
                         return;
                     }
 
@@ -412,7 +1673,7 @@ namespace DriveSync.Infrastructure.Services
                         progressObj.CurrentOperation = LocalizationManager.Instance["MoveOperation"];
                         CreateFileOperation(progressObj, "MoveOperation", filename, DateTime.Parse(timestamp));
                         _logger.LogDebug("Move operation deletion detected: {filename}", filename);
-                        reporter?.Report(progressObj);
+                        reporter?.Report(progressObj.Snapshot());
                         return;
                     }
                 }
@@ -426,7 +1687,7 @@ namespace DriveSync.Infrastructure.Services
                         string filename = copyMatch.Groups[1].Value.Trim();
                         progressObj.CurrentOperation = LocalizationManager.Instance["CopyOperation"];
                         CreateFileOperation(progressObj, "CopyOperation", filename, DateTime.Now);
-                        reporter?.Report(progressObj);
+                        reporter?.Report(progressObj.Snapshot());
                         return;
                     }
 
@@ -442,7 +1703,7 @@ namespace DriveSync.Infrastructure.Services
                         CreateFileOperation(progressObj, "DeleteOperation", filename, DateTime.Parse(timestamp));
                         _logger.LogDebug("Delete operation detected: {filename}", filename);
 
-                        reporter?.Report(progressObj);
+                        reporter?.Report(progressObj.Snapshot());
                         return;
                     }
                 }
@@ -450,11 +1711,12 @@ namespace DriveSync.Infrastructure.Services
                 // Update percentage if available (for non-scanning mode)
                 var operationPercentRegex = new Regex(@"(?i)(\d+(?:\.\d+)?)\s*%");
                 var operationPercentMatch = operationPercentRegex.Match(line);
-                if (operationPercentMatch.Success && double.TryParse(operationPercentMatch.Groups[1].Value, out double operationPercent))
+                if (operationPercentMatch.Success && double.TryParse(operationPercentMatch.Groups[1].Value, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out double operationPercent))
                 {
                     progressObj.PercentComplete = Math.Min(100, Math.Max(0, operationPercent));
                     _logger.LogDebug("Progress Update - Percentage: {percent}%", operationPercent);
-                    reporter?.Report(progressObj);
+                    reporter?.Report(progressObj.Snapshot());
                 }
 
                 // Update speed and time remaining if available (for non-scanning mode)
@@ -477,7 +1739,7 @@ namespace DriveSync.Infrastructure.Services
                     }
                     if (statsUpdated)
                     {
-                        reporter?.Report(progressObj);
+                        reporter?.Report(progressObj.Snapshot());
                     }
                 }
 
@@ -490,7 +1752,7 @@ namespace DriveSync.Infrastructure.Services
                     progressObj.CurrentFile = LocalizationManager.Instance["SyncCompletedSuccess"];
                     progressObj.Speed = LocalizationManager.Instance["ZeroSpeed"];
                     progressObj.TimeRemaining = "-";
-                    reporter?.Report(progressObj);
+                    reporter?.Report(progressObj.Snapshot());
                 }
 
                 _logger.LogDebug("=== END PROCESSING LINE ===\n");

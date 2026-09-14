@@ -36,6 +36,13 @@ namespace DriveSync.WPF.Views.SettingsPanels
             // Use the path from RcloneManager if available, otherwise fall back to settings
             RclonePathTextBox.Text = _rcloneManager?.CurrentRclonePath ?? settings.RcloneExecutablePath;
 
+            ShowNotificationsCheckBox.IsChecked = settings.ShowNotifications;
+
+            // These were named in XAML but never read or written, so they reset on every
+            // open and the stored value was ignored.
+            UseServerModTimeCheckBox.IsChecked = settings.UseServerModTime;
+            CreateEmptyDirsCheckBox.IsChecked = settings.CreateEmptyDirs;
+
             // Map the saved DefaultSyncMode to the correct ComboBox index
             DefaultSyncModeCombo.SelectedIndex = settings.DefaultSyncMode switch
             {
@@ -52,6 +59,9 @@ namespace DriveSync.WPF.Views.SettingsPanels
         public void SaveSettings(AppSettings settings)
         {
             settings.RcloneExecutablePath = RclonePathTextBox.Text;
+            settings.ShowNotifications = ShowNotificationsCheckBox.IsChecked.GetValueOrDefault(true);
+            settings.UseServerModTime = UseServerModTimeCheckBox.IsChecked.GetValueOrDefault();
+            settings.CreateEmptyDirs = CreateEmptyDirsCheckBox.IsChecked.GetValueOrDefault();
 
             // Save the non-localized version of the sync mode
             settings.DefaultSyncMode = ((ComboBoxItem)DefaultSyncModeCombo.SelectedItem).Content.ToString() switch

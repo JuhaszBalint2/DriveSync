@@ -19,6 +19,8 @@ namespace DriveSync.WPF.Views.SettingsPanels
             // Advanced Transfer Settings
             FastListCheckBox.IsChecked = settings.FastList;
             NoTraversalCheckBox.IsChecked = settings.NoTraverse;
+            TrackRenamesCheckBox.IsChecked = settings.TrackRenames;
+            SetComboBoxValueByContent(ModifyWindowCombo, settings.ModifyWindowSeconds.ToString());
         }
 
         public void SaveSettings(AppSettings settings)
@@ -38,6 +40,13 @@ namespace DriveSync.WPF.Views.SettingsPanels
 
             // Advanced Transfer Settings
             settings.FastList = FastListCheckBox.IsChecked ?? false;
+            settings.TrackRenames = TrackRenamesCheckBox.IsChecked ?? false;
+
+            if (ModifyWindowCombo.SelectedItem is ComboBoxItem modifyWindowItem &&
+                int.TryParse(modifyWindowItem.Content?.ToString(), out int modifyWindow))
+            {
+                settings.ModifyWindowSeconds = modifyWindow;
+            }
             settings.NoTraverse = NoTraversalCheckBox.IsChecked ?? false;
         }
 

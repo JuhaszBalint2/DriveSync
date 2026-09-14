@@ -17,8 +17,9 @@ namespace DriveSync.WPF.Views.SettingsPanels
             DeleteEmptyDirsCheckBox.IsChecked = settings.DeleteEmptyDirs;
             IgnoreExistingCheckBox.IsChecked = settings.IgnoreExisting;
             CompareSizeCheckBox.IsChecked = settings.CompareSize;
-            PreservePermissionsCheckBox.IsChecked = settings.PreservePermissions;
-            PreserveTimestampsCheckBox.IsChecked = settings.PreserveTimes;
+            NeverOverwriteNewerCheckBox.IsChecked = settings.NeverOverwriteNewer;
+            BackupReplacedCheckBox.IsChecked = settings.BackupReplacedFiles;
+            SelectComboValue(MaxDeleteCombo, settings.MaxDeleteLimit);
 
             // Load file filtering settings
             ExcludedPathsTextBox.Text = string.Join(", ", settings.ExcludedPaths);
@@ -31,8 +32,14 @@ namespace DriveSync.WPF.Views.SettingsPanels
             settings.DeleteEmptyDirs = DeleteEmptyDirsCheckBox.IsChecked ?? false;
             settings.IgnoreExisting = IgnoreExistingCheckBox.IsChecked ?? false;
             settings.CompareSize = CompareSizeCheckBox.IsChecked ?? false;
-            settings.PreservePermissions = PreservePermissionsCheckBox.IsChecked ?? false;
-            settings.PreserveTimes = PreserveTimestampsCheckBox.IsChecked ?? false;
+            settings.NeverOverwriteNewer = NeverOverwriteNewerCheckBox.IsChecked ?? false;
+            settings.BackupReplacedFiles = BackupReplacedCheckBox.IsChecked ?? false;
+
+            if (MaxDeleteCombo.SelectedItem is ComboBoxItem maxDeleteItem &&
+                int.TryParse(maxDeleteItem.Content?.ToString(), out int maxDelete))
+            {
+                settings.MaxDeleteLimit = maxDelete;
+            }
 
             // Save file filtering settings
             settings.ExcludedPaths = ExcludedPathsTextBox.Text
@@ -47,5 +54,32 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 .Where(p => !string.IsNullOrEmpty(p))
                 .ToArray();
         }
-    }
+    
+        /// <summary>Selects the entry holding this number, or the nearest one below it.</summary>
+        private static void SelectComboValue(ComboBox comboBox, int value)
+        {
+            ComboBoxItem best = null;
+
+            foreach (ComboBoxItem item in comboBox.Items)
+            {
+                if (!int.TryParse(item.Content?.ToString(), out int candidate))
+                {
+                    continue;
+                }
+
+                if (candidate == value)
+                {
+                    comboBox.SelectedItem = item;
+                    return;
+                }
+
+                if (candidate < value)
+                {
+                    best = item;
+                }
+            }
+
+            comboBox.SelectedItem = best ?? (comboBox.Items.Count > 0 ? comboBox.Items[0] : null);
+        }
+}
 }

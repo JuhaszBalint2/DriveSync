@@ -39,22 +39,6 @@
                            Style="{DynamicResource BodyTextStyle}"
                            FontWeight="SemiBold"
                            Margin="0,0,0,8"/>
-                <Grid Width="240"
-                      HorizontalAlignment="Left">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FontSize]}"
-                               Style="{DynamicResource BodyTextStyle}"
-                               VerticalAlignment="Center"
-                               Margin="0,0,16,0"/>
-                    <TextBox x:Name="FontSizeTextBox"
-                             Grid.Column="1"
-                             Height="36"
-                             VerticalContentAlignment="Center"
-                             ToolTip="Font size (8-72)"/>
-                </Grid>
             </StackPanel>
         </Border>
 
