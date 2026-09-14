@@ -1,131 +1,781 @@
 ﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.Localization;
+using DriveSync.WPF.Services;
 using Microsoft.Extensions.Logging;
 
 namespace DriveSync.WPF.ViewModels
 {
+    public enum BrowserSortField
+    {
+        Name,
+        Size,
+        Modified,
+        Type
+    }
+
+    /// <summary>One row in the browser: a remote entry plus its lazily loaded thumbnail.</summary>
+    public partial class BrowserItem : ObservableObject
+    {
+        public BrowserItem(RemoteEntry entry)
+        {
+            Entry = entry;
+        }
+
+        public RemoteEntry Entry { get; }
+
+        public string Name => Entry.Name;
+        public string FullPath => Entry.Path;
+        public bool IsDir => Entry.IsDir;
+        public RemoteEntryKind Kind => Entry.Kind;
+        public bool CanHaveThumbnail => Entry.SupportsContentThumbnail;
+
+        public string SizeText => Entry.IsDir ? string.Empty : RemoteEntry.FormatSize(Entry.Size);
+
+        public string ModifiedText => Entry.ModTime.HasValue
+            ? Entry.ModTime.Value.LocalDateTime.ToString("yyyy-MM-dd HH:mm")
+            : string.Empty;
+
+        [ObservableProperty]
+        private BitmapSource? thumbnail;
+
+        partial void OnThumbnailChanged(BitmapSource? value)
+        {
+            OnPropertyChanged(nameof(HasThumbnail));
+        }
+
+        public bool HasThumbnail => Thumbnail != null;
+    }
+
+    /// <summary>One segment of the clickable path bar.</summary>
+    public class BreadcrumbItem
+    {
+        public BreadcrumbItem(string label, string path, bool isCurrent)
+        {
+            Label = label;
+            Path = path;
+            IsCurrent = isCurrent;
+        }
+
+        public string Label { get; }
+        public string Path { get; }
+        public bool IsCurrent { get; }
+    }
+
     public partial class DirectoryBrowserViewModel : ObservableObject
     {
+        private const int ThumbnailPixelWidth = 132;
+        private const int PreviewPixelWidth = 560;
+        private const int MaxAutoThumbnails = 400;
+        private const int ThumbnailWorkers = 4;
+
         private readonly IRcloneService _rcloneService;
+        private readonly RemotePreviewCache _previewCache;
         private readonly ILogger<DirectoryBrowserViewModel> _logger;
         private readonly string _remoteName;
         private readonly bool _isSourceRemote;
-        private DirectoryItem _selectedItem;
+        private readonly Dispatcher _dispatcher;
+        private readonly List<BrowserItem> _allItems = new List<BrowserItem>();
+        private readonly Stack<string> _backStack = new Stack<string>();
+        private readonly Stack<string> _forwardStack = new Stack<string>();
 
-        public DirectoryItem SelectedItem
-        {
-            get => _selectedItem;
-            set
-            {
-                if (SetProperty(ref _selectedItem, value))
-                {
-                    HasSelection = value != null;
-                }
-            }
-        }
-
-        private ObservableCollection<DirectoryItem> _items;
-        public ObservableCollection<DirectoryItem> Items
-        {
-            get => _items;
-            set => SetProperty(ref _items, value);
-        }
-
-        private string _dialogTitle;
-        public string DialogTitle
-        {
-            get => _dialogTitle;
-            set => SetProperty(ref _dialogTitle, value);
-        }
-
-        private bool _isLoading;
-        public bool IsLoading
-        {
-            get => _isLoading;
-            set => SetProperty(ref _isLoading, value);
-        }
-
-        private bool _hasSelection;
-        public bool HasSelection
-        {
-            get => _hasSelection;
-            set => SetProperty(ref _hasSelection, value);
-        }
-
-        public bool IsSourceRemote => _isSourceRemote;
-        public string RemoteName => _remoteName;
-
-        public string SelectedPath => SelectedItem?.Name;
+        private CancellationTokenSource? _navigationCts;
+        private CancellationTokenSource? _previewCts;
 
         public DirectoryBrowserViewModel(
             IRcloneService rcloneService,
+            RemotePreviewCache previewCache,
             ILogger<DirectoryBrowserViewModel> logger,
             string remoteName,
             bool isSourceRemote = true)
         {
             _rcloneService = rcloneService;
+            _previewCache = previewCache;
             _logger = logger;
             _remoteName = remoteName;
             _isSourceRemote = isSourceRemote;
+            _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
-            DialogTitle = string.Format(
-                LocalizationManager.Instance["SelectDirectoryFromRemote"],
-                remoteName
-            );
-            Items = new ObservableCollection<DirectoryItem>();
-            LoadDirectoriesAsync().ConfigureAwait(false);
+            UpdateDialogTitle();
+            LocalizationManager.Instance.PropertyChanged += OnLanguageChanged;
 
-            LocalizationManager.Instance.PropertyChanged += (s, e) =>
+            _previewCache.TrimInBackground();
+
+            if (!string.IsNullOrWhiteSpace(remoteName))
             {
-                if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == "CurrentLanguage")
-                {
-                    DialogTitle = string.Format(
-                        LocalizationManager.Instance["SelectDirectoryFromRemote"],
-                        remoteName
-                    );
-                }
-            };
+                _ = LoadAsync(string.Empty);
+            }
         }
 
-        private async Task LoadDirectoriesAsync()
+        public bool IsSourceRemote => _isSourceRemote;
+        public string RemoteName => _remoteName;
+
+        /// <summary>Backing list for the sort selector in the toolbar.</summary>
+        public IReadOnlyList<BrowserSortField> SortFields { get; } =
+            (BrowserSortField[])Enum.GetValues(typeof(BrowserSortField));
+
+        /// <summary>
+        /// The path the dialog hands back: the highlighted folder when there is one,
+        /// otherwise the folder currently being browsed.
+        /// </summary>
+        public string SelectedPath =>
+            SelectedItem != null && SelectedItem.IsDir ? SelectedItem.FullPath : CurrentPath;
+
+        public bool CanSelect => !string.IsNullOrEmpty(SelectedPath);
+
+        public bool CanGoUp => !string.IsNullOrEmpty(CurrentPath);
+        public bool CanGoBack => _backStack.Count > 0;
+        public bool CanGoForward => _forwardStack.Count > 0;
+
+        [ObservableProperty]
+        private ObservableCollection<BrowserItem> items = new ObservableCollection<BrowserItem>();
+
+        [ObservableProperty]
+        private ObservableCollection<BreadcrumbItem> breadcrumbs = new ObservableCollection<BreadcrumbItem>();
+
+        [ObservableProperty]
+        private string dialogTitle = string.Empty;
+
+        [ObservableProperty]
+        private string currentPath = string.Empty;
+
+        [ObservableProperty]
+        private bool isLoading;
+
+        [ObservableProperty]
+        private string? errorMessage;
+
+        [ObservableProperty]
+        private string filterText = string.Empty;
+
+        [ObservableProperty]
+        private bool showFiles = true;
+
+        [ObservableProperty]
+        private bool showThumbnails = true;
+
+        [ObservableProperty]
+        private bool isGridView = true;
+
+        [ObservableProperty]
+        private BrowserSortField sortMode = BrowserSortField.Name;
+
+        [ObservableProperty]
+        private BrowserItem? selectedItem;
+
+        [ObservableProperty]
+        private string statusText = string.Empty;
+
+        [ObservableProperty]
+        private bool isEmpty;
+
+        // Preview pane state.
+        [ObservableProperty]
+        private BitmapSource? previewImage;
+
+        [ObservableProperty]
+        private string? previewText;
+
+        [ObservableProperty]
+        private string? previewMessage;
+
+        [ObservableProperty]
+        private bool isPreviewLoading;
+
+        [ObservableProperty]
+        private bool hasPreviewTarget;
+
+        /// <summary>True when the highlighted entry is a video, so playback can be offered.</summary>
+        [ObservableProperty]
+        private bool isVideoSelected;
+
+        /// <summary>Set by the view while the player is on screen; hides the still frame.</summary>
+        [ObservableProperty]
+        private bool isPlaybackActive;
+
+        /// <summary>True when there is something worth enlarging: a picture, a video or text.</summary>
+        [ObservableProperty]
+        private bool canFullScreenPreview;
+
+        [ObservableProperty]
+        private string previewName = string.Empty;
+
+        [ObservableProperty]
+        private string previewTypeText = string.Empty;
+
+        [ObservableProperty]
+        private string previewSizeText = string.Empty;
+
+        [ObservableProperty]
+        private string previewModifiedText = string.Empty;
+
+        [ObservableProperty]
+        private string previewPathText = string.Empty;
+
+        partial void OnCurrentPathChanged(string value)
         {
+            OnPropertyChanged(nameof(SelectedPath));
+            OnPropertyChanged(nameof(CanSelect));
+            OnPropertyChanged(nameof(CanGoUp));
+        }
+
+        partial void OnSelectedItemChanged(BrowserItem? value)
+        {
+            OnPropertyChanged(nameof(SelectedPath));
+            OnPropertyChanged(nameof(CanSelect));
+            _ = UpdatePreviewAsync(value);
+        }
+
+        partial void OnFilterTextChanged(string value) => ApplyFilter();
+
+        partial void OnShowFilesChanged(bool value) => ApplyFilter();
+
+        partial void OnSortModeChanged(BrowserSortField value) => ApplyFilter();
+
+        partial void OnShowThumbnailsChanged(bool value)
+        {
+            if (value)
+            {
+                _ = LoadThumbnailsAsync(_navigationCts?.Token ?? CancellationToken.None);
+            }
+            else
+            {
+                foreach (var item in _allItems)
+                {
+                    item.Thumbnail = null;
+                }
+            }
+        }
+
+        [RelayCommand]
+        private async Task OpenItem(BrowserItem? item)
+        {
+            if (item != null && item.IsDir)
+            {
+                await NavigateAsync(item.FullPath);
+            }
+        }
+
+        [RelayCommand]
+        private async Task NavigateToPath(string? path)
+        {
+            await NavigateAsync(path ?? string.Empty);
+        }
+
+        [RelayCommand]
+        private async Task GoUp()
+        {
+            if (CanGoUp)
+            {
+                await NavigateAsync(RemoteEntry.ParentPath(CurrentPath));
+            }
+        }
+
+        [RelayCommand]
+        private async Task GoHome()
+        {
+            await NavigateAsync(string.Empty);
+        }
+
+        [RelayCommand]
+        private async Task GoBack()
+        {
+            if (!CanGoBack)
+            {
+                return;
+            }
+
+            _forwardStack.Push(CurrentPath);
+            var target = _backStack.Pop();
+            await LoadAsync(target);
+        }
+
+        [RelayCommand]
+        private async Task GoForward()
+        {
+            if (!CanGoForward)
+            {
+                return;
+            }
+
+            _backStack.Push(CurrentPath);
+            var target = _forwardStack.Pop();
+            await LoadAsync(target);
+        }
+
+        [RelayCommand]
+        private async Task Refresh()
+        {
+            await LoadAsync(CurrentPath);
+        }
+
+        [RelayCommand]
+        private void ToggleView()
+        {
+            IsGridView = !IsGridView;
+        }
+
+        [RelayCommand]
+        private void ClearFilter()
+        {
+            FilterText = string.Empty;
+        }
+
+        private async Task NavigateAsync(string path)
+        {
+            if (string.Equals(path, CurrentPath, StringComparison.Ordinal) && _allItems.Count > 0)
+            {
+                return;
+            }
+
+            _backStack.Push(CurrentPath);
+            _forwardStack.Clear();
+            await LoadAsync(path);
+        }
+
+        private async Task LoadAsync(string path)
+        {
+            // Only cancel, never dispose: thumbnail workers from the previous
+            // navigation may still be awaiting on this token, and awaiting a token
+            // whose source has been disposed throws ObjectDisposedException.
+            _navigationCts?.Cancel();
+
+            var cts = new CancellationTokenSource();
+            _navigationCts = cts;
+            var token = cts.Token;
+
+            IsLoading = true;
+            ErrorMessage = null;
+            SelectedItem = null;
+
             try
             {
-                IsLoading = true;
-                var directories = await _rcloneService.ListDirectories(_remoteName);
-                Items.Clear();
-                foreach (var dir in directories)
+                var entries = await _rcloneService.ListEntries(_remoteName, path, false, token);
+                if (token.IsCancellationRequested)
                 {
-                    Items.Add(new DirectoryItem(dir));
+                    return;
                 }
+
+                CurrentPath = path;
+                _allItems.Clear();
+                foreach (var entry in entries)
+                {
+                    _allItems.Add(new BrowserItem(entry));
+                }
+
+                BuildBreadcrumbs();
+                ApplyFilter();
+                RefreshNavigationState();
+
+                _ = LoadThumbnailsAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Superseded by a newer navigation; the newer one owns the UI state.
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"Failed to load directories for {_remoteName}");
+                _logger.LogError(ex, "Failed to list {Remote}:{Path}", _remoteName, path);
+                ErrorMessage = string.Format(
+                    LocalizationManager.Instance["BrowserLoadFailed"],
+                    ShortenError(ex.Message));
+                _allItems.Clear();
+                ApplyFilter();
             }
             finally
             {
-                IsLoading = false;
+                if (ReferenceEquals(_navigationCts, cts))
+                {
+                    IsLoading = false;
+                }
             }
         }
-    }
 
-    public class DirectoryItem
-    {
-        public string Name { get; }
-
-        public DirectoryItem(string name)
+        private void ApplyFilter()
         {
-            Name = name;
+            IEnumerable<BrowserItem> query = _allItems;
+
+            if (!ShowFiles)
+            {
+                query = query.Where(i => i.IsDir);
+            }
+
+            if (!string.IsNullOrWhiteSpace(FilterText))
+            {
+                var needle = FilterText.Trim();
+                query = query.Where(i => i.Name.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+
+            // Folders always lead, whichever sort is active.
+            IOrderedEnumerable<BrowserItem> ordered = query.OrderBy(i => i.IsDir ? 0 : 1);
+            ordered = SortMode switch
+            {
+                BrowserSortField.Size => ordered.ThenByDescending(i => i.Entry.Size),
+                BrowserSortField.Modified => ordered.ThenByDescending(i => i.Entry.ModTime ?? DateTimeOffset.MinValue),
+                BrowserSortField.Type => ordered
+                    .ThenBy(i => i.Entry.Extension, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase),
+                _ => ordered.ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            };
+
+            Items.Clear();
+            foreach (var item in ordered)
+            {
+                Items.Add(item);
+            }
+
+            IsEmpty = Items.Count == 0;
+            UpdateStatusText();
         }
 
-        public override string ToString()
+        private void BuildBreadcrumbs()
         {
-            return Name;
+            Breadcrumbs.Clear();
+            var segments = string.IsNullOrEmpty(CurrentPath)
+                ? Array.Empty<string>()
+                : CurrentPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+            Breadcrumbs.Add(new BreadcrumbItem(_remoteName, string.Empty, segments.Length == 0));
+
+            var accumulated = string.Empty;
+            for (var i = 0; i < segments.Length; i++)
+            {
+                accumulated = RemoteEntry.CombinePath(accumulated, segments[i]);
+                Breadcrumbs.Add(new BreadcrumbItem(segments[i], accumulated, i == segments.Length - 1));
+            }
+        }
+
+        private void RefreshNavigationState()
+        {
+            OnPropertyChanged(nameof(CanGoBack));
+            OnPropertyChanged(nameof(CanGoForward));
+            OnPropertyChanged(nameof(CanGoUp));
+        }
+
+        private void UpdateStatusText()
+        {
+            var folders = Items.Count(i => i.IsDir);
+            var files = Items.Count - folders;
+            StatusText = string.Format(
+                LocalizationManager.Instance["BrowserItemCount"],
+                folders,
+                files);
+        }
+
+        private async Task LoadThumbnailsAsync(CancellationToken token)
+        {
+            if (!ShowThumbnails || token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var targets = Items
+                .Where(i => i.CanHaveThumbnail && i.Thumbnail == null)
+                .Take(MaxAutoThumbnails)
+                .ToList();
+
+            if (targets.Count == 0)
+            {
+                return;
+            }
+
+            var queue = new ConcurrentQueue<BrowserItem>(targets);
+            var workers = new List<Task>(ThumbnailWorkers);
+
+            for (var i = 0; i < ThumbnailWorkers; i++)
+            {
+                workers.Add(Task.Run(async () =>
+                {
+                    while (!token.IsCancellationRequested && queue.TryDequeue(out var item))
+                    {
+                        var bitmap = await _previewCache
+                            .GetImageAsync(_remoteName, item.Entry, ThumbnailPixelWidth, token)
+                            .ConfigureAwait(false);
+
+                        if (bitmap == null || token.IsCancellationRequested)
+                        {
+                            continue;
+                        }
+
+                        await _dispatcher.InvokeAsync(() => item.Thumbnail = bitmap);
+                    }
+                }, token));
+            }
+
+            try
+            {
+                await Task.WhenAll(workers);
+            }
+            catch (OperationCanceledException)
+            {
+                // Navigated away while thumbnails were still loading.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Thumbnail loading stopped early");
+            }
+        }
+
+        private async Task UpdatePreviewAsync(BrowserItem? item)
+        {
+            // Same reasoning as in LoadAsync: cancel, but leave disposal to the GC.
+            _previewCts?.Cancel();
+            _previewCts = null;
+
+            PreviewImage = null;
+            PreviewText = null;
+            PreviewMessage = null;
+            IsPreviewLoading = false;
+            IsPlaybackActive = false;
+            IsVideoSelected = item != null && !item.IsDir && item.Kind == RemoteEntryKind.Video;
+            CanFullScreenPreview = item != null && !item.IsDir
+                && (item.Entry.SupportsContentThumbnail || item.Entry.SupportsTextPreview);
+            HasPreviewTarget = item != null;
+
+            if (item == null)
+            {
+                PreviewName = string.Empty;
+                PreviewTypeText = string.Empty;
+                PreviewSizeText = string.Empty;
+                PreviewModifiedText = string.Empty;
+                PreviewPathText = string.Empty;
+                return;
+            }
+
+            PreviewName = item.Name;
+            PreviewTypeText = KindLabel(item.Kind);
+            PreviewSizeText = item.IsDir ? "-" : RemoteEntry.FormatSize(item.Entry.Size);
+            PreviewModifiedText = string.IsNullOrEmpty(item.ModifiedText) ? "-" : item.ModifiedText;
+            PreviewPathText = _remoteName + ":" + item.FullPath;
+
+            if (item.IsDir)
+            {
+                return;
+            }
+
+            var canRenderImage = item.Entry.SupportsContentThumbnail;
+            var canRenderText = item.Entry.SupportsTextPreview;
+
+            // No ffmpeg means no still frame, but the video can still be played.
+            if (item.Entry.SupportsVideoThumbnail && !_previewCache.CanRenderVideoThumbnails)
+            {
+                PreviewMessage = LocalizationManager.Instance["BrowserVideoNeedsFfmpeg"];
+                return;
+            }
+
+            if (!canRenderImage && !canRenderText)
+            {
+                PreviewMessage = LocalizationManager.Instance["BrowserNoPreview"];
+                return;
+            }
+
+            // Images and text are fetched whole, so the size cap applies to them. A video
+            // is range-read for a single frame, so its total size is irrelevant.
+            if (!item.Entry.SupportsVideoThumbnail && item.Entry.Size > RemotePreviewCache.MaxPreviewBytes)
+            {
+                PreviewMessage = LocalizationManager.Instance["BrowserTooLargeForPreview"];
+                return;
+            }
+
+            var cts = new CancellationTokenSource();
+            _previewCts = cts;
+            IsPreviewLoading = true;
+
+            try
+            {
+                if (canRenderImage)
+                {
+                    var image = await _previewCache.GetImageAsync(
+                        _remoteName, item.Entry, PreviewPixelWidth, cts.Token);
+
+                    if (cts.Token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (image != null)
+                    {
+                        PreviewImage = image;
+                    }
+                    else
+                    {
+                        PreviewMessage = LocalizationManager.Instance["BrowserNoPreview"];
+                    }
+                }
+                else
+                {
+                    var text = await _previewCache.GetTextAsync(_remoteName, item.Entry, cts.Token);
+
+                    if (cts.Token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        PreviewText = text;
+                    }
+                    else
+                    {
+                        PreviewMessage = LocalizationManager.Instance["BrowserNoPreview"];
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Selection moved on before this preview finished.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Preview failed for {Path}", item.FullPath);
+                PreviewMessage = LocalizationManager.Instance["BrowserNoPreview"];
+            }
+            finally
+            {
+                if (ReferenceEquals(_previewCts, cts))
+                {
+                    IsPreviewLoading = false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Loopback URL for streaming the highlighted video, or null when it is not a video
+        /// or the preview server is unavailable. Nothing is transferred until the player
+        /// actually starts reading, so this stays cheap if the user never presses play.
+        /// </summary>
+        /// <summary>
+        /// Asks the provider for a link anyone can open, and puts it on the clipboard.
+        ///
+        /// This is a share: whoever receives the link can reach the file without signing in,
+        /// so it is only ever created when the user asks for it on a file they have picked.
+        /// Providers that do not offer links simply say so.
+        /// </summary>
+        public async Task<bool> CopyShareLinkAsync(CancellationToken cancellationToken)
+        {
+            var item = SelectedItem;
+            if (item == null)
+            {
+                return false;
+            }
+
+            PreviewMessage = LocalizationManager.Instance["BrowserCreatingLink"];
+
+            try
+            {
+                var link = await _rcloneService.CreateShareLink(
+                    _remoteName, item.Entry.Path, cancellationToken);
+
+                if (string.IsNullOrWhiteSpace(link))
+                {
+                    PreviewMessage = LocalizationManager.Instance["BrowserNoLink"];
+                    return false;
+                }
+
+                System.Windows.Clipboard.SetText(link);
+                PreviewMessage = LocalizationManager.Instance["BrowserLinkCopied"];
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                PreviewMessage = null;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not create a share link for {Path}", item.Entry.Path);
+                PreviewMessage = LocalizationManager.Instance["BrowserNoLink"];
+                return false;
+            }
+        }
+
+        public async Task<string?> GetPlaybackUrlAsync(CancellationToken cancellationToken)
+        {
+            var item = SelectedItem;
+            if (item == null || item.IsDir || item.Kind != RemoteEntryKind.Video)
+            {
+                return null;
+            }
+
+            return await _previewCache
+                .GetStreamUrlAsync(_remoteName, item.Entry, cancellationToken)
+                .ConfigureAwait(true);
+        }
+
+        private static string KindLabel(RemoteEntryKind kind)
+        {
+            var key = kind switch
+            {
+                RemoteEntryKind.Folder => "KindFolder",
+                RemoteEntryKind.Image => "KindImage",
+                RemoteEntryKind.Video => "KindVideo",
+                RemoteEntryKind.Audio => "KindAudio",
+                RemoteEntryKind.Document => "KindDocument",
+                RemoteEntryKind.Archive => "KindArchive",
+                RemoteEntryKind.Code => "KindCode",
+                RemoteEntryKind.Text => "KindText",
+                _ => "KindOther"
+            };
+            return LocalizationManager.Instance[key];
+        }
+
+        /// <summary>rclone errors can run to many lines; the banner only needs the gist.</summary>
+        private static string ShortenError(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return string.Empty;
+            }
+
+            var firstLine = message
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?
+                .Trim() ?? message.Trim();
+
+            return firstLine.Length > 220 ? firstLine.Substring(0, 220) + "..." : firstLine;
+        }
+
+        private void UpdateDialogTitle()
+        {
+            DialogTitle = string.Format(
+                LocalizationManager.Instance["SelectDirectoryFromRemote"],
+                _remoteName);
+        }
+
+        private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (!string.IsNullOrEmpty(e.PropertyName) && e.PropertyName != "CurrentLanguage")
+            {
+                return;
+            }
+
+            UpdateDialogTitle();
+            UpdateStatusText();
+            if (SelectedItem != null)
+            {
+                PreviewTypeText = KindLabel(SelectedItem.Kind);
+            }
+        }
+
+        /// <summary>Detaches the localization hook so the dialog can be garbage collected.</summary>
+        public void Cleanup()
+        {
+            LocalizationManager.Instance.PropertyChanged -= OnLanguageChanged;
+            _navigationCts?.Cancel();
+            _previewCts?.Cancel();
+            _previewCache.StopServers();
         }
     }
 }

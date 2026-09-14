@@ -1,4 +1,4 @@
-﻿<views:ModernWindowBase 
+﻿<views:ModernWindowBase
     x:Class="DriveSync.WPF.Views.DirectoryBrowserDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -7,9 +7,11 @@
     xmlns:loc="clr-namespace:DriveSync.WPF.Localization"
     xmlns:views="clr-namespace:DriveSync.WPF.Views"
     mc:Ignorable="d"
-    Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SelectDirectory]}" 
-    Height="382"
-    Width="340"
+    Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SelectDirectory]}"
+    Height="690"
+    Width="1040"
+    MinHeight="480"
+    MinWidth="760"
     WindowStartupLocation="CenterOwner"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
@@ -17,78 +19,815 @@
     TextOptions.TextFormattingMode="Display"
     TextOptions.TextRenderingMode="ClearType">
 
-    <Grid Margin="13">
+    <views:ModernWindowBase.Resources>
+
+        <!-- Toolbar icon button: square, flat, tinted on hover. -->
+        <Style x:Key="BrowserIconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="4">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ListItemHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.35"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One clickable segment of the path bar. -->
+        <Style x:Key="BreadcrumbButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="3"
+                                Padding="6,3">
+                            <TextBlock Text="{TemplateBinding Content}"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ListItemHoverBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Selection chrome shared by both the grid and the list layout. -->
+        <Style x:Key="BrowserItemContainerStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Chrome"
+                                Background="Transparent"
+                                CornerRadius="5"
+                                Margin="2"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ListItemHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Chrome" Property="Background"
+                                        Value="{DynamicResource ListItemSelectedBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <ItemsPanelTemplate x:Key="BrowserGridPanel">
+            <WrapPanel Orientation="Horizontal" IsItemsHost="True"/>
+        </ItemsPanelTemplate>
+
+        <ItemsPanelTemplate x:Key="BrowserListPanel">
+            <VirtualizingStackPanel Orientation="Vertical" IsItemsHost="True"/>
+        </ItemsPanelTemplate>
+
+        <!-- Tile layout: thumbnail (or type icon) above a wrapped name. -->
+        <DataTemplate x:Key="BrowserGridTemplate">
+            <StackPanel Width="126" Margin="4,5">
+                <Grid Height="94">
+                    <Border Background="{DynamicResource BackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"/>
+                    <Path Data="{Binding Kind, Converter={StaticResource RemoteEntryKindToGeometryConverter}}"
+                          Width="40"
+                          Height="40"
+                          Stretch="Uniform"
+                          Fill="{DynamicResource TextSecondaryBrush}"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                    <Image Source="{Binding Thumbnail}"
+                           Stretch="Uniform"
+                           Margin="4"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                </Grid>
+                <TextBlock Text="{Binding Name}"
+                           Margin="2,6,2,0"
+                           FontSize="11.5"
+                           MaxHeight="32"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Name}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="{Binding SizeText}"
+                           Margin="2,2,2,0"
+                           FontSize="10.5"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Detail layout: icon, name, size, modified date. -->
+        <DataTemplate x:Key="BrowserListTemplate">
+            <Grid Height="32" Margin="6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="28"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="90"/>
+                    <ColumnDefinition Width="120"/>
+                </Grid.ColumnDefinitions>
+
+                <Grid VerticalAlignment="Center">
+                    <Path Data="{Binding Kind, Converter={StaticResource RemoteEntryKindToGeometryConverter}}"
+                          Width="17"
+                          Height="17"
+                          Stretch="Uniform"
+                          Fill="{DynamicResource TextSecondaryBrush}"
+                          Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                    <Image Source="{Binding Thumbnail}"
+                           Width="22"
+                           Height="22"
+                           Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                </Grid>
+
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Name}"
+                           Margin="8,0,8,0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Name}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                <TextBlock Grid.Column="2"
+                           Text="{Binding SizeText}"
+                           VerticalAlignment="Center"
+                           TextAlignment="Right"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                <TextBlock Grid.Column="3"
+                           Text="{Binding ModifiedText}"
+                           Margin="12,0,0,0"
+                           VerticalAlignment="Center"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Grid>
+        </DataTemplate>
+
+    </views:ModernWindowBase.Resources>
+
+    <Grid Margin="14">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <TextBlock Text="{Binding DialogTitle}" 
+        <TextBlock Text="{Binding DialogTitle}"
                    Style="{DynamicResource SubheadingStyle}"
                    FontSize="15"
-                   Margin="0,0,0,13"/>
+                   Margin="0,0,0,10"/>
 
-        <!-- Directory List -->
-        <Border Grid.Row="1" 
-                BorderBrush="{DynamicResource BorderDefaultBrush}"
-                BorderThickness="1"
-                Background="{DynamicResource SurfaceBrush}"
-                Margin="0,0,0,13">
-            <Grid>
-                <ListView x:Name="DirectoryList"
-                          BorderThickness="0"
-                          Background="Transparent"
-                          ItemsSource="{Binding Items}"
-                          SelectedItem="{Binding SelectedItem}">
-                    <ListView.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Name}"
-                                       Padding="7,3"
-                                       FontSize="12"
-                                       Style="{DynamicResource BodyTextStyle}"/>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
+        <!-- Navigation toolbar -->
+        <Grid Grid.Row="1" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
 
-                <!-- Loading Overlay -->
-                <Grid Background="#80FFFFFF"
-                      Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <StackPanel HorizontalAlignment="Center" 
-                                VerticalAlignment="Center">
-                        <ProgressBar IsIndeterminate="True" 
-                                     Width="27" 
-                                     Height="27"
-                                     Margin="0,0,0,7"/>
-                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LoadingDirectories]}"
-                                   Style="{DynamicResource BodyTextStyle}"
-                                   FontSize="12"/>
-                    </StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource BrowserIconButtonStyle}"
+                        Command="{Binding GoBackCommand}"
+                        IsEnabled="{Binding CanGoBack}"
+                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserBack]}">
+                    <Path Data="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                </Button>
+                <Button Style="{StaticResource BrowserIconButtonStyle}"
+                        Command="{Binding GoForwardCommand}"
+                        IsEnabled="{Binding CanGoForward}"
+                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserForward]}">
+                    <Path Data="M4,11V13H16L10.5,18.5L11.92,19.92L19.84,12L11.92,4.08L10.5,5.5L16,11H4Z"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                </Button>
+                <Button Style="{StaticResource BrowserIconButtonStyle}"
+                        Command="{Binding GoUpCommand}"
+                        IsEnabled="{Binding CanGoUp}"
+                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserUp]}">
+                    <Path Data="M13,20H11V8L5.5,13.5L4.08,12.08L12,4.16L19.92,12.08L18.5,13.5L13,8V20Z"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                </Button>
+                <Button Style="{StaticResource BrowserIconButtonStyle}"
+                        Command="{Binding GoHomeCommand}"
+                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserHome]}">
+                    <Path Data="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                </Button>
+                <Button Style="{StaticResource BrowserIconButtonStyle}"
+                        Command="{Binding RefreshCommand}"
+                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserRefresh]}">
+                    <Path Data="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                </Button>
+            </StackPanel>
+
+            <!-- Clickable path -->
+            <Border Grid.Column="1"
+                    Margin="8,0"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Background="{DynamicResource SurfaceBrush}">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              Padding="2">
+                    <ItemsControl ItemsSource="{Binding Breadcrumbs}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="{Binding Label}"
+                                            Style="{StaticResource BreadcrumbButtonStyle}"
+                                            Command="{Binding DataContext.NavigateToPathCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding Path}"/>
+                                    <TextBlock Text="/"
+                                               Margin="1,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Visibility="{Binding IsCurrent, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Filter box -->
+            <Border Grid.Column="2"
+                    Width="210"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Background="{DynamicResource SurfaceBrush}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Path Data="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"
+                          Width="14" Height="14" Stretch="Uniform"
+                          Margin="7,0,0,0"
+                          VerticalAlignment="Center"
+                          Fill="{DynamicResource TextSecondaryBrush}"/>
+
+                    <Grid Grid.Column="1">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserSearchPlaceholder]}"
+                                   Margin="7,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   IsHitTestVisible="False"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding FilterText, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                        <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=180}"
+                                 Margin="5,0,0,0"
+                                 Height="26"
+                                 VerticalContentAlignment="Center"
+                                 FontSize="11.5"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 CaretBrush="{DynamicResource TextPrimaryBrush}"/>
+                    </Grid>
+
+                    <Button Grid.Column="2"
+                            Width="24"
+                            Height="24"
+                            Margin="0,0,3,0"
+                            Style="{StaticResource BrowserIconButtonStyle}"
+                            Command="{Binding ClearFilterCommand}"
+                            Visibility="{Binding FilterText, Converter={StaticResource PresentToVisibilityConverter}}">
+                        <Path Data="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"
+                              Width="12" Height="12" Stretch="Uniform"
+                              Fill="{DynamicResource TextSecondaryBrush}"/>
+                    </Button>
                 </Grid>
-            </Grid>
+            </Border>
+        </Grid>
+
+        <!-- View options -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button Style="{StaticResource BrowserIconButtonStyle}"
+                    Command="{Binding ToggleViewCommand}"
+                    ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserToggleView]}">
+                <Grid>
+                    <Path Data="M3,5H21V7H3V5M3,11H21V13H3V11M3,17H21V19H3V17Z"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"
+                          Visibility="{Binding IsGridView, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                    <Path Data="M3,11H11V3H3M3,21H11V13H3M13,21H21V13H13M13,3V11H21V3"
+                          Width="16" Height="16" Stretch="Uniform"
+                          Fill="{DynamicResource TextPrimaryBrush}"
+                          Visibility="{Binding IsGridView, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}"/>
+                </Grid>
+            </Button>
+
+            <CheckBox IsChecked="{Binding ShowFiles}"
+                      Margin="12,0,0,0"
+                      VerticalAlignment="Center"
+                      FontSize="11.5"
+                      Foreground="{DynamicResource TextPrimaryBrush}"
+                      Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserShowFiles]}"/>
+
+            <CheckBox IsChecked="{Binding ShowThumbnails}"
+                      Margin="14,0,0,0"
+                      VerticalAlignment="Center"
+                      FontSize="11.5"
+                      Foreground="{DynamicResource TextPrimaryBrush}"
+                      Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserShowThumbnails]}"/>
+
+            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserSortBy]}"
+                       Margin="18,0,6,0"
+                       VerticalAlignment="Center"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+            <ComboBox ItemsSource="{Binding SortFields}"
+                      SelectedItem="{Binding SortMode}"
+                      Width="120"
+                      Height="26"
+                      FontSize="11.5"
+                      VerticalContentAlignment="Center">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Converter={StaticResource BrowserSortFieldConverter}}"/>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+
+        <!-- Error banner -->
+        <Border Grid.Row="3"
+                Margin="0,0,0,8"
+                Padding="10,7"
+                CornerRadius="4"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource ErrorBrush}"
+                BorderThickness="1"
+                Visibility="{Binding ErrorMessage, Converter={StaticResource PresentToVisibilityConverter}}">
+            <TextBlock Text="{Binding ErrorMessage}"
+                       FontSize="11.5"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource ErrorBrush}"/>
         </Border>
 
-        <!-- Buttons -->
-        <StackPanel Grid.Row="2" 
-                    Orientation="Horizontal" 
-                    HorizontalAlignment="Right">
-            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Cancel]}"
-                    Style="{DynamicResource ButtonBaseStyle}"
-                    MinWidth="102"
-                    Width="Auto"
-                    Padding="10,4"
-                    Height="28"
-                    Margin="0,0,7,0"
-                    Click="CancelButton_Click"/>
-            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Select]}"
-                    Style="{DynamicResource ButtonBaseStyle}"
-                    MinWidth="102"
-                    Width="Auto"
-                    Padding="10,4"
-                    Height="28"
-                    IsEnabled="{Binding HasSelection}"
-                    Click="SelectButton_Click"/>
-        </StackPanel>
+        <!-- Listing + preview -->
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="320"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="300" MinWidth="220"/>
+            </Grid.ColumnDefinitions>
+
+            <Border BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Background="{DynamicResource SurfaceBrush}">
+                <Grid>
+                    <ListBox x:Name="EntryList"
+                             ItemsSource="{Binding Items}"
+                             SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                             ItemContainerStyle="{StaticResource BrowserItemContainerStyle}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="4"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             MouseDoubleClick="EntryList_MouseDoubleClick"
+                             KeyDown="EntryList_KeyDown">
+                        <ListBox.Style>
+                            <Style TargetType="ListBox">
+                                <Setter Property="ItemTemplate" Value="{StaticResource BrowserListTemplate}"/>
+                                <Setter Property="ItemsPanel" Value="{StaticResource BrowserListPanel}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsGridView}" Value="True">
+                                        <Setter Property="ItemTemplate" Value="{StaticResource BrowserGridTemplate}"/>
+                                        <Setter Property="ItemsPanel" Value="{StaticResource BrowserGridPanel}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ListBox.Style>
+                    </ListBox>
+
+                    <!-- Empty state -->
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserEmptyFolder]}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               IsHitTestVisible="False"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Visibility="{Binding IsEmpty, Converter={StaticResource PresentToVisibilityConverter}}"/>
+
+                    <!-- Loading overlay -->
+                    <Border Background="{DynamicResource SurfaceBrush}"
+                            Opacity="0.92"
+                            Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ProgressBar IsIndeterminate="True"
+                                         Width="120"
+                                         Height="4"
+                                         Margin="0,0,0,10"/>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LoadingDirectories]}"
+                                       FontSize="12"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <GridSplitter Grid.Column="1"
+                          Width="6"
+                          ResizeDirection="Columns"
+                          ResizeBehavior="PreviousAndNext"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch"
+                          Background="Transparent"/>
+
+            <!-- Preview pane -->
+            <Border Grid.Column="2"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Background="{DynamicResource SurfaceBrush}">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Margin="0,0,0,10">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserPreviewHeader]}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                        <Button x:Name="ShareLinkButton"
+                                Style="{StaticResource BrowserIconButtonStyle}"
+                                Click="ShareLinkButton_Click"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="0,0,38,0"
+                                ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserCopyLink]}">
+                            <Path Data="M10.59,13.41C11,13.8 11,14.44 10.59,14.83C10.2,15.22 9.56,15.22 9.17,14.83C7.22,12.88 7.22,9.71 9.17,7.76V7.76L12.71,4.22C14.66,2.27 17.83,2.27 19.78,4.22C21.73,6.17 21.73,9.34 19.78,11.29L18.29,12.78C18.3,11.96 18.17,11.14 17.89,10.36L18.36,9.88C19.53,8.72 19.53,6.83 18.36,5.66C17.19,4.5 15.3,4.5 14.14,5.66L10.59,9.21C9.42,10.38 9.42,12.27 10.59,13.41M13.41,9.17C13.8,8.78 14.44,8.78 14.83,9.17C16.78,11.12 16.78,14.29 14.83,16.24V16.24L11.29,19.78C9.34,21.73 6.17,21.73 4.22,19.78C2.27,17.83 2.27,14.66 4.22,12.71L5.71,11.22C5.7,12.04 5.83,12.86 6.11,13.65L5.64,14.12C4.47,15.28 4.47,17.17 5.64,18.34C6.81,19.5 8.7,19.5 9.86,18.34L13.41,14.79C14.58,13.62 14.58,11.73 13.41,10.59C13,10.2 13,9.56 13.41,9.17Z"
+                                  Width="15" Height="15" Stretch="Uniform"
+                                  Fill="{DynamicResource TextPrimaryBrush}"/>
+                        </Button>
+
+                        <Button x:Name="FullScreenButton"
+                                Style="{StaticResource BrowserIconButtonStyle}"
+                                Click="FullScreenButton_Click"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserFullScreen]}"
+                                Visibility="{Binding CanFullScreenPreview, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Path Data="M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z"
+                                  Width="15" Height="15" Stretch="Uniform"
+                                  Fill="{DynamicResource TextPrimaryBrush}"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- Surface and transport travel together into full screen. -->
+                    <Grid x:Name="PreviewHost"
+                          Grid.Row="1"
+                          MouseLeftButtonUp="PreviewHost_MouseLeftButtonUp">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                    <!-- Preview surface -->
+                    <Border
+                            Background="{DynamicResource BackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="4">
+                        <Grid>
+                            <!-- Still frame plus the play affordance; both step aside once
+                                 the player is on screen. Nothing streams until it is clicked. -->
+                            <Grid Visibility="{Binding IsPlaybackActive, Converter={StaticResource PresentToVisibilityConverter}, ConverterParameter=invert}">
+                                <Image Source="{Binding PreviewImage}"
+                                       Stretch="Uniform"
+                                       StretchDirection="DownOnly"
+                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                       Visibility="{Binding PreviewImage, Converter={StaticResource PresentToVisibilityConverter}}"/>
+
+                                <Button x:Name="PlayOverlayButton"
+                                        Click="PlayOverlayButton_Click"
+                                        Width="54"
+                                        Height="54"
+                                        Cursor="Hand"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserPlay]}"
+                                        Visibility="{Binding IsVideoSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Grid x:Name="Chrome" Opacity="0.85">
+                                                <Ellipse Fill="#CC101010" Stroke="#77FFFFFF" StrokeThickness="1"/>
+                                                <Path Data="M8,5.14V19.14L19,12.14L8,5.14Z"
+                                                      Fill="White"
+                                                      Width="22" Height="22" Stretch="Uniform"
+                                                      Margin="4,0,0,0"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Chrome" Property="Opacity" Value="1"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </Grid>
+
+                            <MediaElement x:Name="VideoPlayer"
+                                          LoadedBehavior="Manual"
+                                          UnloadedBehavior="Manual"
+                                          ScrubbingEnabled="True"
+                                          Stretch="Uniform"
+                                          StretchDirection="DownOnly"
+                                          MediaOpened="VideoPlayer_MediaOpened"
+                                          MediaEnded="VideoPlayer_MediaEnded"
+                                          MediaFailed="VideoPlayer_MediaFailed"
+                                          Visibility="{Binding IsPlaybackActive, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                            <!-- MediaElement does not raise mouse events over rendered video,
+                                 so a transparent sheet on top carries the click-to-pause. -->
+                            <Border Background="Transparent"
+                                    Cursor="Hand"
+                                    MouseLeftButtonUp="VideoSurface_MouseLeftButtonUp"
+                                    Visibility="{Binding IsPlaybackActive, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                            <TextBox Text="{Binding PreviewText, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     IsReadOnlyCaretVisible="False"
+                                     FontFamily="Consolas"
+                                     FontSize="11"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     Visibility="{Binding PreviewText, Converter={StaticResource PresentToVisibilityConverter}}"/>
+
+                            <TextBlock Text="{Binding PreviewMessage}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding PreviewMessage, Converter={StaticResource PresentToVisibilityConverter}}"/>
+
+                            <StackPanel HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding IsPreviewLoading, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ProgressBar IsIndeterminate="True" Width="90" Height="4" Margin="0,0,0,8"/>
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserLoadingPreview]}"
+                                           FontSize="11"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Transport controls -->
+                    <Grid Grid.Row="1"
+                          Margin="0,8,0,0"
+                          Visibility="{Binding IsPlaybackActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <Slider x:Name="PositionSlider"
+                                Minimum="0"
+                                Maximum="1"
+                                IsMoveToPointEnabled="True"
+                                SmallChange="5"
+                                LargeChange="30"
+                                ValueChanged="PositionSlider_ValueChanged"
+                                Thumb.DragStarted="PositionSlider_DragStarted"
+                                Thumb.DragCompleted="PositionSlider_DragCompleted"/>
+
+                        <Grid Grid.Row="1" Margin="0,4,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Button x:Name="PlayPauseButton"
+                                        Style="{StaticResource BrowserIconButtonStyle}"
+                                        Click="PlayPauseButton_Click"
+                                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserPause]}">
+                                    <Path x:Name="PlayPauseIcon"
+                                          Data="M14,19H18V5H14M6,19H10V5H6V19Z"
+                                          Width="15" Height="15" Stretch="Uniform"
+                                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                                </Button>
+                                <Button Style="{StaticResource BrowserIconButtonStyle}"
+                                        Click="StopButton_Click"
+                                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserStop]}">
+                                    <Path Data="M18,18H6V6H18V18Z"
+                                          Width="15" Height="15" Stretch="Uniform"
+                                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                                </Button>
+                                <Button x:Name="MuteButton"
+                                        Style="{StaticResource BrowserIconButtonStyle}"
+                                        Click="MuteButton_Click"
+                                        ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserMute]}">
+                                    <Path x:Name="MuteIcon"
+                                          Data="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"
+                                          Width="15" Height="15" Stretch="Uniform"
+                                          Fill="{DynamicResource TextPrimaryBrush}"/>
+                                </Button>
+                            </StackPanel>
+
+                            <TextBlock x:Name="PlaybackTimeText"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Grid>
+                    </Grid>
+                    </Grid>
+
+                    <!-- Metadata -->
+                    <StackPanel Grid.Row="2"
+                                Margin="0,12,0,0"
+                                Visibility="{Binding HasPreviewTarget, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding PreviewName}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserDetailType]}"
+                                       FontSize="11" Margin="0,0,10,3"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding PreviewTypeText}"
+                                       FontSize="11" Margin="0,0,0,3" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                            <TextBlock Grid.Row="1"
+                                       Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserDetailSize]}"
+                                       FontSize="11" Margin="0,0,10,3"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PreviewSizeText}"
+                                       FontSize="11" Margin="0,0,0,3"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                            <TextBlock Grid.Row="2"
+                                       Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserDetailModified]}"
+                                       FontSize="11" Margin="0,0,10,3"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding PreviewModifiedText}"
+                                       FontSize="11" Margin="0,0,0,3"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                            <TextBlock Grid.Row="3"
+                                       Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserDetailPath]}"
+                                       FontSize="11" Margin="0,0,10,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding PreviewPathText}"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       ToolTip="{Binding PreviewPathText}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Footer -->
+        <Grid Grid.Row="5" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding StatusText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserSelectionLabel]}"
+                               FontSize="11"
+                               Margin="0,0,5,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock Text="{Binding SelectedPath}"
+                               FontSize="11"
+                               MaxWidth="520"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding SelectedPath}"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Cancel]}"
+                        Style="{DynamicResource ButtonBaseStyle}"
+                        MinWidth="102"
+                        Width="Auto"
+                        Padding="10,4"
+                        Height="28"
+                        Margin="0,0,7,0"
+                        IsCancel="True"
+                        Click="CancelButton_Click"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Select]}"
+                        Style="{DynamicResource ButtonBaseStyle}"
+                        MinWidth="102"
+                        Width="Auto"
+                        Padding="10,4"
+                        Height="28"
+                        IsDefault="True"
+                        IsEnabled="{Binding CanSelect}"
+                        Click="SelectButton_Click"/>
+            </StackPanel>
+        </Grid>
     </Grid>
 </views:ModernWindowBase>
