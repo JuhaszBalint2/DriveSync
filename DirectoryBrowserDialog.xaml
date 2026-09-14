@@ -499,6 +499,8 @@
                              VirtualizingPanel.IsVirtualizing="True"
                              VirtualizingPanel.VirtualizationMode="Recycling"
                              MouseDoubleClick="EntryList_MouseDoubleClick"
+                             MouseLeftButtonDown="EntryList_MouseLeftButtonDown"
+                             PreviewMouseRightButtonDown="EntryList_PreviewMouseRightButtonDown"
                              KeyDown="EntryList_KeyDown">
                         <ListBox.ContextMenu>
                             <!-- Placed on the list rather than on each tile so that it is reached

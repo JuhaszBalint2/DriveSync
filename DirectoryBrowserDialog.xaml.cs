@@ -119,6 +119,44 @@ namespace DriveSync.WPF.Views
             }
         }
 
+        /// <summary>
+        /// Clicking the empty space around the entries lets go of whatever was highlighted.
+        ///
+        /// A selection that cannot be dropped is a small trap: the preview stays open on a
+        /// file the user has moved on from, and the actions that act on the highlighted entry
+        /// stay armed. Clicking nothing is the obvious way to mean nothing.
+        /// </summary>
+        private void EntryList_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is DependencyObject source &&
+                ItemsControl.ContainerFromElement(EntryList, source) is ListBoxItem)
+            {
+                return;
+            }
+
+            EntryList.SelectedItem = null;
+        }
+
+        /// <summary>
+        /// The right button highlights what it lands on before the menu opens, and lets go
+        /// when it lands on nothing.
+        ///
+        /// Without this the menu acted on whatever happened to be highlighted already, which
+        /// with Delete on that menu meant a right click on one file could offer to delete a
+        /// different one.
+        /// </summary>
+        private void EntryList_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is not DependencyObject source)
+            {
+                return;
+            }
+
+            var container = ItemsControl.ContainerFromElement(EntryList, source) as ListBoxItem;
+
+            EntryList.SelectedItem = container?.DataContext as BrowserItem;
+        }
+
         private void EntryList_KeyDown(object sender, KeyEventArgs e)
         {
             switch (e.Key)
