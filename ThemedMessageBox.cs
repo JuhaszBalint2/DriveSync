@@ -84,33 +84,10 @@ namespace DriveSync.WPF.Views
             messageGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetRow(messageGrid, 0);
 
-            var iconControl = new Image
-            {
-                Width = 48,
-                Height = 48,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 15, 0)  // Add more right margin for better spacing
-            };
-
-            switch (icon)
-            {
-                case MessageBoxImage.Warning:
-                    iconControl.Source = CreateWarningIcon(effectiveTheme);
-                    break;
-                case MessageBoxImage.Error:
-                    iconControl.Source = CreateErrorIcon(effectiveTheme);
-                    break;
-                case MessageBoxImage.Information:
-                    iconControl.Source = CreateInfoIcon(effectiveTheme);
-                    break;
-                default:
-                    iconControl.Visibility = Visibility.Collapsed;
-                    break;
-            }
-
-            // Add icon to first column if it's visible
-            if (icon != MessageBoxImage.None)
+            // Drawn as shapes rather than painted into a small bitmap and stretched, so it is
+            // sharp at any size and on any screen, and coloured from the theme in force.
+            var iconControl = CreateIcon(icon);
+            if (iconControl != null)
             {
                 Grid.SetColumn(iconControl, 0);
                 messageGrid.Children.Add(iconControl);
@@ -221,90 +198,142 @@ namespace DriveSync.WPF.Views
             return result;
         }
 
-        private static BitmapSource CreateWarningIcon(string theme)
+        /// <summary>
+        /// The mark beside the message: a round badge in the colour that goes with the kind of
+        /// message, a soft halo around it, and a glyph drawn in whichever of dark or light
+        /// reads best on that colour.
+        ///
+        /// The old marks were 32 pixel bitmaps shown at 48, so they were soft, and the
+        /// information one was outlined past the edge of its own bitmap, which left light
+        /// corners on a dark window. The error mark was a white cross with nothing behind it,
+        /// invisible on a light window, and a question showed no mark at all.
+        /// </summary>
+        private static FrameworkElement? CreateIcon(MessageBoxImage icon)
         {
-            DrawingVisual drawingVisual = new DrawingVisual();
-            using (DrawingContext drawingContext = drawingVisual.RenderOpen())
+            Brush fill;
+            Brush glyph;
+            UIElement[] shapes;
+
+            switch (icon)
             {
-                PathGeometry triangleGeometry = new PathGeometry();
-                PathFigure pathFigure = new PathFigure
+                case MessageBoxImage.Information:
+                    fill = Resource<Brush>("AccentBrush", new SolidColorBrush(Color.FromRgb(0x00, 0x78, 0xD4)));
+                    glyph = Resource<Brush>("AccentOnBrush", Contrasting(fill));
+                    shapes = new UIElement[]
+                    {
+                        Dot(12, 7.2, glyph),
+                        Stroke(12, 11, 12, 17.2, glyph)
+                    };
+                    break;
+
+                case MessageBoxImage.Question:
+                    fill = Resource<Brush>("AccentBrush", new SolidColorBrush(Color.FromRgb(0x00, 0x78, 0xD4)));
+                    glyph = Resource<Brush>("AccentOnBrush", Contrasting(fill));
+                    shapes = new UIElement[]
+                    {
+                        new Path
+                        {
+                            Data = Geometry.Parse("M 8.9,9.2 A 3.1,3.1 0 1 1 13.9,11.6 C 12.7,12.4 12,13 12,14.4"),
+                            Stroke = glyph,
+                            StrokeThickness = 2.6,
+                            StrokeStartLineCap = PenLineCap.Round,
+                            StrokeEndLineCap = PenLineCap.Round,
+                            StrokeLineJoin = PenLineJoin.Round
+                        },
+                        Dot(12, 17.6, glyph)
+                    };
+                    break;
+
+                case MessageBoxImage.Warning:
+                    fill = Resource<Brush>("WarningBrush", new SolidColorBrush(Color.FromRgb(0xF2, 0xB0, 0x1E)));
+                    glyph = Contrasting(fill);
+                    shapes = new UIElement[]
+                    {
+                        Stroke(12, 6.6, 12, 12.8, glyph),
+                        Dot(12, 17.2, glyph)
+                    };
+                    break;
+
+                case MessageBoxImage.Error:
+                    fill = Resource<Brush>("ErrorBrush", new SolidColorBrush(Color.FromRgb(0xE5, 0x48, 0x4D)));
+                    glyph = Contrasting(fill);
+                    shapes = new UIElement[]
+                    {
+                        Stroke(8.2, 8.2, 15.8, 15.8, glyph),
+                        Stroke(15.8, 8.2, 8.2, 15.8, glyph)
+                    };
+                    break;
+
+                default:
+                    return null;
+            }
+
+            var badge = new Grid
+            {
+                Width = 52,
+                Height = 52,
+                Margin = new Thickness(0, 0, 16, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                SnapsToDevicePixels = true
+            };
+
+            badge.Children.Add(new Ellipse { Width = 52, Height = 52, Fill = fill, Opacity = 0.16 });
+            badge.Children.Add(new Ellipse { Width = 38, Height = 38, Fill = fill });
+
+            var canvas = new Canvas { Width = 24, Height = 24 };
+            foreach (var shape in shapes)
+            {
+                canvas.Children.Add(shape);
+            }
+
+            badge.Children.Add(new Viewbox
+            {
+                Width = 26,
+                Height = 26,
+                Child = canvas,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            return badge;
+        }
+
+        private static Line Stroke(double x1, double y1, double x2, double y2, Brush brush) => new Line
+        {
+            X1 = x1,
+            Y1 = y1,
+            X2 = x2,
+            Y2 = y2,
+            Stroke = brush,
+            StrokeThickness = 2.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        };
+
+        private static Ellipse Dot(double centreX, double centreY, Brush brush)
+        {
+            const double size = 3.3;
+            var dot = new Ellipse { Width = size, Height = size, Fill = brush };
+            Canvas.SetLeft(dot, centreX - size / 2);
+            Canvas.SetTop(dot, centreY - size / 2);
+            return dot;
+        }
+
+        /// <summary>Near black on a light colour, white on a dark one.</summary>
+        private static Brush Contrasting(Brush background)
+        {
+            if (background is SolidColorBrush solid)
+            {
+                var c = solid.Color;
+                var luminance = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+                if (luminance > 0.6)
                 {
-                    StartPoint = new Point(16, 0),
-                    IsClosed = true
-                };
-
-                pathFigure.Segments.Add(new LineSegment(new Point(32, 28), true));
-                pathFigure.Segments.Add(new LineSegment(new Point(0, 28), true));
-
-                triangleGeometry.Figures.Add(pathFigure);
-
-                SolidColorBrush fillBrush = new SolidColorBrush(Color.FromRgb(255, 204, 0));
-
-                drawingContext.DrawGeometry(fillBrush, new Pen(Brushes.Black, 2), triangleGeometry);
-
-                FormattedText exclamationText = new FormattedText(
-                    "!",
-                    CultureInfo.CurrentCulture,
-                    FlowDirection.LeftToRight,
-                    new Typeface(new FontFamily("Arial"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
-                    24,
-                    Brushes.Black
-                );
-
-                Point textPosition = new Point(
-                    (32 - exclamationText.Width) / 2,
-                    (28 - exclamationText.Height) / 2 - 2
-                );
-
-                drawingContext.DrawText(exclamationText, textPosition);
+                    return new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1C));
+                }
             }
 
-            RenderTargetBitmap bitmap = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(drawingVisual);
-            return bitmap;
-        }
-
-        private static BitmapSource CreateErrorIcon(string theme)
-        {
-            DrawingVisual drawingVisual = new DrawingVisual();
-            using (DrawingContext drawingContext = drawingVisual.RenderOpen())
-            {
-                Pen pen = new Pen(Brushes.White, 3);
-                SolidColorBrush fillBrush = new SolidColorBrush(Color.FromRgb(232, 17, 35));
-
-                drawingContext.DrawLine(pen, new Point(0, 0), new Point(32, 32));
-                drawingContext.DrawLine(pen, new Point(32, 0), new Point(0, 32));
-            }
-
-            RenderTargetBitmap bitmap = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(drawingVisual);
-            return bitmap;
-        }
-
-        private static BitmapSource CreateInfoIcon(string theme)
-        {
-            DrawingVisual drawingVisual = new DrawingVisual();
-            using (DrawingContext drawingContext = drawingVisual.RenderOpen())
-            {
-                Pen pen = new Pen(Brushes.White, 2);
-                SolidColorBrush fillBrush = new SolidColorBrush(Color.FromRgb(0, 120, 212));
-
-                drawingContext.DrawEllipse(fillBrush, pen, new Point(16, 16), 16, 16);
-
-                FormattedText text = new FormattedText(
-                    "i",
-                    CultureInfo.CurrentCulture,
-                    FlowDirection.LeftToRight,
-                    new Typeface("Arial"),
-                    20,
-                    Brushes.White
-                );
-                drawingContext.DrawText(text, new Point(12, 4));
-            }
-
-            RenderTargetBitmap bitmap = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(drawingVisual);
-            return bitmap;
+            return Brushes.White;
         }
     }
 }
