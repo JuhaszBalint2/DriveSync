@@ -1802,6 +1802,11 @@ namespace DriveSync.WPF.ViewModels
                 SaveHistory();
                 RefreshLastSyncSummary();
 
+                // The sync may have added a folder of kept files; older ones beyond the
+                // retention setting go now. Not awaited: the result is on screen already, and
+                // the tidying reports only to the log.
+                _ = _rcloneService.PruneKeptFiles(SelectedTargetRemote);
+
                 ProgressValue = 100;
                 ProgressPercentage = string.Format(LocalizationManager.Instance["ProgressPercentage"], "100");
                 CurrentFile = LocalizationManager.Instance["SyncCompleted"];

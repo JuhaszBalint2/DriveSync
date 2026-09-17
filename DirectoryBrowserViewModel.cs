@@ -382,9 +382,17 @@ namespace DriveSync.WPF.ViewModels
 
             // A folder takes everything inside it, which is the part people do not picture,
             // so it is said outright rather than left to be discovered.
-            var question = string.Format(
-                LocalizationManager.Instance[item.IsDir ? "DeleteFolderQuestion" : "DeleteFileQuestion"],
-                item.Name);
+            // The kept files are restore points. Deleting them here gives no hint of that,
+            // so it is said, and the window made for managing them is pointed to.
+            var inKeptFiles =
+                string.Equals(item.FullPath.Trim('/'), RcloneService.ReplacedFolderName, StringComparison.OrdinalIgnoreCase) ||
+                item.FullPath.Trim('/').StartsWith(RcloneService.ReplacedFolderName + "/", StringComparison.OrdinalIgnoreCase);
+
+            var question = inKeptFiles
+                ? string.Format(LocalizationManager.Instance["DeleteKeptFilesQuestion"], item.Name)
+                : string.Format(
+                    LocalizationManager.Instance[item.IsDir ? "DeleteFolderQuestion" : "DeleteFileQuestion"],
+                    item.Name);
 
             if (ThemedMessageBox.Show(
                     question,

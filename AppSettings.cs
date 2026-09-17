@@ -63,6 +63,11 @@ namespace DriveSync.WPF
         // instead, so a mirror can be undone.
         public bool BackupReplacedFiles { get; set; } = false;
 
+        // How many days kept files are held before they are removed to make room. Every
+        // sync that keeps files makes a folder of its own, and on a cloud account those
+        // folders count against the same quota as everything else. 0 keeps them for ever.
+        public int KeepReplacedDays { get; set; } = 30;
+
         // Leave a file alone when the copy at the destination is the newer one.
         public bool NeverOverwriteNewer { get; set; } = false;
 
@@ -268,6 +273,8 @@ namespace DriveSync.WPF
             // Bandwidth settings validation
             BandwidthLimit = Math.Max(0, BandwidthLimit);
             CutoffMode = CutoffMode.ToLower() == "soft" ? "soft" : "hard";
+
+            KeepReplacedDays = Math.Clamp(KeepReplacedDays, 0, 3650);
 
             // Array validations
             ExcludedPaths ??= Array.Empty<string>();

@@ -19,6 +19,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             CompareSizeCheckBox.IsChecked = settings.CompareSize;
             NeverOverwriteNewerCheckBox.IsChecked = settings.NeverOverwriteNewer;
             BackupReplacedCheckBox.IsChecked = settings.BackupReplacedFiles;
+            SelectRetention(settings.KeepReplacedDays);
             SelectComboValue(MaxDeleteCombo, settings.MaxDeleteLimit);
 
             // Load file filtering settings
@@ -34,6 +35,12 @@ namespace DriveSync.WPF.Views.SettingsPanels
             settings.CompareSize = CompareSizeCheckBox.IsChecked ?? false;
             settings.NeverOverwriteNewer = NeverOverwriteNewerCheckBox.IsChecked ?? false;
             settings.BackupReplacedFiles = BackupReplacedCheckBox.IsChecked ?? false;
+
+            if (KeepReplacedDaysCombo.SelectedItem is ComboBoxItem keepItem &&
+                int.TryParse(keepItem.Tag?.ToString(), out var keepDays))
+            {
+                settings.KeepReplacedDays = keepDays;
+            }
 
             if (MaxDeleteCombo.SelectedItem is ComboBoxItem maxDeleteItem &&
                 int.TryParse(maxDeleteItem.Content?.ToString(), out int maxDelete))
@@ -55,6 +62,26 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 .ToArray();
         }
     
+        /// <summary>
+        /// Selects the retention entry for a number of days. A value set outside this form,
+        /// that matches none of them, selects the nearest longer one, so nothing is removed
+        /// sooner than the user asked for.
+        /// </summary>
+        private void SelectRetention(int days)
+        {
+            var items = KeepReplacedDaysCombo.Items.OfType<ComboBoxItem>().ToList();
+
+            ComboBoxItem? chosen = days <= 0
+                ? items.FirstOrDefault(i => (string?)i.Tag == "0")
+                : items
+                    .Where(i => int.TryParse(i.Tag?.ToString(), out var d) && d >= days)
+                    .OrderBy(i => int.Parse(i.Tag!.ToString()!))
+                    .FirstOrDefault(i => (string?)i.Tag != "0")
+                  ?? items.FirstOrDefault(i => (string?)i.Tag == "0");
+
+            KeepReplacedDaysCombo.SelectedItem = chosen ?? items.FirstOrDefault();
+        }
+
         /// <summary>Selects the entry holding this number, or the nearest one below it.</summary>
         private static void SelectComboValue(ComboBox comboBox, int value)
         {

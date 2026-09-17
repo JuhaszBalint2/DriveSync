@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -186,6 +186,10 @@ namespace DriveSync.WPF.Services
 
                 logger?.LogInformation(
                     "Scheduled run {Task} finished with exit code {Code}", taskName, process.ExitCode);
+
+                // Awaited here, unlike after a sync from the window: this process ends as soon
+                // as the run does, and would take an unfinished tidy-up with it.
+                await rcloneService.PruneKeptFiles(target);
 
                 return process.ExitCode;
             }

@@ -1543,6 +1543,164 @@ namespace DriveSync.Infrastructure.Services
             }
         }
 
+        /// <summary>
+        /// When a folder of kept files was made, read from its name: a run's folder carries
+        /// the moment it started, a restore's the moment of the restore, and an older daily
+        /// folder its day, counted from the end of that day so it is never removed early.
+        /// Null for a name that carries no date.
+        /// </summary>
+        public static DateTime? KeptFolderTime(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return null;
+            }
+
+            var bare = name.EndsWith(BeforeRestoreSuffix, StringComparison.Ordinal)
+                ? name.Substring(0, name.Length - BeforeRestoreSuffix.Length)
+                : name;
+
+            if (DateTime.TryParseExact(bare, RunFolderFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
+            {
+                return at;
+            }
+
+            if (DateTime.TryParseExact(bare, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            {
+                return day.AddDays(1);
+            }
+
+            return null;
+        }
+
+        public async Task DeleteKeptFolder(string remote, string folderName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(folderName) || folderName.StartsWith(".", StringComparison.Ordinal) ||
+                folderName.Contains('/'))
+            {
+                // Only ever one restore point, never the records or anything above it.
+                throw new ArgumentException("Not a folder of kept files: " + folderName, nameof(folderName));
+            }
+
+            await ExecuteCommand(
+                new[] { "purge", BuildRemotePath(remote, $"{ReplacedFolderName}/{folderName}") },
+                cancellationToken);
+
+            try
+            {
+                await ExecuteCommand(
+                    new[]
+                    {
+                        "deletefile",
+                        BuildRemotePath(remote, $"{ReplacedFolderName}/{KeptRecordsFolder}/{folderName}.json")
+                    },
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Older folders have no record; nothing to remove.
+                _logger.LogDebug(ex, "No record to remove for {Folder}", folderName);
+            }
+        }
+
+        public async Task<IReadOnlyList<string>> FindKeptFoldersOlderThan(
+            string remote, int days, CancellationToken cancellationToken = default)
+        {
+            var old = new List<string>();
+
+            if (days <= 0)
+            {
+                return old;
+            }
+
+            RemoteEntry[] entries;
+            try
+            {
+                entries = await ListEntries(remote, ReplacedFolderName, true, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Nothing kept on this location, or it cannot be read; either way nothing to remove.
+                _logger.LogDebug(ex, "No kept files to look over on {Remote}", remote);
+                return old;
+            }
+
+            var cutoff = DateTime.Now.AddDays(-days);
+
+            foreach (var entry in entries.Where(e => e.IsDir && !e.Name.StartsWith(".", StringComparison.Ordinal)))
+            {
+                var made = KeptFolderTime(entry.Name);
+
+                if (made == null)
+                {
+                    // A schedule's folder from before each run had its own: its age is only
+                    // known if its record says when it was written.
+                    var record = await ReadKeptRecord(remote, entry.Name, cancellationToken);
+                    if (record != null && record.Created > DateTime.MinValue)
+                    {
+                        made = record.Created;
+                    }
+                }
+
+                if (made != null && made < cutoff)
+                {
+                    old.Add(entry.Name);
+                }
+            }
+
+            return old;
+        }
+
+        /// <summary>
+        /// Keeps the kept files within the user's retention setting.
+        ///
+        /// Run after every sync that could have added to them, on the location the sync wrote
+        /// to. Without it every sync with "keep replaced files" on left a folder behind for
+        /// good, and a nightly schedule filled the account a little more each night with
+        /// nothing in the application to say why.
+        /// </summary>
+        public async Task<int> PruneKeptFiles(string remote, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var settings = AppSettings.Load();
+
+                if (settings.KeepReplacedDays <= 0 || string.IsNullOrWhiteSpace(remote))
+                {
+                    return 0;
+                }
+
+                var removed = 0;
+
+                foreach (var folder in await FindKeptFoldersOlderThan(remote, settings.KeepReplacedDays, cancellationToken))
+                {
+                    try
+                    {
+                        await DeleteKeptFolder(remote, folder, cancellationToken);
+                        removed++;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogWarning(ex, "Could not remove the old kept folder {Folder} on {Remote}", folder, remote);
+                    }
+                }
+
+                if (removed > 0)
+                {
+                    _logger.LogInformation(
+                        "Removed {Count} kept folder(s) older than {Days} days on {Remote}",
+                        removed, settings.KeepReplacedDays, remote);
+                }
+
+                return removed;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not tidy the kept files on {Remote}", remote);
+                return 0;
+            }
+        }
+
         public async Task<KeptRecord?> ReadKeptRecord(
             string remote,
             string folderName,

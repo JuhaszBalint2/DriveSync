@@ -69,6 +69,22 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             string? scheduleName = null);
 
+        /// <summary>Removes one folder of kept files, and its record.</summary>
+        Task DeleteKeptFolder(string remote, string folderName, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The folders of kept files on a location that are older than the given number of
+        /// days. A folder whose age cannot be told is never included.
+        /// </summary>
+        Task<IReadOnlyList<string>> FindKeptFoldersOlderThan(
+            string remote, int days, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Removes the kept folders older than the user's retention setting. Returns how many
+        /// were removed. Never throws.
+        /// </summary>
+        Task<int> PruneKeptFiles(string remote, CancellationToken cancellationToken = default);
+
         /// <summary>The record for one folder of kept files, or null if there is none.</summary>
         Task<KeptRecord?> ReadKeptRecord(
             string remote,

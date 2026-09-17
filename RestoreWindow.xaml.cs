@@ -506,6 +506,133 @@ namespace DriveSync.WPF.Views
             }
         }
 
+        /// <summary>Removes the highlighted restore point, after asking.</summary>
+        private async void DeletePointButton_Click(object sender, RoutedEventArgs e)
+        {
+            var day = SelectedDay;
+            var remote = SelectedRemote;
+
+            if (IsRestoring || day == null || string.IsNullOrWhiteSpace(remote))
+            {
+                return;
+            }
+
+            try
+            {
+                if (ThemedMessageBox.Show(
+                        string.Format(LocalizationManager.Instance["RestoreDeletePointQuestion"], day.Label),
+                        LocalizationManager.Instance["RestoreTitle"],
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
+                IsRestoring = true;
+                StatusMessage = LocalizationManager.Instance["RestoreDeleting"];
+
+                await _rcloneService.DeleteKeptFolder(remote, day.Name, CancellationToken.None);
+
+                IsRestoring = false;
+                await LoadDaysAsync();
+                StatusMessage = string.Format(LocalizationManager.Instance["RestorePointDeleted"], day.Label);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Could not remove the restore point {Folder}", day.Name);
+                StatusMessage = string.Format(LocalizationManager.Instance["RestoreFailed"], FirstLine(ex));
+            }
+            finally
+            {
+                IsRestoring = false;
+            }
+        }
+
+        /// <summary>
+        /// Removes every restore point older than the retention setting, or older than a
+        /// month when the setting keeps them for ever, after saying how many that is.
+        /// </summary>
+        private async void PruneButton_Click(object sender, RoutedEventArgs e)
+        {
+            var remote = SelectedRemote;
+
+            if (IsRestoring || string.IsNullOrWhiteSpace(remote))
+            {
+                return;
+            }
+
+            try
+            {
+                var days = 30;
+                try
+                {
+                    var configured = AppSettings.Load().KeepReplacedDays;
+                    days = configured > 0 ? configured : 30;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug(ex, "Could not read the retention setting");
+                }
+
+                IsRestoring = true;
+                StatusMessage = LocalizationManager.Instance["RestoreLooking"];
+
+                var old = await _rcloneService.FindKeptFoldersOlderThan(remote, days, CancellationToken.None);
+
+                IsRestoring = false;
+                StatusMessage = string.Empty;
+
+                if (old.Count == 0)
+                {
+                    ThemedMessageBox.Show(
+                        string.Format(LocalizationManager.Instance["RestorePruneNothing"], days),
+                        LocalizationManager.Instance["RestoreTitle"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
+                if (ThemedMessageBox.Show(
+                        string.Format(LocalizationManager.Instance["RestorePruneQuestion"], old.Count, days),
+                        LocalizationManager.Instance["RestoreTitle"],
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
+                IsRestoring = true;
+                StatusMessage = LocalizationManager.Instance["RestoreDeleting"];
+
+                var removed = 0;
+                foreach (var folder in old)
+                {
+                    try
+                    {
+                        await _rcloneService.DeleteKeptFolder(remote, folder, CancellationToken.None);
+                        removed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "Could not remove {Folder}", folder);
+                    }
+                }
+
+                IsRestoring = false;
+                await LoadDaysAsync();
+                StatusMessage = string.Format(LocalizationManager.Instance["RestorePruned"], removed);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Could not tidy the restore points on {Remote}", remote);
+                StatusMessage = string.Format(LocalizationManager.Instance["RestoreFailed"], FirstLine(ex));
+            }
+            finally
+            {
+                IsRestoring = false;
+            }
+        }
+
         /// <summary>
         /// Where to put the files back, with the question that goes with it already asked.
         ///

@@ -44,7 +44,25 @@
                           Margin="0,0,0,4"/>
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFilesHint]}"
                            Style="{DynamicResource MutedTextStyle}"
-                           Margin="24,0,0,14"/>
+                           Margin="24,0,0,8"/>
+
+                <!-- How long kept files stay. Every sync that keeps files leaves a folder,
+                     and on a cloud account those count against the same space as the rest. -->
+                <StackPanel Orientation="Horizontal" Margin="24,0,0,14">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFor]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="KeepReplacedDaysCombo"
+                              Width="150"
+                              IsEnabled="{Binding IsChecked, ElementName=BackupReplacedCheckBox}">
+                        <ComboBoxItem Tag="7" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepFor7Days]}"/>
+                        <ComboBoxItem Tag="30" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepFor30Days]}"/>
+                        <ComboBoxItem Tag="90" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepFor90Days]}"/>
+                        <ComboBoxItem Tag="365" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepFor365Days]}"/>
+                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepForever]}"/>
+                    </ComboBox>
+                </StackPanel>
 
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxDeleteLimit]}"
                            Style="{DynamicResource BodyTextStyle}"
