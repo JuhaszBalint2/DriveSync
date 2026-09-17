@@ -347,6 +347,19 @@ namespace DriveSync.WPF.Views
             }
         }
 
+        private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                await LoadRemotesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Could not refresh the storage list");
+                StatusMessage = LocalizationManager.Instance["RemoteActionFailed"];
+            }
+        }
+
         private async void AddButton_Click(object sender, RoutedEventArgs e)
         {
             // Nothing may escape a handler declared this way: it has no caller to catch it,

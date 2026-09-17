@@ -259,6 +259,8 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "FieldAccountKey", "Access key");
             SafeAddTranslation(englishTranslations, "StorageKindS3", "S3 storage");
             SafeAddTranslation(englishTranslations, "StorageKindAzure", "Azure storage");
+            SafeAddTranslation(englishTranslations, "LaunchAtStartupHint", "Opens DriveSync shortly after you sign in, without asking for permission each time.");
+            SafeAddTranslation(englishTranslations, "RefreshStorage", "Refresh");
             SafeAddTranslation(englishTranslations, "ExcludeSystemFiles", "Leave out files the system makes (Thumbs.db, desktop.ini, recycle bins)");
             SafeAddTranslation(englishTranslations, "ExcludeTemporaryFiles", "Leave out temporary files and the lock files of open documents");
             SafeAddTranslation(englishTranslations, "MaxFileSize", "Leave out files larger than");
@@ -730,7 +732,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "BrowseRclone", "Browse...");
             SafeAddTranslation(englishTranslations, "DefaultSyncMode", "Default Sync Mode");
             SafeAddTranslation(englishTranslations, "StartupBehavior", "Startup Behavior");
-            SafeAddTranslation(englishTranslations, "LaunchAtStartup", "Launch at Startup");
+            SafeAddTranslation(englishTranslations, "LaunchAtStartup", "Start when I sign in to Windows");
             SafeAddTranslation(englishTranslations, "MinimizeToTray", "Minimize to Tray");
             SafeAddTranslation(englishTranslations, "RestartRequired", "Restart Required");
 
@@ -1103,6 +1105,8 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "FieldAccountKey", "Hozzáférési kulcs");
             SafeAddTranslation(hungarianTranslations, "StorageKindS3", "S3 tárhely");
             SafeAddTranslation(hungarianTranslations, "StorageKindAzure", "Azure tárhely");
+            SafeAddTranslation(hungarianTranslations, "LaunchAtStartupHint", "A DriveSync nem sokkal a bejelentkezés után megnyílik, anélkül, hogy minden alkalommal engedélyt kérne.");
+            SafeAddTranslation(hungarianTranslations, "RefreshStorage", "Frissítés");
             SafeAddTranslation(hungarianTranslations, "ExcludeSystemFiles", "A rendszer által készített fájlok kihagyása (Thumbs.db, desktop.ini, lomtárak)");
             SafeAddTranslation(hungarianTranslations, "ExcludeTemporaryFiles", "Ideiglenes fájlok és a megnyitott dokumentumok zárolási fájljainak kihagyása");
             SafeAddTranslation(hungarianTranslations, "MaxFileSize", "Ennél nagyobb fájlok kihagyása");
@@ -1579,7 +1583,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "BrowseRclone", "Tallózás...");
             SafeAddTranslation(hungarianTranslations, "DefaultSyncMode", "Alapértelmezett Szinkronizáció");
             SafeAddTranslation(hungarianTranslations, "StartupBehavior", "Indítási Viselkedés");
-            SafeAddTranslation(hungarianTranslations, "LaunchAtStartup", "Indítás rendszerindításkor");
+            SafeAddTranslation(hungarianTranslations, "LaunchAtStartup", "Indítás a Windowsba való bejelentkezéskor");
             SafeAddTranslation(hungarianTranslations, "MinimizeToTray", "Lehúzás a tálcára");
             SafeAddTranslation(hungarianTranslations, "RestartRequired", "Újraindítás szükséges");
 

@@ -81,12 +81,19 @@
                            Margin="0,4,0,0"/>
             </StackPanel>
 
-            <Button Grid.Column="1"
-                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AddStorage]}"
-                    Style="{DynamicResource PrimaryActionStyle}"
-                    Padding="16,10"
-                    VerticalAlignment="Center"
-                    Click="AddButton_Click"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Asks every location again: whether it can be reached and how much room it
+                     has. Useful when the list was built while the network was down. -->
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RefreshStorage]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        Padding="14,10"
+                        Margin="0,0,8,0"
+                        Click="RefreshButton_Click"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AddStorage]}"
+                        Style="{DynamicResource PrimaryActionStyle}"
+                        Padding="16,10"
+                        Click="AddButton_Click"/>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1">

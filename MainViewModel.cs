@@ -630,6 +630,20 @@ namespace DriveSync.WPF.ViewModels
             {
                 var space = await _rcloneService.GetSpace(choice.Name, CancellationToken.None);
 
+                if (space == null && round == _spaceRound)
+                {
+                    // Nothing came back. Storage without a quota always answers that way, but
+                    // so does a provider asked before the network is up, which is what
+                    // happens right after signing in to Windows. Asking once more a little
+                    // later costs one extra request for the first kind and fixes the second.
+                    await Task.Delay(TimeSpan.FromSeconds(30));
+
+                    if (round == _spaceRound)
+                    {
+                        space = await _rcloneService.GetSpace(choice.Name, CancellationToken.None);
+                    }
+                }
+
                 if (round != _spaceRound)
                 {
                     // A newer round has since been started and its answers are the ones worth
@@ -1066,6 +1080,24 @@ namespace DriveSync.WPF.ViewModels
             LoadRemotesAsync();
             LoadHistory();
             MergeScheduledRuns();
+
+            // When the network comes back, every figure is asked for again: they were most
+            // likely blank because the providers could not be reached.
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (_, e) =>
+            {
+                if (!e.IsAvailable)
+                {
+                    return;
+                }
+
+                Application.Current?.Dispatcher.InvokeAsync(() =>
+                {
+                    if (RemoteChoices.Count > 0)
+                    {
+                        _ = LoadChoiceSpacesAsync(RemoteChoices.ToList(), ++_spaceRound);
+                    }
+                });
+            };
             RefreshLastSyncSummary();
 
             // Ensure we get the rclone version
