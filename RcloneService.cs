@@ -222,6 +222,107 @@ namespace DriveSync.Infrastructure.Services
         /// a different name. On storage with no rename of its own this is a copy and a
         /// delete, which rclone handles; there is nothing useful this application can add.
         /// </summary>
+        /// <summary>
+        /// Finds entries by name below a folder.
+        ///
+        /// rclone's include rule narrows the files it returns but still returns every
+        /// folder, since it has to look inside them, so the names are checked here as well.
+        /// The text is escaped before it goes into the rule: a name like "draft [v2]" would
+        /// otherwise be read as a pattern and find nothing.
+        /// </summary>
+        public async Task<RemoteEntry[]> SearchEntries(
+            string remote, string path, string text, CancellationToken cancellationToken = default)
+        {
+            var needle = (text ?? string.Empty).Trim();
+            if (needle.Length == 0)
+            {
+                return Array.Empty<RemoteEntry>();
+            }
+
+            var escaped = new StringBuilder();
+            foreach (var character in needle)
+            {
+                if ("\\*?[]{}".IndexOf(character) >= 0)
+                {
+                    escaped.Append('\\');
+                }
+
+                escaped.Append(character);
+            }
+
+            var json = await ExecuteCommand(
+                new[]
+                {
+                    "lsjson", BuildRemotePath(remote, path),
+                    "--recursive",
+                    "--include", "*" + escaped + "*",
+                    "--ignore-case"
+                },
+                cancellationToken);
+
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return Array.Empty<RemoteEntry>();
+            }
+
+            var raw = JsonSerializer.Deserialize<List<LsJsonEntry>>(json, LsJsonOptions)
+                      ?? new List<LsJsonEntry>();
+
+            var basePath = (path ?? string.Empty).Replace('\\', '/').Trim('/');
+
+            return raw
+                .Where(item => !string.IsNullOrEmpty(item.Name) &&
+                               item.Name.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                .Select(item => new RemoteEntry
+                {
+                    Name = item.Name,
+                    Path = RemoteEntry.CombinePath(basePath, string.IsNullOrEmpty(item.Path) ? item.Name : item.Path),
+                    Size = item.Size,
+                    ModTime = ParseRcloneTime(item.ModTime),
+                    IsDir = item.IsDir,
+                    MimeType = item.MimeType ?? string.Empty
+                })
+                .ToArray();
+        }
+
+        /// <summary>
+        /// Moves or copies within a location. A folder goes with move or copy, which place
+        /// its contents in a folder of the same name; moving one also removes the emptied
+        /// folders it leaves, which move otherwise keeps. A file goes with moveto or copyto,
+        /// which write exactly the name given.
+        /// </summary>
+        public async Task TransferWithin(
+            string remote,
+            string path,
+            bool isDirectory,
+            string destinationFolder,
+            bool move,
+            CancellationToken cancellationToken = default)
+        {
+            var name = path.TrimEnd('/');
+            var slash = name.LastIndexOf('/');
+            if (slash >= 0)
+            {
+                name = name.Substring(slash + 1);
+            }
+
+            var destination = RemoteEntry.CombinePath((destinationFolder ?? string.Empty).Trim('/'), name);
+
+            var arguments = new List<string>
+            {
+                isDirectory ? (move ? "move" : "copy") : (move ? "moveto" : "copyto"),
+                BuildRemotePath(remote, path),
+                BuildRemotePath(remote, destination)
+            };
+
+            if (isDirectory && move)
+            {
+                arguments.Add("--delete-empty-src-dirs");
+            }
+
+            await ExecuteCommand(arguments, cancellationToken);
+        }
+
         public async Task RenameEntry(
             string remote,
             string path,

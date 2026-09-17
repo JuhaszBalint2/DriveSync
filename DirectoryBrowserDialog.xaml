@@ -153,14 +153,14 @@
                            RenderOptions.BitmapScalingMode="HighQuality"
                            Visibility="{Binding HasThumbnail, Converter={StaticResource PresentToVisibilityConverter}}"/>
                 </Grid>
-                <TextBlock Text="{Binding Name}"
+                <TextBlock Text="{Binding DisplayName}"
                            Margin="2,6,2,0"
                            FontSize="11.5"
                            MaxHeight="32"
                            TextAlignment="Center"
                            TextWrapping="Wrap"
                            TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding Name}"
+                           ToolTip="{Binding DisplayName}"
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBlock Text="{Binding SizeText}"
                            Margin="2,2,2,0"
@@ -202,12 +202,12 @@
                 </Grid>
 
                 <TextBlock Grid.Column="1"
-                           Text="{Binding Name}"
+                           Text="{Binding DisplayName}"
                            Margin="8,0,8,0"
                            VerticalAlignment="Center"
                            FontSize="12"
                            TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding Name}"
+                           ToolTip="{Binding DisplayName}"
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
 
                 <TextBlock Grid.Column="2"
@@ -417,6 +417,13 @@
                     Padding="10,5"
                     Margin="6,0,0,0"/>
 
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadFolderAction]}"
+                    Command="{Binding UploadFolderHereCommand}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
             <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DownloadAction]}"
                     Command="{Binding DownloadSelectedCommand}"
                     IsEnabled="{Binding HasSelection}"
@@ -424,6 +431,30 @@
                     FontSize="11.5"
                     Padding="10,5"
                     Margin="6,0,0,0"/>
+
+            <!-- The filter only looks at this folder; this looks below it too. -->
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SearchSubfoldersAction]}"
+                    Command="{Binding SearchSubfoldersCommand}"
+                    IsEnabled="{Binding CanSearch}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
+            <StackPanel Orientation="Horizontal"
+                        Margin="12,0,0,0"
+                        Visibility="{Binding IsSearchResults, Converter={StaticResource PresentToVisibilityConverter}}">
+                <TextBlock Text="{Binding SearchSummary}"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LeaveSearchAction]}"
+                        Command="{Binding LeaveSearchCommand}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        FontSize="11.5"
+                        Padding="10,5"
+                        Margin="8,0,0,0"/>
+            </StackPanel>
 
             <CheckBox IsChecked="{Binding ShowFiles}"
                       Margin="12,0,0,0"
@@ -498,6 +529,8 @@
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
                              VirtualizingPanel.IsVirtualizing="True"
                              VirtualizingPanel.VirtualizationMode="Recycling"
+                             SelectionMode="Extended"
+                             SelectionChanged="EntryList_SelectionChanged"
                              MouseDoubleClick="EntryList_MouseDoubleClick"
                              MouseLeftButtonDown="EntryList_MouseLeftButtonDown"
                              PreviewMouseRightButtonDown="EntryList_PreviewMouseRightButtonDown"
@@ -512,12 +545,20 @@
                                           IsEnabled="{Binding HasSelection}"/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RenameAction]}"
                                           Command="{Binding RenameSelectedCommand}"
+                                          IsEnabled="{Binding HasSingleSelection}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MoveAction]}"
+                                          Command="{Binding MoveSelectedCommand}"
+                                          IsEnabled="{Binding HasSelection}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CopyAction]}"
+                                          Command="{Binding CopySelectedCommand}"
                                           IsEnabled="{Binding HasSelection}"/>
                                 <Separator/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NewFolderAction]}"
                                           Command="{Binding NewFolderCommand}"/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadAction]}"
                                           Command="{Binding UploadHereCommand}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadFolderAction]}"
+                                          Command="{Binding UploadFolderHereCommand}"/>
                                 <Separator/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteAction]}"
                                           Command="{Binding DeleteSelectedCommand}"

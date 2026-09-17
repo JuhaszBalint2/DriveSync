@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
@@ -134,7 +135,7 @@ namespace DriveSync.WPF.Views
                 return;
             }
 
-            EntryList.SelectedItem = null;
+            EntryList.UnselectAll();
         }
 
         /// <summary>
@@ -154,7 +155,23 @@ namespace DriveSync.WPF.Views
 
             var container = ItemsControl.ContainerFromElement(EntryList, source) as ListBoxItem;
 
-            EntryList.SelectedItem = container?.DataContext as BrowserItem;
+            if (container == null)
+            {
+                EntryList.UnselectAll();
+                return;
+            }
+
+            // A right click inside what is already highlighted keeps all of it, so the menu
+            // can act on the lot; anywhere else it starts again from that one entry.
+            if (!container.IsSelected)
+            {
+                EntryList.SelectedItem = container.DataContext as BrowserItem;
+            }
+        }
+
+        private void EntryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            _viewModel.SetSelection(EntryList.SelectedItems.OfType<BrowserItem>());
         }
 
         private void EntryList_KeyDown(object sender, KeyEventArgs e)
@@ -180,6 +197,23 @@ namespace DriveSync.WPF.Views
                 case Key.F11:
                     ToggleFullScreen();
                     e.Handled = true;
+                    break;
+
+                // The keys Explorer uses, for the same things.
+                case Key.Delete:
+                    if (_viewModel.HasSelection)
+                    {
+                        _viewModel.DeleteSelectedCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                    break;
+
+                case Key.F2:
+                    if (_viewModel.HasSingleSelection)
+                    {
+                        _viewModel.RenameSelectedCommand.Execute(null);
+                        e.Handled = true;
+                    }
                     break;
             }
         }

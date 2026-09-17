@@ -35,6 +35,14 @@ namespace DriveSync.WPF.ViewModels
             Entry = entry;
         }
 
+        /// <summary>
+        /// Where a search found this, relative to the folder searched from. Shown in place of
+        /// the bare name, since a list of matches from many folders is little use without it.
+        /// </summary>
+        public string? Location { get; set; }
+
+        public string DisplayName => string.IsNullOrEmpty(Location) ? Entry.Name : Location;
+
         public RemoteEntry Entry { get; }
 
         public string Name => Entry.Name;
@@ -122,8 +130,10 @@ namespace DriveSync.WPF.ViewModels
             RemotePreviewCache previewCache,
             ILogger<DirectoryBrowserViewModel> logger,
             string remoteName,
-            bool isSourceRemote = true)
+            bool isSourceRemote = true,
+            bool allowRoot = false)
         {
+            _allowRoot = allowRoot;
             _rcloneService = rcloneService;
             _previewCache = previewCache;
             _logger = logger;
@@ -156,7 +166,11 @@ namespace DriveSync.WPF.ViewModels
         public string SelectedPath =>
             SelectedItem != null && SelectedItem.IsDir ? SelectedItem.FullPath : CurrentPath;
 
-        public bool CanSelect => !string.IsNullOrEmpty(SelectedPath);
+        // A sync is never pointed at a whole location from here, so the root is not a choice
+        // there; moving files into it is an ordinary thing to want.
+        private readonly bool _allowRoot;
+
+        public bool CanSelect => _allowRoot || !string.IsNullOrEmpty(SelectedPath);
 
         public bool CanGoUp => !string.IsNullOrEmpty(CurrentPath);
         public bool CanGoBack => _backStack.Count > 0;
@@ -262,7 +276,27 @@ namespace DriveSync.WPF.ViewModels
             _ = UpdatePreviewAsync(value);
         }
 
-        partial void OnFilterTextChanged(string value) => ApplyFilter();
+        partial void OnFilterTextChanged(string value)
+        {
+            // Emptying the box after a search goes back to the folder itself.
+            if (IsSearchResults && string.IsNullOrWhiteSpace(value))
+            {
+                _ = LoadAsync(CurrentPath);
+                return;
+            }
+
+            ApplyFilter();
+            OnPropertyChanged(nameof(CanSearch));
+        }
+
+        /// <summary>True while the list shows matches from below the folder rather than the folder.</summary>
+        [ObservableProperty]
+        private bool isSearchResults;
+
+        public bool CanSearch => !string.IsNullOrWhiteSpace(FilterText) && !IsLoading;
+
+        [ObservableProperty]
+        private string searchSummary = string.Empty;
 
         partial void OnShowFilesChanged(bool value) => ApplyFilter();
 
@@ -303,7 +337,36 @@ namespace DriveSync.WPF.ViewModels
         //
 
         /// <summary>True when something is highlighted that can be acted on.</summary>
-        public bool HasSelection => SelectedItem != null;
+        // Everything highlighted, which may be several entries; the view keeps it current.
+        private List<BrowserItem> _selection = new List<BrowserItem>();
+
+        public void SetSelection(IEnumerable<BrowserItem> items)
+        {
+            _selection = items?.ToList() ?? new List<BrowserItem>();
+            OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(HasSingleSelection));
+        }
+
+        /// <summary>What the actions work on: the highlighted entries, or the one selected.</summary>
+        private List<BrowserItem> ActedOn =>
+            _selection.Count > 0
+                ? _selection.ToList()
+                : SelectedItem != null ? new List<BrowserItem> { SelectedItem } : new List<BrowserItem>();
+
+        public bool HasSelection => ActedOn.Count > 0;
+
+        /// <summary>Renaming needs exactly one.</summary>
+        public bool HasSingleSelection => ActedOn.Count == 1;
+
+        private static bool IsInKeptFiles(BrowserItem item)
+        {
+            var trimmed = item.FullPath.Trim('/');
+            return string.Equals(trimmed, RcloneService.ReplacedFolderName, StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith(RcloneService.ReplacedFolderName + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private Window? ActiveWindow =>
+            Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
 
         [RelayCommand]
         private async Task NewFolder()
@@ -340,7 +403,7 @@ namespace DriveSync.WPF.ViewModels
         {
             var item = SelectedItem;
 
-            if (item == null)
+            if (item == null || !HasSingleSelection)
             {
                 return;
             }
@@ -373,26 +436,37 @@ namespace DriveSync.WPF.ViewModels
         [RelayCommand]
         private async Task DeleteSelected()
         {
-            var item = SelectedItem;
+            var items = ActedOn;
 
-            if (item == null)
+            if (items.Count == 0)
             {
                 return;
             }
 
-            // A folder takes everything inside it, which is the part people do not picture,
-            // so it is said outright rather than left to be discovered.
-            // The kept files are restore points. Deleting them here gives no hint of that,
-            // so it is said, and the window made for managing them is pointed to.
-            var inKeptFiles =
-                string.Equals(item.FullPath.Trim('/'), RcloneService.ReplacedFolderName, StringComparison.OrdinalIgnoreCase) ||
-                item.FullPath.Trim('/').StartsWith(RcloneService.ReplacedFolderName + "/", StringComparison.OrdinalIgnoreCase);
+            string question;
 
-            var question = inKeptFiles
-                ? string.Format(LocalizationManager.Instance["DeleteKeptFilesQuestion"], item.Name)
-                : string.Format(
-                    LocalizationManager.Instance[item.IsDir ? "DeleteFolderQuestion" : "DeleteFileQuestion"],
-                    item.Name);
+            if (items.Any(IsInKeptFiles))
+            {
+                // The kept files are restore points. Deleting them here gives no hint of that,
+                // so it is said, and the window made for managing them is pointed to.
+                question = string.Format(
+                    LocalizationManager.Instance["DeleteKeptFilesQuestion"],
+                    items.First(IsInKeptFiles).Name);
+            }
+            else if (items.Count == 1)
+            {
+                // A folder takes everything inside it, which is the part people do not
+                // picture, so it is said outright rather than left to be discovered.
+                question = string.Format(
+                    LocalizationManager.Instance[items[0].IsDir ? "DeleteFolderQuestion" : "DeleteFileQuestion"],
+                    items[0].Name);
+            }
+            else
+            {
+                question = string.Format(
+                    LocalizationManager.Instance[items.Any(i => i.IsDir) ? "DeleteManyWithFoldersQuestion" : "DeleteManyQuestion"],
+                    items.Count);
+            }
 
             if (ThemedMessageBox.Show(
                     question,
@@ -404,58 +478,273 @@ namespace DriveSync.WPF.ViewModels
             }
 
             await RunFileOperation(
-                () => _rcloneService.DeleteEntry(
-                    _remoteName, item.FullPath, item.IsDir, CancellationToken.None),
-                string.Format(LocalizationManager.Instance["Deleted"], item.Name));
+                async () =>
+                {
+                    foreach (var item in items)
+                    {
+                        await _rcloneService.DeleteEntry(
+                            _remoteName, item.FullPath, item.IsDir, CancellationToken.None);
+                    }
+                },
+                items.Count == 1
+                    ? string.Format(LocalizationManager.Instance["Deleted"], items[0].Name)
+                    : string.Format(LocalizationManager.Instance["DeletedMany"], items.Count));
         }
 
         [RelayCommand]
         private async Task DownloadSelected()
         {
-            var item = SelectedItem;
+            var items = ActedOn;
 
-            if (item == null)
+            if (items.Count == 0)
             {
                 return;
             }
 
-            string destination;
-
-            if (item.IsDir)
+            if (items.Count == 1 && !items[0].IsDir)
             {
-                var picker = new Microsoft.Win32.OpenFolderDialog
-                {
-                    Title = LocalizationManager.Instance["DownloadFolderTitle"]
-                };
-
-                if (picker.ShowDialog() != true)
-                {
-                    return;
-                }
-
-                destination = System.IO.Path.Combine(picker.FolderName, item.Name);
-            }
-            else
-            {
-                var picker = new Microsoft.Win32.SaveFileDialog
+                var item = items[0];
+                var saveAs = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = LocalizationManager.Instance["DownloadFileTitle"],
                     FileName = item.Name
                 };
 
-                if (picker.ShowDialog() != true)
+                if (saveAs.ShowDialog() != true)
                 {
                     return;
                 }
 
-                destination = picker.FileName;
+                var file = saveAs.FileName;
+
+                await RunFileOperation(
+                    () => _rcloneService.DownloadTo(
+                        _remoteName, item.FullPath, false, file, CancellationToken.None),
+                    string.Format(LocalizationManager.Instance["Downloaded"], item.Name),
+                    refresh: false);
+                return;
+            }
+
+            // A folder, or several entries: one place on this computer to put them all.
+            var picker = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = LocalizationManager.Instance["DownloadFolderTitle"]
+            };
+
+            if (picker.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var folder = picker.FolderName;
+
+            await RunFileOperation(
+                async () =>
+                {
+                    foreach (var item in items)
+                    {
+                        await _rcloneService.DownloadTo(
+                            _remoteName,
+                            item.FullPath,
+                            item.IsDir,
+                            System.IO.Path.Combine(folder, item.Name),
+                            CancellationToken.None);
+                    }
+                },
+                items.Count == 1
+                    ? string.Format(LocalizationManager.Instance["Downloaded"], items[0].Name)
+                    : string.Format(LocalizationManager.Instance["DownloadedMany"], items.Count),
+                refresh: false);
+        }
+
+        [RelayCommand]
+        private Task MoveSelected() => TransferSelected(move: true);
+
+        [RelayCommand]
+        private Task CopySelected() => TransferSelected(move: false);
+
+        /// <summary>
+        /// Moves or copies the highlighted entries into a folder chosen with the same kind of
+        /// browser, on the same location.
+        /// </summary>
+        private async Task TransferSelected(bool move)
+        {
+            var items = ActedOn;
+
+            if (items.Count == 0)
+            {
+                return;
+            }
+
+            var pickerModel = new DirectoryBrowserViewModel(
+                _rcloneService, _previewCache, _logger, _remoteName, isSourceRemote: false, allowRoot: true);
+            var picker = new DirectoryBrowserDialog(pickerModel) { Owner = ActiveWindow };
+
+            if (picker.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var destination = (picker.SelectedPath ?? string.Empty).Trim('/');
+
+            // A folder cannot go inside itself, and moving something to where it already is
+            // would only delete it on the way.
+            foreach (var item in items)
+            {
+                var from = item.FullPath.Trim('/');
+                var parent = RemoteEntry.ParentPath(from).Trim('/');
+
+                if ((item.IsDir && (destination == from || destination.StartsWith(from + "/", StringComparison.Ordinal))) ||
+                    string.Equals(parent, destination, StringComparison.Ordinal))
+                {
+                    ThemedMessageBox.Show(
+                        string.Format(LocalizationManager.Instance["TransferIntoItself"], item.Name),
+                        LocalizationManager.Instance[move ? "MoveTitle" : "CopyTitle"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+            }
+
+            // Anything of the same name already there would be replaced without a word, so
+            // that is asked about first.
+            try
+            {
+                var present = await _rcloneService.ListEntries(_remoteName, destination, false, CancellationToken.None);
+                var clashes = items.Count(i => present.Any(p => string.Equals(p.Name, i.Name, StringComparison.OrdinalIgnoreCase)));
+
+                if (clashes > 0 &&
+                    ThemedMessageBox.Show(
+                        string.Format(LocalizationManager.Instance["TransferReplaces"], clashes),
+                        LocalizationManager.Instance[move ? "MoveTitle" : "CopyTitle"],
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not look inside {Folder} before the transfer", destination);
             }
 
             await RunFileOperation(
-                () => _rcloneService.DownloadTo(
-                    _remoteName, item.FullPath, item.IsDir, destination, CancellationToken.None),
-                string.Format(LocalizationManager.Instance["Downloaded"], item.Name),
-                refresh: false);
+                async () =>
+                {
+                    foreach (var item in items)
+                    {
+                        await _rcloneService.TransferWithin(
+                            _remoteName, item.FullPath, item.IsDir, destination, move, CancellationToken.None);
+                    }
+                },
+                string.Format(
+                    LocalizationManager.Instance[move ? "MovedMany" : "CopiedMany"],
+                    items.Count,
+                    string.IsNullOrEmpty(destination) ? "/" : destination));
+        }
+
+        [RelayCommand]
+        private async Task UploadFolderHere()
+        {
+            var picker = new Microsoft.Win32.OpenFolderDialog
+            {
+                Title = LocalizationManager.Instance["UploadFolderTitle"]
+            };
+
+            if (picker.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var folder = picker.FolderName;
+            var name = new System.IO.DirectoryInfo(folder).Name;
+
+            if (_allItems.Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase)) &&
+                ThemedMessageBox.Show(
+                    string.Format(LocalizationManager.Instance["UploadFolderMerges"], name),
+                    LocalizationManager.Instance["UploadFolderTitle"],
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            await RunFileOperation(
+                () => _rcloneService.UploadFrom(folder, true, _remoteName, CurrentPath, CancellationToken.None),
+                string.Format(LocalizationManager.Instance["UploadedFolder"], name));
+        }
+
+        /// <summary>Looks for the typed text in every folder below this one.</summary>
+        [RelayCommand]
+        private async Task SearchSubfolders()
+        {
+            var text = FilterText?.Trim() ?? string.Empty;
+
+            if (text.Length == 0 || IsLoading)
+            {
+                return;
+            }
+
+            _navigationCts?.Cancel();
+            var cts = new CancellationTokenSource();
+            _navigationCts = cts;
+
+            IsLoading = true;
+            ErrorMessage = null;
+            SelectedItem = null;
+
+            try
+            {
+                var found = await _rcloneService.SearchEntries(_remoteName, CurrentPath, text, cts.Token);
+
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var root = CurrentPath.Trim('/');
+
+                _allItems.Clear();
+                foreach (var entry in found)
+                {
+                    var relative = entry.Path.Trim('/');
+                    if (root.Length > 0 && relative.StartsWith(root + "/", StringComparison.Ordinal))
+                    {
+                        relative = relative.Substring(root.Length + 1);
+                    }
+
+                    _allItems.Add(new BrowserItem(entry) { Location = relative });
+                }
+
+                IsSearchResults = true;
+                SearchSummary = string.Format(LocalizationManager.Instance["SearchFound"], found.Length, text);
+                ApplyFilter();
+
+                _ = LoadThumbnailsAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Search for {Text} failed on {Remote}", text, _remoteName);
+                ErrorMessage = string.Format(
+                    LocalizationManager.Instance["BrowserLoadFailed"], ShortenError(ex.Message));
+            }
+            finally
+            {
+                if (ReferenceEquals(_navigationCts, cts))
+                {
+                    IsLoading = false;
+                }
+            }
+        }
+
+        [RelayCommand]
+        private async Task LeaveSearch()
+        {
+            FilterText = string.Empty;
+            await LoadAsync(CurrentPath);
         }
 
         [RelayCommand]
@@ -521,7 +810,9 @@ namespace DriveSync.WPF.ViewModels
 
             if (refresh)
             {
-                await NavigateAsync(CurrentPath);
+                // Read again directly. Navigating to the folder already open does nothing, so
+                // the list used to go on showing what had just been deleted or renamed.
+                await LoadAsync(CurrentPath);
             }
         }
 
@@ -604,6 +895,8 @@ namespace DriveSync.WPF.ViewModels
 
         private async Task LoadAsync(string path)
         {
+            OnPropertyChanged(nameof(CanSearch));
+
             // Only cancel, never dispose: thumbnail workers from the previous
             // navigation may still be awaiting on this token, and awaiting a token
             // whose source has been disposed throws ObjectDisposedException.
@@ -626,6 +919,8 @@ namespace DriveSync.WPF.ViewModels
                 }
 
                 CurrentPath = path;
+                IsSearchResults = false;
+                SearchSummary = string.Empty;
                 _allItems.Clear();
                 foreach (var entry in entries)
                 {

@@ -119,6 +119,22 @@ namespace DriveSync.Infrastructure.Services
             string destinationPath,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Everything under a folder whose name contains the given text, at any depth, as
+        /// entries whose paths are relative to the location's root.
+        /// </summary>
+        Task<RemoteEntry[]> SearchEntries(
+            string remote, string path, string text, CancellationToken cancellationToken = default);
+
+        /// <summary>Moves or copies an entry into another folder of the same location.</summary>
+        Task TransferWithin(
+            string remote,
+            string path,
+            bool isDirectory,
+            string destinationFolder,
+            bool move,
+            CancellationToken cancellationToken = default);
+
         /// <summary>Gives an entry a new name, leaving it where it is.</summary>
         Task RenameEntry(string remote, string path, string newName, CancellationToken cancellationToken = default);
 
