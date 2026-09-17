@@ -247,11 +247,18 @@ namespace DriveSync.WPF.Views
         /// <summary>Opens the log the scheduled runs write to, if one exists yet.</summary>
         private void OpenLogButton_Click(object sender, RoutedEventArgs e)
         {
-            var logPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DriveSync",
-                "Logs",
-                "ScheduledSync.log");
+            // Each schedule writes its own log. The shared file this used to open has not
+            // been written to since, so it showed either nothing or something stale.
+            var selected = SelectedTask;
+            var logPath = selected != null
+                ? DriveSync.WPF.Services.ScheduledTaskMigration.ScheduledLogPath(selected.Name)
+                : string.Empty;
+
+            if (selected == null)
+            {
+                StatusText = LocalizationManager.Instance["TaskChooseFirst"];
+                return;
+            }
 
             if (!File.Exists(logPath))
             {

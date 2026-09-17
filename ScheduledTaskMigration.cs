@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using DriveSync.Infrastructure.Services;
 using Microsoft.Extensions.Logging;
 using TaskSched = Microsoft.Win32.TaskScheduler;
@@ -64,13 +67,15 @@ namespace DriveSync.WPF.Services
     }
 
     /// <summary>
-    /// Moves scheduled syncs left behind by older versions onto the direct call to rclone.
+    /// Moves scheduled syncs left behind by older versions onto the current way of running.
     ///
-    /// Those versions registered the task as a shell command: Windows started PowerShell, and
-    /// PowerShell started rclone. Nothing ships that way any more, but a task registered
-    /// before the change keeps whatever command line it was created with for as long as it
-    /// exists. Recreating them by hand would mean losing their schedules, so they are rewritten
-    /// in place instead: same name, same triggers, same times, a different action.
+    /// A schedule is now carried out by this application, started by Windows with the
+    /// schedule's name. Two older kinds exist: a shell command that started rclone, and a
+    /// direct call to rclone with everything fixed in the command line. A task keeps whatever
+    /// action it was created with for as long as it exists, and recreating them by hand would
+    /// lose their schedules, so they are rewritten in place: same name, same triggers, same
+    /// times, a different action. Tasks already in the current form are only touched when the
+    /// application has moved, so their action points at a copy that is no longer there.
     ///
     /// It runs at every start and does nothing when there is nothing to do, so a machine that
     /// has already been seen, or was never affected, pays only one look at the task list.
@@ -120,68 +125,89 @@ namespace DriveSync.WPF.Services
         {
             var definition = task.Definition;
 
-            var shellAction = definition.Actions
-                .OfType<TaskSched.ExecAction>()
-                .FirstOrDefault(a =>
-                    !string.IsNullOrEmpty(a.Path) &&
-                    a.Path.IndexOf("powershell", StringComparison.OrdinalIgnoreCase) >= 0);
-
-            if (shellAction == null)
+            var action = definition.Actions.OfType<TaskSched.ExecAction>().FirstOrDefault();
+            if (action == null || string.IsNullOrWhiteSpace(action.Path))
             {
-                // Already calling rclone itself, or doing something else entirely.
                 return false;
             }
 
-            var transfer = ReadTransfer(shellAction.Arguments);
+            var program = Path.GetFileNameWithoutExtension(action.Path.Trim().Trim('"'));
+            var isShell = program.Equals("powershell", StringComparison.OrdinalIgnoreCase) ||
+                          program.Equals("pwsh", StringComparison.OrdinalIgnoreCase);
+            var isRclone = program.Equals("rclone", StringComparison.OrdinalIgnoreCase);
+            var isOurs = ScheduledRun.IsOurAction(action);
 
-            if (transfer == null)
+            if (!isShell && !isRclone && !isOurs)
             {
-                logger?.LogWarning(
-                    "{Task} runs through a shell but its command could not be read, so it was left alone",
-                    task.Name);
+                // Something else that happens to carry the prefix. Left exactly as it is.
                 return false;
             }
 
-            var rclonePath = AppSettings.ResolveRcloneExecutable();
+            if (isOurs)
+            {
+                var samePlace = string.Equals(
+                    SafeFullPath(action.Path),
+                    SafeFullPath(ScheduledRun.CurrentExecutable),
+                    StringComparison.OrdinalIgnoreCase);
 
-            var arguments = rcloneService.BuildSyncArguments(
-                transfer.Value.SourceRemote,
-                transfer.Value.SourcePath,
-                transfer.Value.TargetRemote,
-                transfer.Value.TargetPath,
-                transfer.Value.SyncType,
-                dryRun: false,
-                backupFolderName: task.Name).ToList();
+                if (samePlace && definition.Principal.RunLevel == TaskSched.TaskRunLevel.Highest)
+                {
+                    return false;
+                }
+            }
+            else if (ScheduledRun.ReadSettings(task) == null)
+            {
+                // No record of what the schedule is for, so it is read back out of the old
+                // command. A command this application did not write is left alone rather than
+                // guessed at.
+                var transfer = isShell ? ReadTransfer(action.Arguments) : ReadRcloneTransfer(action.Arguments);
 
-            arguments.Add("--log-file");
-            arguments.Add(ScheduledLogPath(task.Name));
-            arguments.Add("--log-level");
-            arguments.Add("INFO");
-            arguments.Add("--stats");
-            arguments.Add("1m");
-            arguments.Add("--stats-one-line");
+                if (transfer == null)
+                {
+                    logger?.LogWarning(
+                        "{Task} uses an older command that could not be read, so it was left alone",
+                        task.Name);
+                    return false;
+                }
+
+                // Marked as partial: enough to run, not enough to reopen the form, which
+                // would otherwise show default times and put them on a schedule that has its own.
+                definition.Data = JsonSerializer.Serialize(new Dictionary<string, string>
+                {
+                    ["source"] = transfer.Value.SourceRemote,
+                    ["sourcePath"] = transfer.Value.SourcePath,
+                    ["target"] = transfer.Value.TargetRemote,
+                    ["targetPath"] = transfer.Value.TargetPath,
+                    ["mode"] = transfer.Value.SyncType.ToString(),
+                    ["partial"] = "1"
+                });
+            }
 
             definition.Actions.Clear();
-            definition.Actions.Add(new TaskSched.ExecAction(
-                rclonePath,
-                WindowsCommandLine.For(arguments),
-                System.IO.Path.GetDirectoryName(rclonePath)));
+            definition.Actions.Add(ScheduledRun.ActionFor(task.Name));
+
+            // The application asks for administrator rights, so a task that starts it
+            // without them would fail before syncing anything.
+            definition.Principal.RunLevel = TaskSched.TaskRunLevel.Highest;
 
             // Keeps the name, the triggers and every other setting exactly as they were.
             task.RegisterChanges();
 
-            // Schedules from before records were kept have none; this one now does.
-            _ = rcloneService.RecordKeptDestination(
-                arguments,
-                transfer.Value.SourceRemote,
-                transfer.Value.SourcePath,
-                transfer.Value.TargetRemote,
-                transfer.Value.TargetPath,
-                transfer.Value.SyncType);
-
-            logger?.LogInformation("{Task} now starts rclone directly", task.Name);
+            logger?.LogInformation("{Task} is now carried out by the application", task.Name);
 
             return true;
+        }
+
+        private static string SafeFullPath(string path)
+        {
+            try
+            {
+                return Path.GetFullPath(path.Trim().Trim('"'));
+            }
+            catch
+            {
+                return path ?? string.Empty;
+            }
         }
 
         public static string ScheduledLogPath(string taskName) => System.IO.Path.Combine(
@@ -246,6 +272,84 @@ namespace DriveSync.WPF.Services
                 source.Value.Remote, source.Value.Path,
                 target.Value.Remote, target.Value.Path,
                 syncType);
+        }
+
+        /// <summary>
+        /// What a task that called rclone directly was transferring. Its command line was
+        /// written with the Windows quoting rules, so it is split with the Windows function
+        /// that applies them, which is the one exact inverse there is.
+        /// </summary>
+        private static Transfer? ReadRcloneTransfer(string arguments)
+        {
+            if (string.IsNullOrWhiteSpace(arguments))
+            {
+                return null;
+            }
+
+            var words = SplitCommandLine(arguments);
+
+            var verbAt = words.FindIndex(w =>
+                w == "sync" || w == "copy" || w == "move" || w == "bisync");
+
+            if (verbAt < 0 || words.Count < verbAt + 3)
+            {
+                return null;
+            }
+
+            var source = SplitRemote(words[verbAt + 1]);
+            var target = SplitRemote(words[verbAt + 2]);
+
+            if (source == null || target == null)
+            {
+                return null;
+            }
+
+            var syncType = words[verbAt] switch
+            {
+                "copy" => SyncType.Backup,
+                "move" => SyncType.Move,
+                "bisync" => SyncType.TwoWay,
+                _ => SyncType.Mirror
+            };
+
+            return new Transfer(
+                source.Value.Remote, source.Value.Path,
+                target.Value.Remote, target.Value.Path,
+                syncType);
+        }
+
+        [DllImport("shell32.dll", SetLastError = true)]
+        private static extern IntPtr CommandLineToArgvW(
+            [MarshalAs(UnmanagedType.LPWStr)] string commandLine, out int count);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr LocalFree(IntPtr memory);
+
+        private static List<string> SplitCommandLine(string arguments)
+        {
+            var words = new List<string>();
+
+            // The first word of a command line is read by different rules, as a program
+            // name, so a stand-in is put there and dropped.
+            var list = CommandLineToArgvW("x " + arguments, out var count);
+            if (list == IntPtr.Zero)
+            {
+                return words;
+            }
+
+            try
+            {
+                for (var i = 1; i < count; i++)
+                {
+                    words.Add(Marshal.PtrToStringUni(Marshal.ReadIntPtr(list, i * IntPtr.Size)) ?? string.Empty);
+                }
+            }
+            finally
+            {
+                LocalFree(list);
+            }
+
+            return words;
         }
 
         /// <summary>

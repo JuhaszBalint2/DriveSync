@@ -562,9 +562,11 @@ namespace DriveSync.WPF.Views
                     string taskName = _editingTask ?? CreateDescriptiveTaskName();
                     td.RegistrationInfo.Description = $"Scheduled DriveSync ({SelectedSyncMode.Value}) from {SelectedSourceRemote}:{SourcePath} to {SelectedTargetRemote}:{TargetPath}";
                     td.Principal.LogonType = TaskLogonType.InteractiveToken;
-                    td.Principal.RunLevel = RunHighestPrivilegesCheckBox.IsChecked.GetValueOrDefault()
-                        ? TaskRunLevel.Highest
-                        : TaskRunLevel.LUA;
+                    // Always elevated. The task starts this application, which asks for
+                    // administrator rights, and a task registered without them would fail
+                    // every time before anything was synced. This is why the choice is no
+                    // longer offered on the form.
+                    td.Principal.RunLevel = TaskRunLevel.Highest;
 
                     // Qualified: WPF also defines a Trigger type.
                     Microsoft.Win32.TaskScheduler.Trigger trigger;
@@ -722,62 +724,17 @@ namespace DriveSync.WPF.Views
                         td.Settings.ExecutionTimeLimit = TimeSpan.FromMinutes(limitMins);
                     }
 
-                    // Determine command verb
-                    string commandVerb = SelectedSyncMode.Value switch
-                    {
-                        SyncType.Mirror => "sync",
-                        SyncType.Backup => "copy",
-                        SyncType.Move => "move",
-                        _ => "sync"
-                    };
+                    // Windows starts this application and names the schedule; the application
+                    // reads what the schedule is for, gives the run a folder of its own for
+                    // anything it replaces, and starts rclone. A command fixed at this moment
+                    // could not do that, because it cannot carry the date of each run.
+                    Directory.CreateDirectory(Path.GetDirectoryName(
+                        ScheduledTaskMigration.ScheduledLogPath(taskName))!);
 
-                    // The log lives beside the app's own data, not next to rclone.exe:
-                    // that directory is often read-only (Program Files), which used to make
-                    // the whole scheduled command fail before the sync even started.
-                    string logDirectory = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "DriveSync",
-                        "Logs");
-                    Directory.CreateDirectory(logDirectory);
-                    // One log per schedule rather than one shared by all of them, so a run
-                    // can be read back and reported without untangling it from the others.
-                    string logPath = Path.Combine(
-                        logDirectory, "ScheduledSync-" + taskName + ".log");
+                    td.Actions.Add(ScheduledRun.ActionFor(taskName));
 
-                    // The same arguments a sync started from the window would get, so an
-                    // unattended run keeps the delete limit, the copies of replaced files and
-                    // the bandwidth settings instead of running with none of them.
-                    var arguments = _rcloneService.BuildSyncArguments(
-                        SelectedSourceRemote,
-                        SourcePath.TrimStart('/'),
-                        SelectedTargetRemote,
-                        TargetPath.TrimStart('/'),
-                        SelectedSyncMode.Value,
-                        dryRun: false,
-                        backupFolderName: taskName).ToList();
-
-                    arguments.Add("--log-file");
-                    arguments.Add(logPath);
-                    arguments.Add("--log-level");
-                    arguments.Add("INFO");
-                    arguments.Add("--stats");
-                    arguments.Add("1m");
-                    arguments.Add("--stats-one-line");
-
-                    // Windows starts rclone itself. Nothing interprets this line but the
-                    // argument parser every Windows program shares, so no shell is involved
-                    // at any point: not to build it, not to run it. A scheduled task that
-                    // launches a shell is also the shape endpoint protection scores on, which
-                    // is worth avoiding in an application people install on their own machine.
-                    string commandLine = WindowsCommandLine.For(arguments);
-
-                    _logger.LogInformation($"Scheduled task will run: {rclonePath} {commandLine}");
-
-                    td.Actions.Add(new ExecAction(
-                        rclonePath,
-                        commandLine,
-                        Path.GetDirectoryName(rclonePath)
-                    ));
+                    _logger.LogInformation(
+                        $"Scheduled task will run: {ScheduledRun.CurrentExecutable} {ScheduledRun.Argument} {taskName}");
 
                     // Register the task
                     // What the form was filled in with, kept with the schedule so it can be
@@ -795,18 +752,8 @@ namespace DriveSync.WPF.Views
 
                     _logger.LogInformation($"Task {taskName} written successfully");
 
-                    // A scheduled run is started by Windows, with nothing of this application
-                    // there to say where its kept files belong, so that is written down now,
-                    // while the schedule is being made. Its folder is named after the schedule
-                    // and every run of it writes to the same place, so one record serves them
-                    // all; changing the schedule writes it again.
-                    _ = _rcloneService.RecordKeptDestination(
-                        arguments,
-                        SelectedSourceRemote,
-                        SourcePath.TrimStart('/'),
-                        SelectedTargetRemote,
-                        TargetPath.TrimStart('/'),
-                        SelectedSyncMode.Value);
+                    // Each run writes its own record of where its kept files belong, at the
+                    // moment it runs, so nothing is written down here.
 
                     ThemedMessageBox.Show(
                         string.Format(
@@ -912,6 +859,14 @@ namespace DriveSync.WPF.Views
                 {
                     state = JsonSerializer.Deserialize<Dictionary<string, string>>(
                         task.Definition.Data);
+                }
+
+                // Rebuilt from an older task: it knows what to sync but not how the form
+                // was filled in. Opening it would show default times, and saving would put
+                // them on a schedule that has its own.
+                if (state != null && state.TryGetValue("partial", out var partial) && partial == "1")
+                {
+                    state = null;
                 }
             }
             catch (Exception ex)

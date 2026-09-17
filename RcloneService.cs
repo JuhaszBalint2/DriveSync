@@ -1474,7 +1474,8 @@ namespace DriveSync.Infrastructure.Services
             string sourcePath,
             string targetRemote,
             string targetPath,
-            SyncType syncType)
+            SyncType syncType,
+            string? scheduleName = null)
         {
             try
             {
@@ -1502,6 +1503,7 @@ namespace DriveSync.Infrastructure.Services
                         SourceRemote = sourceRemote,
                         SourcePath = (sourcePath ?? string.Empty).Trim('/'),
                         Mode = syncType.ToString(),
+                        ScheduleName = scheduleName ?? string.Empty,
                         Created = DateTime.Now
                     });
             }

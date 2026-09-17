@@ -66,7 +66,8 @@ namespace DriveSync.Infrastructure.Services
             string sourcePath,
             string targetRemote,
             string targetPath,
-            SyncType syncType);
+            SyncType syncType,
+            string? scheduleName = null);
 
         /// <summary>The record for one folder of kept files, or null if there is none.</summary>
         Task<KeptRecord?> ReadKeptRecord(

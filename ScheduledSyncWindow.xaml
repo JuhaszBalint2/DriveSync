@@ -918,7 +918,10 @@
                                   FontSize="12"
                                   Margin="0,0,0,3"
                                   Style="{StaticResource ThemedCheckBoxStyle}"/>
+                        <!-- Kept for the form's saved state, but no longer a choice: a schedule
+                             always runs elevated because it starts this application. -->
                         <CheckBox x:Name="RunHighestPrivilegesCheckBox"
+                                  Visibility="Collapsed"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunHighestPrivileges]}"
                                   FontSize="12"
                                   Margin="0,0,0,3"

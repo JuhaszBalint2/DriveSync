@@ -68,6 +68,14 @@ namespace DriveSync.WPF
             DispatcherUnhandledException += (_, args) =>
             {
                 Log.Fatal(args.Exception, "Unhandled exception on the UI thread");
+
+                // A scheduled run has nobody to show a message to and nothing to carry on
+                // with. Letting it end is what makes Windows record the run as failed.
+                if (IsBackgroundRun)
+                {
+                    return;
+                }
+
                 args.Handled = true;
                 ReportUnexpectedFailure();
             };
@@ -186,6 +194,11 @@ namespace DriveSync.WPF
             services.AddSingleton<MainWindow>();
         }
 
+        /// <summary>
+        /// True when Windows started the application to carry out a schedule, with no window.
+        /// </summary>
+        public static bool IsBackgroundRun { get; private set; }
+
         private bool _reportingFailure;
         private DateTime _lastFailureReport = DateTime.MinValue;
 
@@ -241,6 +254,23 @@ namespace DriveSync.WPF
 
             // Before any window exists, so that no icon is ever drawn without the guard.
             IconSafety.Install();
+
+            // Started by Windows for a schedule. Nothing of the window is wanted: not the
+            // update check, not the theme, not the task migration, which only a person
+            // opening the application should trigger. The run is carried out and the
+            // application ends with rclone's exit code, which Windows keeps as the result.
+            if (ScheduledRun.TryGetTaskName(e.Args, out var scheduledTask))
+            {
+                IsBackgroundRun = true;
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+                var runLogger = ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("ScheduledRun");
+                var exitCode = await ScheduledRun.RunAsync(
+                    scheduledTask, ServiceProvider.GetService<IRcloneService>(), runLogger);
+
+                Shutdown(exitCode);
+                return;
+            }
 
             // Set shutdown mode before any windows are shown
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -535,7 +565,14 @@ namespace DriveSync.WPF
 
             // A sign in still waiting for the browser would otherwise keep running after the
             // window is gone, holding the port every later sign in needs.
-            RcloneService.ClearAbandonedSignIn();
+            //
+            // Not for a scheduled run, which never starts a sign in. The one waiting on that
+            // port then belongs to the application the user has open, and ending a scheduled
+            // run would otherwise cut off the sign in they are in the middle of.
+            if (!IsBackgroundRun)
+            {
+                RcloneService.ClearAbandonedSignIn();
+            }
 
             Log.Information("DriveSync exiting");
             Log.CloseAndFlush();

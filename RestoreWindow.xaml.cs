@@ -104,10 +104,16 @@ namespace DriveSync.WPF.Views
             {
                 if (Record != null && !string.IsNullOrEmpty(Record.DestinationPath))
                 {
-                    return string.Format(
-                        LocalizationManager.Instance["RestoreOrigin"],
-                        Record.DestinationRemote,
-                        Record.DestinationPath);
+                    return string.IsNullOrEmpty(Record.ScheduleName)
+                        ? string.Format(
+                            LocalizationManager.Instance["RestoreOrigin"],
+                            Record.DestinationRemote,
+                            Record.DestinationPath)
+                        : string.Format(
+                            LocalizationManager.Instance["RestoreOriginScheduled"],
+                            Record.DestinationRemote,
+                            Record.DestinationPath,
+                            Record.ScheduleName);
                 }
 
                 if (!RecordLooked)

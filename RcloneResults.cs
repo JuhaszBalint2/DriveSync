@@ -126,6 +126,9 @@ namespace DriveSync.Infrastructure.Services
         /// <summary>What wrote the folder: a sync mode, or a restore.</summary>
         public string Mode { get; set; } = string.Empty;
 
+        /// <summary>The schedule that ran the sync, when a schedule did.</summary>
+        public string ScheduleName { get; set; } = string.Empty;
+
         public DateTime Created { get; set; }
     }
 }
