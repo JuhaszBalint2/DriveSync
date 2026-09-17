@@ -1347,17 +1347,7 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("--delete-empty-src-dirs");
             }
 
-            foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
-            {
-                arguments.Add("--exclude");
-                arguments.Add(pattern.Trim());
-            }
-
-            foreach (var pattern in settings.IncludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
-            {
-                arguments.Add("--include");
-                arguments.Add(pattern.Trim());
-            }
+            AppendFilterArguments(arguments, settings);
         }
 
         /// <summary>
@@ -1405,7 +1395,10 @@ namespace DriveSync.Infrastructure.Services
             // a date written there would be the date it was set up, for ever. Those runs are
             // filed under the name of the schedule instead, which is at least as easy to
             // recognise in the restore window.
-            var folder = folderName ?? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            // One folder per run, to the second. A folder per day collected the files of every
+            // sync that wrote to this location that day, whichever folder each was writing to,
+            // and a restore then put all of them into the one place the user chose.
+            var folder = folderName ?? DateTime.Now.ToString(RunFolderFormat, CultureInfo.InvariantCulture);
 
             arguments.Add("--backup-dir");
             arguments.Add($"{targetRemote}:{ReplacedFolderName}/{folder}");
@@ -1420,6 +1413,167 @@ namespace DriveSync.Infrastructure.Services
         /// the restore, so these sort among the others by when they happened.
         /// </summary>
         public const string BeforeRestoreSuffix = " before-restore";
+
+        /// <summary>How the folder of a run started by hand is named: the moment it started.</summary>
+        public const string RunFolderFormat = "yyyy-MM-dd HH-mm-ss";
+
+        /// <summary>
+        /// Where the records of where kept files came from are written, inside the kept files'
+        /// folder. The leading dot keeps it out of the list of restore points.
+        /// </summary>
+        public const string KeptRecordsFolder = ".records";
+
+        /// <summary>
+        /// The user's own rules about which files to leave out or keep to, written as rclone
+        /// filter rules in a fixed order.
+        ///
+        /// rclone applies the first rule that matches, but the order in which it reads
+        /// separate --include and --exclude flags is not defined; it says so in the log, as an
+        /// error, whenever both are given. That made the rule protecting the kept files
+        /// unreliable: an include rule such as "*.txt" could claim a kept text file first, and
+        /// a mirror into the root then deleted it. As filter rules the order is exactly as
+        /// written, the protection first. An include rule still means "only these", which is
+        /// what rclone's own --include adds silently at the end and what is written out here.
+        /// </summary>
+        private static void AppendFilterArguments(List<string> arguments, AppSettings settings)
+        {
+            foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
+            {
+                arguments.Add("--filter");
+                arguments.Add("- " + pattern.Trim());
+            }
+
+            var includes = settings.IncludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+
+            foreach (var pattern in includes)
+            {
+                arguments.Add("--filter");
+                arguments.Add("+ " + pattern.Trim());
+            }
+
+            if (includes.Count > 0)
+            {
+                arguments.Add("--filter");
+                arguments.Add("- **");
+            }
+        }
+
+        private static bool IsRootPath(string path) =>
+            string.IsNullOrWhiteSpace(path) || path.Trim().Trim('/').Length == 0;
+
+        /// <summary>
+        /// Writes down where a sync is writing, if the sync is one that keeps what it replaces.
+        ///
+        /// Which folder the files are kept in is read back out of the arguments the sync is
+        /// about to run with, so there is one place that decides it and nothing here that can
+        /// drift from it.
+        /// </summary>
+        public async Task RecordKeptDestination(
+            IReadOnlyList<string> syncArguments,
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType)
+        {
+            try
+            {
+                var at = syncArguments.ToList().IndexOf("--backup-dir");
+                if (at < 0 || at + 1 >= syncArguments.Count)
+                {
+                    return;
+                }
+
+                var marker = ":" + ReplacedFolderName + "/";
+                var value = syncArguments[at + 1];
+                var start = value.IndexOf(marker, StringComparison.Ordinal);
+                if (start < 0)
+                {
+                    return;
+                }
+
+                await WriteKeptRecord(
+                    targetRemote,
+                    value.Substring(start + marker.Length),
+                    new KeptRecord
+                    {
+                        DestinationRemote = targetRemote,
+                        DestinationPath = (targetPath ?? string.Empty).Trim('/'),
+                        SourceRemote = sourceRemote,
+                        SourcePath = (sourcePath ?? string.Empty).Trim('/'),
+                        Mode = syncType.ToString(),
+                        Created = DateTime.Now
+                    });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not record where kept files on {Remote} belong", targetRemote);
+            }
+        }
+
+        private async Task WriteKeptRecord(string remote, string folderName, KeptRecord record)
+        {
+            var local = Path.Combine(Path.GetTempPath(), "DriveSync-record-" + Guid.NewGuid().ToString("N") + ".json");
+
+            try
+            {
+                await File.WriteAllTextAsync(local, JsonSerializer.Serialize(record));
+
+                await ExecuteCommand(
+                    new[]
+                    {
+                        "copyto",
+                        local,
+                        BuildRemotePath(remote, $"{ReplacedFolderName}/{KeptRecordsFolder}/{folderName}.json")
+                    },
+                    CancellationToken.None);
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(local);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Could not remove the temporary record {Path}", local);
+                }
+            }
+        }
+
+        public async Task<KeptRecord?> ReadKeptRecord(
+            string remote,
+            string folderName,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var text = await ExecuteCommand(
+                    new[]
+                    {
+                        "cat",
+                        BuildRemotePath(remote, $"{ReplacedFolderName}/{KeptRecordsFolder}/{folderName}.json")
+                    },
+                    cancellationToken);
+
+                var start = text.IndexOf('{');
+                var end = text.LastIndexOf('}');
+
+                return start < 0 || end <= start
+                    ? null
+                    : JsonSerializer.Deserialize<KeptRecord>(text.Substring(start, end - start + 1));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Folders made before records were kept have none, which is ordinary.
+                _logger.LogDebug(ex, "No record for {Folder} on {Remote}", folderName, remote);
+                return null;
+            }
+        }
 
         /// <summary>
         /// Puts kept files back.
@@ -1469,6 +1623,21 @@ namespace DriveSync.Infrastructure.Services
                 var moved = await GetFolderUsage(remote, setAsidePath, cancellationToken);
                 outcome.SetAsideFiles = moved.Sum(u => u.Files);
                 outcome.SetAsideFolder = outcome.SetAsideFiles > 0 ? setAside : string.Empty;
+
+                if (outcome.SetAsideFiles > 0)
+                {
+                    // What a restore moved aside belongs where the restore wrote, so undoing
+                    // it can put those files straight back without asking where.
+                    await WriteKeptRecord(remote, setAside, new KeptRecord
+                    {
+                        DestinationRemote = remote,
+                        DestinationPath = destinationPath.Trim('/'),
+                        SourceRemote = remote,
+                        SourcePath = keptPath,
+                        Mode = "Restore",
+                        Created = DateTime.Now
+                    });
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1567,6 +1736,18 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("--dry-run");
             }
 
+            // The kept files live at the root of a location. A mirror into that root saw them
+            // as something the source did not have and deleted every one of them, the copies
+            // of other syncs included; a sync out of the root copied them along as ordinary
+            // files. Excluding the folder leaves it alone in both directions. It goes first,
+            // because rclone applies the first rule that matches and the user's own include
+            // rules could otherwise claim those files before this one is reached.
+            if (IsRootPath(sourcePath) || IsRootPath(targetPath))
+            {
+                arguments.Add("--filter");
+                arguments.Add("- /" + ReplacedFolderName + "/**");
+            }
+
             AppendSettingsArguments(arguments, syncType);
             AppendBackupDirArgument(arguments, syncType, targetRemote, targetPath, backupFolderName);
 
@@ -1616,17 +1797,7 @@ namespace DriveSync.Infrastructure.Services
                 return arguments;
             }
 
-            foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
-            {
-                arguments.Add("--exclude");
-                arguments.Add(pattern.Trim());
-            }
-
-            foreach (var pattern in settings.IncludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
-            {
-                arguments.Add("--include");
-                arguments.Add(pattern.Trim());
-            }
+            AppendFilterArguments(arguments, settings);
 
             return arguments;
         }
@@ -1668,6 +1839,14 @@ namespace DriveSync.Infrastructure.Services
             var arguments = BuildSyncArguments(
                 sourceRemote, sourcePath, targetRemote, targetPath, syncType,
                 dryRun, null, twoWayFirstRun).ToList();
+
+            // Written before the sync starts, so a run that is interrupted part way still says
+            // where the files it managed to set aside belong. A trial run sets nothing aside.
+            if (!dryRun)
+            {
+                await RecordKeptDestination(
+                    arguments, sourceRemote, sourcePath, targetRemote, targetPath, syncType);
+            }
 
             // Only this run reports progress as it goes; a scheduled one has nobody to report
             // to and writes a log instead.
