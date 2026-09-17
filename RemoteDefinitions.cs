@@ -348,6 +348,54 @@ namespace DriveSync.WPF.Services
 
             new RemoteTypeDefinition
             {
+                // Object storage with keys rather than a sign in. S3 is spoken by far more
+                // than Amazon, so the provider is asked for; only it decides the defaults
+                // rclone applies, and an endpoint is only needed for providers without one.
+                Type = "s3",
+                LabelKey = "RemoteTypeS3",
+                DescriptionKey = "RemoteTypeS3Description",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition
+                    {
+                        Key = "provider", LabelKey = "FieldS3Provider",
+                        Kind = RemoteFieldKind.Choice, DefaultValue = "AWS",
+                        Choices = new[] { "AWS", "Cloudflare", "Wasabi", "Minio", "DigitalOcean", "Other" },
+                        ChoiceLabelKeys = new[]
+                        {
+                            "S3ProviderAws", "S3ProviderCloudflare", "S3ProviderWasabi",
+                            "S3ProviderMinio", "S3ProviderDigitalOcean", "S3ProviderOther"
+                        }
+                    },
+                    new RemoteFieldDefinition { Key = "access_key_id", LabelKey = "FieldAccessKeyId", Required = true },
+                    new RemoteFieldDefinition
+                    {
+                        Key = "secret_access_key", LabelKey = "FieldSecretAccessKey",
+                        Kind = RemoteFieldKind.Password, Required = true
+                    },
+                    new RemoteFieldDefinition { Key = "region", LabelKey = "FieldRegion", HintKey = "FieldRegionHint" },
+                    new RemoteFieldDefinition { Key = "endpoint", LabelKey = "FieldEndpoint", HintKey = "FieldEndpointHint" }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
+                Type = "azureblob",
+                LabelKey = "RemoteTypeAzureBlob",
+                DescriptionKey = "RemoteTypeAzureBlobDescription",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition { Key = "account", LabelKey = "FieldStorageAccount", Required = true },
+                    new RemoteFieldDefinition
+                    {
+                        Key = "key", LabelKey = "FieldAccountKey",
+                        Kind = RemoteFieldKind.Password, Required = true
+                    }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
                 Type = "opendrive",
                 LabelKey = "RemoteTypeOpenDrive",
                 DescriptionKey = "RemoteTypeOpenDriveDescription",

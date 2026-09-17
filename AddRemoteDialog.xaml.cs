@@ -485,6 +485,8 @@ namespace DriveSync.WPF.Views
                 "mega" => "MEGA",
                 "opendrive" => "OpenDrive",
                 "b2" => "Backblaze B2",
+                "s3" => "S3 storage",
+                "azureblob" => "Azure storage",
                 "smb" => "Network share",
                 "sftp" => "SFTP server",
                 "ftp" => "FTP server",

@@ -45,13 +45,15 @@ namespace DriveSync.WPF.Services
         /// </summary>
         private static readonly string[] AccountKeys =
         {
-            "token", "pass", "password", "user", "username", "account", "key", "key_pem", "key_file"
+            "token", "pass", "password", "user", "username", "account", "key", "key_pem", "key_file",
+            "access_key_id", "secret_access_key"
         };
 
         /// <summary>The subset that is secret; emptying these is what signing out means.</summary>
         private static readonly string[] SecretKeys =
         {
-            "token", "pass", "password", "key", "key_pem", "key_file"
+            "token", "pass", "password", "key", "key_pem", "key_file",
+            "secret_access_key"
         };
 
         public static RemoteAccountKind KindOf(string type, IReadOnlyDictionary<string, string> config)

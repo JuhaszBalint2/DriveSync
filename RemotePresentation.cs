@@ -125,6 +125,8 @@ namespace DriveSync.WPF.Services
                 ["opendrive"] = new Look("StorageKindOpenDrive",    IconChar.Cloud,       "#7A5320"),
                 ["seafile"]   = new Look("StorageKindSeafile",      IconChar.Cloud,       "#2F5F7A"),
                 ["b2"]        = new Look("StorageKindB2",           IconChar.Cloud,       "#8A3B1E"),
+                ["s3"]        = new Look("StorageKindS3",           IconChar.Cloud,       "#7A4A1E"),
+                ["azureblob"] = new Look("StorageKindAzure",        IconChar.Cloud,       "#1F4E79"),
 
                 ["smb"]       = new Look("StorageKindNetworkShare", IconChar.Server,      "#3A4B52"),
                 ["sftp"]      = new Look("StorageKindSftp",         IconChar.Server,      "#4A4458"),
