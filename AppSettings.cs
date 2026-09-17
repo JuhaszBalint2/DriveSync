@@ -52,6 +52,15 @@ namespace DriveSync.WPF
         // can miss an edit that leaves the size unchanged.
         public bool CompareSize { get; set; } = false;
         public string[] ExcludedPaths { get; set; } = Array.Empty<string>();
+
+        // Ready made exclusions, so the common cases need no pattern typed by hand: the
+        // files Windows and macOS scatter through folders, and the temporary and lock files
+        // programs leave while a document is open.
+        public bool ExcludeSystemFiles { get; set; } = true;
+        public bool ExcludeTemporaryFiles { get; set; } = true;
+
+        // Files larger than this are left out. 0 means no limit.
+        public int MaxFileSizeMb { get; set; } = 0;
         public string[] IncludedPaths { get; set; } = Array.Empty<string>();
 
         // Transfer Security Settings
@@ -284,6 +293,7 @@ namespace DriveSync.WPF
             CutoffMode = CutoffMode.ToLower() == "soft" ? "soft" : "hard";
 
             KeepReplacedDays = Math.Clamp(KeepReplacedDays, 0, 3650);
+            MaxFileSizeMb = Math.Max(0, MaxFileSizeMb);
 
             // Array validations
             TwoWayBaselines ??= new List<string>();

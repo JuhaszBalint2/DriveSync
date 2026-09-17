@@ -96,6 +96,29 @@
                            Style="{DynamicResource SubheadingStyle}"
                            Margin="0,0,0,16"/>
 
+                <!-- The common exclusions as plain choices, so nobody has to know that
+                     Windows scatters Thumbs.db through photo folders to leave it out. -->
+                <CheckBox x:Name="ExcludeSystemFilesCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludeSystemFiles]}"
+                          Margin="0,0,0,4"/>
+                <CheckBox x:Name="ExcludeTemporaryFilesCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludeTemporaryFiles]}"
+                          Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxFileSize]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="MaxFileSizeCombo" Width="150">
+                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxFileSizeNone]}"/>
+                        <ComboBoxItem Tag="100" Content="100 MB"/>
+                        <ComboBoxItem Tag="1024" Content="1 GB"/>
+                        <ComboBoxItem Tag="4096" Content="4 GB"/>
+                        <ComboBoxItem Tag="10240" Content="10 GB"/>
+                    </ComboBox>
+                </StackPanel>
+
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPaths]}"
                            Style="{DynamicResource BodyTextStyle}"
                            Margin="0,0,0,8"/>

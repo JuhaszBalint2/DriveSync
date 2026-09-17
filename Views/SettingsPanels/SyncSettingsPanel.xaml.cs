@@ -22,6 +22,10 @@ namespace DriveSync.WPF.Views.SettingsPanels
             SelectRetention(settings.KeepReplacedDays);
             SelectComboValue(MaxDeleteCombo, settings.MaxDeleteLimit);
 
+            ExcludeSystemFilesCheckBox.IsChecked = settings.ExcludeSystemFiles;
+            ExcludeTemporaryFilesCheckBox.IsChecked = settings.ExcludeTemporaryFiles;
+            SelectMaxFileSize(settings.MaxFileSizeMb);
+
             // Load file filtering settings
             ExcludedPathsTextBox.Text = string.Join(", ", settings.ExcludedPaths);
             IncludedPathsTextBox.Text = string.Join(", ", settings.IncludedPaths);
@@ -48,6 +52,15 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 settings.MaxDeleteLimit = maxDelete;
             }
 
+            settings.ExcludeSystemFiles = ExcludeSystemFilesCheckBox.IsChecked ?? false;
+            settings.ExcludeTemporaryFiles = ExcludeTemporaryFilesCheckBox.IsChecked ?? false;
+
+            if (MaxFileSizeCombo.SelectedItem is ComboBoxItem sizeItem &&
+                int.TryParse(sizeItem.Tag?.ToString(), out var maxSize))
+            {
+                settings.MaxFileSizeMb = maxSize;
+            }
+
             // Save file filtering settings
             settings.ExcludedPaths = ExcludedPathsTextBox.Text
                 .Split(',')
@@ -62,6 +75,24 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 .ToArray();
         }
     
+        /// <summary>
+        /// Selects the size limit entry for a number of megabytes. A value set outside this
+        /// form selects the nearest larger limit, so nothing is left out that the user meant
+        /// to include.
+        /// </summary>
+        private void SelectMaxFileSize(int megabytes)
+        {
+            var items = MaxFileSizeCombo.Items.OfType<ComboBoxItem>().ToList();
+
+            MaxFileSizeCombo.SelectedItem = megabytes <= 0
+                ? items.First()
+                : items
+                      .Where(i => int.TryParse(i.Tag?.ToString(), out var mb) && mb >= megabytes)
+                      .OrderBy(i => int.Parse(i.Tag!.ToString()!))
+                      .FirstOrDefault()
+                  ?? items.First();
+        }
+
         /// <summary>
         /// Selects the retention entry for a number of days. A value set outside this form,
         /// that matches none of them, selects the nearest longer one, so nothing is removed

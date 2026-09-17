@@ -1455,8 +1455,39 @@ namespace DriveSync.Infrastructure.Services
         /// written, the protection first. An include rule still means "only these", which is
         /// what rclone's own --include adds silently at the end and what is written out here.
         /// </summary>
+        /// <summary>Files operating systems leave in folders, which nobody means to sync.</summary>
+        private static readonly string[] SystemFilePatterns =
+        {
+            "Thumbs.db", "desktop.ini", ".DS_Store", "$RECYCLE.BIN/**", "System Volume Information/**"
+        };
+
+        /// <summary>Files programs keep while a document is open, and throw away afterwards.</summary>
+        private static readonly string[] TemporaryFilePatterns =
+        {
+            "*.tmp", "~$*", ".~lock.*#"
+        };
+
         private static void AppendFilterArguments(List<string> arguments, AppSettings settings)
         {
+            // The ready made exclusions go first among the user's rules, as rules of their
+            // own, so a pattern typed by hand cannot bring them back in by accident.
+            var presets = (settings.ExcludeSystemFiles ? SystemFilePatterns : Array.Empty<string>())
+                .Concat(settings.ExcludeTemporaryFiles ? TemporaryFilePatterns : Array.Empty<string>());
+
+            foreach (var pattern in presets)
+            {
+                arguments.Add("--filter");
+                arguments.Add("- " + pattern);
+            }
+
+            if (settings.MaxFileSizeMb > 0)
+            {
+                // A size limit is a filter too: a file left out for its size is neither
+                // copied nor, in a mirror, deleted at the destination.
+                arguments.Add("--max-size");
+                arguments.Add(settings.MaxFileSizeMb.ToString(CultureInfo.InvariantCulture) + "M");
+            }
+
             foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
             {
                 arguments.Add("--filter");
