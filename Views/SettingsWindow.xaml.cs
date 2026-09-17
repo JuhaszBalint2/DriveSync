@@ -174,6 +174,9 @@ namespace DriveSync.WPF.Views
                 // Save to file
                 _settings.Save();
 
+                // The setting only means something once Windows has been told.
+                DriveSync.WPF.Services.StartupRegistration.Apply(_settings.LaunchAtStartup, null);
+
                 // Apply theme changes
                 ApplyCurrentTheme();
 

@@ -27,6 +27,9 @@ namespace DriveSync.WPF
         // Application Configuration
         public string RcloneExecutablePath { get; set; } = "rclone";
         public string DefaultSyncMode { get; set; } = "Mirror";
+        // Start when the user signs in to Windows; carried out by a sign in task, since the
+        // application asks for administrator rights and Windows will not start such a
+        // program from its ordinary startup list.
         public bool LaunchAtStartup { get; set; } = false;
         public bool MinimizeToTray { get; set; } = false;
 

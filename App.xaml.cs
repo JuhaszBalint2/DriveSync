@@ -470,6 +470,11 @@ namespace DriveSync.WPF
                 }
 
                 var settings = AppSettings.Load();
+
+                // Kept in step with the setting at every start, which also repairs it when the
+                // application has been moved since it was switched on.
+                StartupRegistration.Apply(settings.LaunchAtStartup, logger);
+
                 var mainViewModel = ServiceProvider.GetService<MainViewModel>();
 
                 if (mainViewModel != null)
