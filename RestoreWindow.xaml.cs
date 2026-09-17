@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -17,20 +18,59 @@ using Microsoft.Extensions.Logging;
 
 namespace DriveSync.WPF.Views
 {
-    /// <summary>One day's worth of files that a sync replaced or removed.</summary>
+    /// <summary>
+    /// One folder of kept files: a day's worth set aside by syncs started by hand, a
+    /// schedule's, or the versions a restore moved out of the way.
+    /// </summary>
     public partial class RestoreDay : ObservableObject
     {
-        public RestoreDay(string day, string path)
+        public RestoreDay(string name, string path)
         {
-            Day = day;
+            Name = name;
             Path = path;
+
+            if (DateTime.TryParseExact(
+                    name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            {
+                IsDated = true;
+                Label = name;
+            }
+            else if (name.EndsWith(RcloneService.BeforeRestoreSuffix, StringComparison.Ordinal) &&
+                     DateTime.TryParseExact(
+                         name.Substring(0, name.Length - RcloneService.BeforeRestoreSuffix.Length),
+                         "yyyy-MM-dd HH-mm-ss",
+                         CultureInfo.InvariantCulture,
+                         DateTimeStyles.None,
+                         out var when))
+            {
+                IsDated = true;
+                Label = string.Format(
+                    LocalizationManager.Instance["RestorePointBeforeRestore"],
+                    when.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                // Scheduled runs file what they replace under the schedule's name, because a
+                // scheduled task's arguments are fixed when it is made and cannot carry today's
+                // date. Calling that name a day, as the wording used to, made no sense.
+                Label = string.Format(LocalizationManager.Instance["RestorePointSchedule"], name);
+            }
         }
 
-        /// <summary>The dated folder's name, which is the day the files were set aside.</summary>
-        public string Day { get; }
+        /// <summary>The folder's name on the storage location.</summary>
+        public string Name { get; }
+
+        /// <summary>What the folder is, in words.</summary>
+        public string Label { get; }
 
         /// <summary>Where those files sit on the storage location.</summary>
         public string Path { get; }
+
+        /// <summary>
+        /// True when the name starts with the date it was made, so these can be listed newest
+        /// first and the schedules' folders after them.
+        /// </summary>
+        public bool IsDated { get; }
 
         [ObservableProperty]
         private string summary = string.Empty;
@@ -40,7 +80,7 @@ namespace DriveSync.WPF.Views
     /// Brings back files that a sync overwrote or deleted.
     ///
     /// When "keep replaced files" is on, a mirror moves whatever it was about to destroy
-    /// into a dated folder instead of losing it. That made mirroring recoverable in
+    /// into a folder of its own instead of losing it. That made mirroring recoverable in
     /// principle; this window is what makes it recoverable in practice, because a folder
     /// full of rescued files is no use if the only way back is to know it is there.
     /// </summary>
@@ -54,8 +94,19 @@ namespace DriveSync.WPF.Views
         private string? _selectedRemote;
         private RestoreDay? _selectedDay;
         private string _statusMessage = string.Empty;
-        private bool _isBusy;
+        private string _listError = string.Empty;
+        private bool _isListing;
+        private bool _isRestoring;
         private bool _isEmpty;
+
+        // Which listing is the current one. Opening the window lists the first location
+        // twice over, once by choosing it and once by asking, and switching locations
+        // quickly starts a new listing while the old one is still waiting. Only the latest
+        // may fill the list, or the same folders appear twice, or another location's do.
+        private int _listRound;
+
+        private CancellationTokenSource? _restoreCancellation;
+        private bool _closed;
 
         public RestoreWindow(
             IRcloneService rcloneService,
@@ -72,6 +123,16 @@ namespace DriveSync.WPF.Views
             _previewCache = previewCache;
 
             Loaded += async (_, _) => await LoadRemotesAsync();
+
+            // Closing the window stops a restore that is still running. That is safe at any
+            // point: files already put back stay put, and anything they replaced has already
+            // been moved aside. Leaving it running would mean rclone carrying on out of sight
+            // and a message box appearing later from a window that is gone.
+            Closed += (_, _) =>
+            {
+                _closed = true;
+                _restoreCancellation?.Cancel();
+            };
         }
 
         public ObservableCollection<string> Remotes { get; } = new ObservableCollection<string>();
@@ -87,15 +148,41 @@ namespace DriveSync.WPF.Views
         public RestoreDay? SelectedDay
         {
             get => _selectedDay;
-            set { _selectedDay = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelection)); }
+            set
+            {
+                _selectedDay = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanRestore));
+            }
         }
 
-        public bool HasSelection => _selectedDay != null;
+        /// <summary>Something is chosen and nothing is already being put back.</summary>
+        public bool CanRestore => _selectedDay != null && !_isRestoring;
 
-        public bool IsBusy
+        /// <summary>
+        /// Switching location while a restore runs would clear the list out from under it,
+        /// so the choice is held still until it finishes.
+        /// </summary>
+        public bool CanChangeStorage => !_isRestoring;
+
+        public bool IsBusy => _isListing || _isRestoring;
+
+        private bool IsListing
         {
-            get => _isBusy;
-            private set { _isBusy = value; OnPropertyChanged(); }
+            get => _isListing;
+            set { _isListing = value; OnPropertyChanged(nameof(IsBusy)); }
+        }
+
+        private bool IsRestoring
+        {
+            get => _isRestoring;
+            set
+            {
+                _isRestoring = value;
+                OnPropertyChanged(nameof(IsBusy));
+                OnPropertyChanged(nameof(CanRestore));
+                OnPropertyChanged(nameof(CanChangeStorage));
+            }
         }
 
         public bool IsEmpty
@@ -103,6 +190,25 @@ namespace DriveSync.WPF.Views
             get => _isEmpty;
             private set { _isEmpty = value; OnPropertyChanged(); }
         }
+
+        /// <summary>
+        /// Why the location could not be listed. Kept apart from the empty state on purpose:
+        /// "nothing was ever set aside" and "this could not be opened" call for different
+        /// things, and telling someone looking for a lost file that there is nothing to
+        /// recover, when in fact the location was unreachable, is the worst answer possible.
+        /// </summary>
+        public string ListError
+        {
+            get => _listError;
+            private set
+            {
+                _listError = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasListError));
+            }
+        }
+
+        public bool HasListError => !string.IsNullOrEmpty(_listError);
 
         public string StatusMessage
         {
@@ -131,7 +237,7 @@ namespace DriveSync.WPF.Views
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "Could not list the storage locations");
-                StatusMessage = ex.Message.Split('\n')[0].Trim();
+                StatusMessage = FirstLine(ex);
             }
         }
 
@@ -140,15 +246,15 @@ namespace DriveSync.WPF.Views
             await LoadDaysAsync();
         }
 
-        /// <summary>
-        /// Lists the dated folders kept on this location. A location that has never had a
-        /// sync remove anything simply has no such folder, which is not an error.
-        /// </summary>
+        /// <summary>Lists the folders of kept files on the chosen location.</summary>
         private async Task LoadDaysAsync()
         {
+            var round = ++_listRound;
+
             Days.Clear();
             SelectedDay = null;
             IsEmpty = false;
+            ListError = string.Empty;
 
             var remote = SelectedRemote;
             if (string.IsNullOrWhiteSpace(remote))
@@ -156,7 +262,7 @@ namespace DriveSync.WPF.Views
                 return;
             }
 
-            IsBusy = true;
+            IsListing = true;
             StatusMessage = LocalizationManager.Instance["RestoreLooking"];
 
             try
@@ -164,9 +270,23 @@ namespace DriveSync.WPF.Views
                 var entries = await _rcloneService.ListEntries(
                     remote, RcloneService.ReplacedFolderName, false, CancellationToken.None);
 
-                foreach (var entry in entries.Where(e => e.IsDir).OrderByDescending(e => e.Name))
+                if (round != _listRound)
                 {
-                    Days.Add(new RestoreDay(entry.Name, $"{RcloneService.ReplacedFolderName}/{entry.Name}"));
+                    return;
+                }
+
+                var folders = entries
+                    .Where(e => e.IsDir)
+                    .Select(e => new RestoreDay(e.Name, $"{RcloneService.ReplacedFolderName}/{e.Name}"))
+                    .ToList();
+
+                // Dated folders newest first, then the schedules' folders by name. A plain
+                // descending sort put every schedule above every date, because a letter sorts
+                // after a digit.
+                foreach (var day in folders.Where(d => d.IsDated).OrderByDescending(d => d.Name, StringComparer.Ordinal)
+                             .Concat(folders.Where(d => !d.IsDated).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)))
+                {
+                    Days.Add(day);
                 }
 
                 IsEmpty = Days.Count == 0;
@@ -174,36 +294,67 @@ namespace DriveSync.WPF.Views
                     ? string.Empty
                     : string.Format(LocalizationManager.Instance["RestoreDaysFound"], Days.Count);
 
-                _ = DescribeDaysAsync(Days.ToList(), remote);
+                _ = DescribeDaysAsync(Days.ToList(), remote, round);
             }
             catch (Exception ex)
             {
-                // Nothing kept here yet: the folder only appears once a sync has set
-                // something aside, so its absence is the ordinary case.
-                _logger?.LogDebug(ex, "No replaced files kept on {Remote}", remote);
-                IsEmpty = true;
+                if (round != _listRound)
+                {
+                    return;
+                }
+
                 StatusMessage = string.Empty;
+
+                if (IsNothingKept(ex))
+                {
+                    // The folder only appears once a sync has set something aside, so its
+                    // absence is the ordinary case, not a failure.
+                    _logger?.LogDebug(ex, "No replaced files kept on {Remote}", remote);
+                    IsEmpty = true;
+                }
+                else
+                {
+                    _logger?.LogWarning(ex, "Could not list the kept files on {Remote}", remote);
+                    ListError = string.Format(
+                        LocalizationManager.Instance["RestoreCouldNotList"], FirstLine(ex));
+                }
             }
             finally
             {
-                IsBusy = false;
+                if (round == _listRound)
+                {
+                    IsListing = false;
+                }
             }
         }
 
-        /// <summary>Counts what each day holds, in the background so the list appears at once.</summary>
-        private async Task DescribeDaysAsync(List<RestoreDay> days, string remote)
+        /// <summary>
+        /// rclone's own words for a folder that does not exist, as against one it could not
+        /// reach. Only the first means there is nothing to show.
+        /// </summary>
+        private static bool IsNothingKept(Exception ex) =>
+            ex.Message.IndexOf("directory not found", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>Counts what each folder holds, in the background so the list appears at once.</summary>
+        private async Task DescribeDaysAsync(List<RestoreDay> days, string remote, int round)
         {
             foreach (var day in days)
             {
+                if (round != _listRound || _closed)
+                {
+                    // The list has moved on; there is no point asking about folders that are
+                    // no longer on screen.
+                    return;
+                }
+
                 try
                 {
                     var usage = await _rcloneService.GetFolderUsage(remote, day.Path, CancellationToken.None);
 
-                    var files = usage.Sum(u => u.Files);
-                    var bytes = usage.Sum(u => u.Bytes);
-
                     day.Summary = string.Format(
-                        LocalizationManager.Instance["RestoreDaySummary"], files, ByteSize.Format(bytes));
+                        LocalizationManager.Instance["RestoreDaySummary"],
+                        usage.Sum(u => u.Files),
+                        ByteSize.Format(usage.Sum(u => u.Bytes)));
                 }
                 catch (Exception ex)
                 {
@@ -213,82 +364,129 @@ namespace DriveSync.WPF.Views
         }
 
         /// <summary>
-        /// Copies a day's files back. Where they belong depends on what the sync was writing
-        /// to at the time, which is not recorded, so the user chooses the folder. Copying
-        /// rather than moving means a restore that goes to the wrong place changes nothing
-        /// that cannot be undone by deleting what arrived.
+        /// Puts a folder of kept files back where the user says they came from. Where that
+        /// was is not recorded, so the user chooses; anything already there with the same
+        /// name is moved aside first, which is what lets a restore to the wrong place, or of
+        /// the wrong version, be undone from this same window.
         /// </summary>
         private async void RestoreButton_Click(object sender, RoutedEventArgs e)
         {
             var day = SelectedDay;
             var remote = SelectedRemote;
 
-            if (day == null || string.IsNullOrWhiteSpace(remote))
+            if (IsRestoring || day == null || string.IsNullOrWhiteSpace(remote))
             {
                 return;
             }
 
-            var chosen = ChooseDestination();
-            if (chosen == null)
-            {
-                return;
-            }
-
-            var answer = ThemedMessageBox.Show(
-                string.Format(
-                    LocalizationManager.Instance["RestoreConfirm"],
-                    day.Day, chosen.Value.Remote, chosen.Value.Path),
-                LocalizationManager.Instance["RestoreTitle"],
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-
-            if (answer != MessageBoxResult.Yes)
-            {
-                return;
-            }
-
-            IsBusy = true;
-            StatusMessage = LocalizationManager.Instance["RestoreRunning"];
-
+            // Everything below is guarded: a handler declared like this has no caller to
+            // catch what it throws, and opening the folder browser is more than it looks.
             try
             {
-                var progress = new Progress<SyncProgress>(_ => { });
+                var destination = ChooseDestination(remote);
+                if (destination == null)
+                {
+                    return;
+                }
 
-                // Copy, never mirror: restoring must not remove anything already there.
-                await _rcloneService.SyncDirectories(
-                    remote,
-                    day.Path,
-                    chosen.Value.Remote,
-                    chosen.Value.Path,
-                    SyncType.Backup,
-                    progress,
-                    CancellationToken.None);
+                if (IsInsideKeptFiles(destination))
+                {
+                    ThemedMessageBox.Show(
+                        LocalizationManager.Instance["RestoreIntoKeptFolder"],
+                        LocalizationManager.Instance["RestoreTitle"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
 
-                StatusMessage = string.Format(LocalizationManager.Instance["RestoreDone"], day.Day);
+                var answer = ThemedMessageBox.Show(
+                    string.Format(
+                        LocalizationManager.Instance["RestoreConfirm"],
+                        day.Label, remote, destination),
+                    LocalizationManager.Instance["RestoreTitle"],
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (answer != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
+                IsRestoring = true;
+                StatusMessage = LocalizationManager.Instance["RestoreRunning"];
+                _restoreCancellation = new CancellationTokenSource();
+
+                var outcome = await _rcloneService.RestoreKeptFiles(
+                    remote, day.Path, destination, _restoreCancellation.Token);
+
+                var done = outcome.SetAsideFiles > 0
+                    ? string.Format(
+                        LocalizationManager.Instance["RestoreDoneSetAside"],
+                        day.Label,
+                        outcome.SetAsideFiles,
+                        new RestoreDay(outcome.SetAsideFolder, string.Empty).Label)
+                    : string.Format(LocalizationManager.Instance["RestoreDone"], day.Label);
+
+                StatusMessage = done;
+
+                if (_closed)
+                {
+                    return;
+                }
 
                 ThemedMessageBox.Show(
-                    string.Format(LocalizationManager.Instance["RestoreDone"], day.Day),
+                    done,
                     LocalizationManager.Instance["RestoreTitle"],
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
+
+                // The versions just moved aside are a restore point of their own now, and the
+                // list should show it.
+                if (outcome.SetAsideFiles > 0 && string.Equals(SelectedRemote, remote, StringComparison.Ordinal))
+                {
+                    IsRestoring = false;
+                    await LoadDaysAsync();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                _logger?.LogInformation("Restore of {Path} stopped when the window closed", day.Path);
             }
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "Could not restore {Path}", day.Path);
-                StatusMessage = ex.Message.Split('\n')[0].Trim();
+                StatusMessage = string.Format(LocalizationManager.Instance["RestoreFailed"], FirstLine(ex));
             }
             finally
             {
-                IsBusy = false;
+                IsRestoring = false;
+                _restoreCancellation?.Dispose();
+                _restoreCancellation = null;
             }
         }
 
-        /// <summary>Asks where the files should go, using the folder browser already in the app.</summary>
-        private (string Remote, string Path)? ChooseDestination()
+        /// <summary>
+        /// Whether a chosen destination is the kept files' own folder or somewhere inside it.
+        /// Restoring there would copy kept files over other kept files, or onto themselves.
+        /// </summary>
+        private static bool IsInsideKeptFiles(string path)
         {
-            var remote = SelectedRemote;
-            if (string.IsNullOrWhiteSpace(remote) || _loggerFactory == null || _previewCache == null)
+            var trimmed = (path ?? string.Empty).Trim().Trim('/');
+
+            return string.Equals(trimmed, RcloneService.ReplacedFolderName, StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith(RcloneService.ReplacedFolderName + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Asks where the files should go, using the folder browser already in the app. Only
+        /// folders on the same location are offered: that is where the sync was writing, and
+        /// the versions moved aside have to be on the same location as the folder they came from.
+        /// </summary>
+        private string? ChooseDestination(string remote)
+        {
+            if (_loggerFactory == null || _previewCache == null)
             {
+                _logger?.LogWarning("The folder browser is not available to the restore window");
                 return null;
             }
 
@@ -301,10 +499,11 @@ namespace DriveSync.WPF.Views
 
             var dialog = new DirectoryBrowserDialog(viewModel) { Owner = this };
 
-            return dialog.ShowDialog() == true
-                ? (remote, dialog.SelectedPath)
-                : ((string, string)?)null;
+            return dialog.ShowDialog() == true ? dialog.SelectedPath : null;
         }
+
+        private static string FirstLine(Exception ex) =>
+            (ex.Message ?? string.Empty).Split('\n')[0].Trim();
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {

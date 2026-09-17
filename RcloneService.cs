@@ -1415,6 +1415,109 @@ namespace DriveSync.Infrastructure.Services
         public const string ReplacedFolderName = "DriveSync replaced files";
 
         /// <summary>
+        /// The ending that marks a kept folder as the versions a restore moved out of the
+        /// way, as opposed to the ones a sync did. The date in front of it is the moment of
+        /// the restore, so these sort among the others by when they happened.
+        /// </summary>
+        public const string BeforeRestoreSuffix = " before-restore";
+
+        /// <summary>
+        /// Puts kept files back.
+        ///
+        /// This is deliberately not a sync with the user's settings, which is what it used to
+        /// be. Two of those settings exist to stop a newer file being overwritten, and a
+        /// restore is precisely the act of putting an older file over a newer one: with
+        /// either of them on, it skipped every replaced file and still reported success.
+        /// Only the settings about how to transfer are passed.
+        ///
+        /// And it does not simply overwrite. The current version of anything being replaced
+        /// is moved into a folder of its own beside the kept ones first, so a restore that
+        /// turns out to be wrong can be undone from the same window. Without that, the one
+        /// window meant for getting files back was the one place a file could be lost for good.
+        /// </summary>
+        public async Task<RestoreOutcome> RestoreKeptFiles(
+            string remote,
+            string keptPath,
+            string destinationPath,
+            CancellationToken cancellationToken = default)
+        {
+            var setAside = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture)
+                           + BeforeRestoreSuffix;
+            var setAsidePath = ReplacedFolderName + "/" + setAside;
+
+            var arguments = new List<string>
+            {
+                "copy",
+                BuildRemotePath(remote, keptPath),
+                BuildRemotePath(remote, destinationPath),
+                "--backup-dir",
+                BuildRemotePath(remote, setAsidePath)
+            };
+
+            AppendTransportArguments(arguments);
+
+            _logger.LogInformation(
+                "Restoring {Kept} into {Destination} on {Remote}", keptPath, destinationPath, remote);
+
+            await ExecuteCommand(arguments, cancellationToken);
+
+            // rclone only creates the folder if something actually had to be moved, so its
+            // absence simply means nothing was in the way.
+            var outcome = new RestoreOutcome();
+            try
+            {
+                var moved = await GetFolderUsage(remote, setAsidePath, cancellationToken);
+                outcome.SetAsideFiles = moved.Sum(u => u.Files);
+                outcome.SetAsideFolder = outcome.SetAsideFiles > 0 ? setAside : string.Empty;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Nothing was moved aside by the restore");
+            }
+
+            return outcome;
+        }
+
+        /// <summary>
+        /// The settings that say how to move data rather than what to move: how many files
+        /// at once, how hard to retry, how much bandwidth to use. These mean the same to every
+        /// rclone command, unlike the ones that decide what counts as changed.
+        /// </summary>
+        private void AppendTransportArguments(List<string> arguments)
+        {
+            AppSettings settings;
+            try
+            {
+                settings = AppSettings.Load();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
+                return;
+            }
+
+            arguments.Add("--transfers");
+            arguments.Add(settings.MaxTransfers.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--checkers");
+            arguments.Add(settings.CheckerThreads.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--retries");
+            arguments.Add(settings.RetryCount.ToString(CultureInfo.InvariantCulture));
+            arguments.Add("--contimeout");
+            arguments.Add(settings.ConnectTimeout.ToString(CultureInfo.InvariantCulture) + "s");
+
+            if (!string.IsNullOrWhiteSpace(settings.BandwidthSchedule))
+            {
+                arguments.Add("--bwlimit");
+                arguments.Add(settings.BandwidthSchedule.Trim());
+            }
+            else if (settings.BandwidthLimit > 0)
+            {
+                arguments.Add("--bwlimit");
+                arguments.Add(settings.BandwidthLimit.ToString(CultureInfo.InvariantCulture) + "M");
+            }
+        }
+
+        /// <summary>
         /// Everything rclone needs to carry out one transfer, the user's settings included.
         ///
         /// This is public because a scheduled sync is run by Windows, not by this
@@ -1501,35 +1604,16 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("--resync");
             }
 
+            AppendTransportArguments(arguments);
+
             AppSettings settings;
             try
             {
                 settings = AppSettings.Load();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
                 return arguments;
-            }
-
-            arguments.Add("--transfers");
-            arguments.Add(settings.MaxTransfers.ToString(CultureInfo.InvariantCulture));
-            arguments.Add("--checkers");
-            arguments.Add(settings.CheckerThreads.ToString(CultureInfo.InvariantCulture));
-            arguments.Add("--retries");
-            arguments.Add(settings.RetryCount.ToString(CultureInfo.InvariantCulture));
-            arguments.Add("--contimeout");
-            arguments.Add(settings.ConnectTimeout.ToString(CultureInfo.InvariantCulture) + "s");
-
-            if (!string.IsNullOrWhiteSpace(settings.BandwidthSchedule))
-            {
-                arguments.Add("--bwlimit");
-                arguments.Add(settings.BandwidthSchedule.Trim());
-            }
-            else if (settings.BandwidthLimit > 0)
-            {
-                arguments.Add("--bwlimit");
-                arguments.Add(settings.BandwidthLimit.ToString(CultureInfo.InvariantCulture) + "M");
             }
 
             foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))

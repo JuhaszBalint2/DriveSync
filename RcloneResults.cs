@@ -90,4 +90,17 @@ namespace DriveSync.Infrastructure.Services
 
         public List<string> Copies { get; set; } = new List<string>();
     }
+
+    /// <summary>What a restore did with the versions that were in the way.</summary>
+    public sealed class RestoreOutcome
+    {
+        /// <summary>
+        /// The folder, beside the other kept folders, that now holds the versions a restore
+        /// replaced. Empty when nothing had to be moved aside.
+        /// </summary>
+        public string SetAsideFolder { get; set; } = string.Empty;
+
+        /// <summary>How many files were moved there.</summary>
+        public int SetAsideFiles { get; set; }
+    }
 }

@@ -55,6 +55,16 @@ namespace DriveSync.Infrastructure.Services
         /// </summary>
         Task DeleteEntry(string remote, string path, bool isDirectory, CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Copies kept files back into the folder they were taken from, moving whatever they
+        /// replace aside first so that the restore can itself be undone.
+        /// </summary>
+        Task<RestoreOutcome> RestoreKeptFiles(
+            string remote,
+            string keptPath,
+            string destinationPath,
+            CancellationToken cancellationToken = default);
+
         /// <summary>Gives an entry a new name, leaving it where it is.</summary>
         Task RenameEntry(string remote, string path, string newName, CancellationToken cancellationToken = default);
 
