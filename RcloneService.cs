@@ -1213,33 +1213,61 @@ namespace DriveSync.Infrastructure.Services
         /// often a NOTICE about something else entirely, so reporting that one told the user
         /// to check a redirect URL when the real problem was a port already in use.
         /// </summary>
-        private static string Explain(string errorOutput)
+        private static readonly Regex LogPrefix = new Regex(
+            @"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\s+[A-Z]+\s*:\s*", RegexOptions.Compiled);
+
+        private static readonly Regex ColourCodes = new Regex(@"\x1b\[[0-9;]*m", RegexOptions.Compiled);
+
+        /// <summary>
+        /// The one line of rclone's output that says what went wrong, without its timestamp,
+        /// level or colouring.
+        ///
+        /// A sync from the window runs with rclone's fullest output, whose first line is only
+        /// the version and the command. Taking the first line, as the failure message used to,
+        /// told the user "rclone: Version v1.75.1 starting with parameters" instead of, for
+        /// instance, that every file had changed. rclone ends a failed run with a summary line,
+        /// "Failed to ... last error was ...", which is preferred; then the first error.
+        /// </summary>
+        public static string MostTellingLine(string output)
         {
-            if (string.IsNullOrWhiteSpace(errorOutput))
+            if (string.IsNullOrWhiteSpace(output))
             {
                 return string.Empty;
             }
 
-            var lines = errorOutput
+            var lines = output
                 .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(l => l.Trim())
+                .Select(l => ColourCodes.Replace(l, string.Empty).Trim())
                 .Where(l => l.Length > 0)
-                .ToArray();
+                .ToList();
 
-            var fatal = lines.FirstOrDefault(l => l.IndexOf("Fatal error", StringComparison.OrdinalIgnoreCase) >= 0)
-                ?? lines.FirstOrDefault(l => l.IndexOf("ERROR", StringComparison.Ordinal) >= 0)
-                ?? lines.FirstOrDefault(l => l.IndexOf("Failed to", StringComparison.OrdinalIgnoreCase) >= 0)
-                ?? lines[0];
-
-            // Trim rclone's leading timestamp and level, which mean nothing to the reader.
-            var marker = fatal.IndexOf("Fatal error:", StringComparison.OrdinalIgnoreCase);
-            if (marker >= 0)
+            if (lines.Count == 0)
             {
-                fatal = fatal.Substring(marker + "Fatal error:".Length).Trim();
+                return string.Empty;
             }
 
-            return fatal;
+            bool IsQuiet(string l) => l.Contains(" DEBUG ") || l.Contains(" INFO ");
+
+            var chosen =
+                lines.FirstOrDefault(l => l.IndexOf("Fatal error", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? lines.LastOrDefault(l => !IsQuiet(l) && l.IndexOf("Failed to", StringComparison.Ordinal) >= 0)
+                ?? lines.FirstOrDefault(l => l.Contains(" ERROR ") || l.Contains("ERROR :"))
+                ?? lines.FirstOrDefault(l => l.IndexOf("Failed to", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? lines.FirstOrDefault(l => !IsQuiet(l))
+                ?? lines[0];
+
+            chosen = LogPrefix.Replace(chosen, string.Empty);
+
+            var marker = chosen.IndexOf("Fatal error:", StringComparison.OrdinalIgnoreCase);
+            if (marker >= 0)
+            {
+                chosen = chosen.Substring(marker + "Fatal error:".Length);
+            }
+
+            return chosen.Trim();
         }
+
+        private static string Explain(string errorOutput) => MostTellingLine(errorOutput);
 
         private static string FirstLine(string message)
         {
@@ -1865,7 +1893,8 @@ namespace DriveSync.Infrastructure.Services
             bool dryRun = false,
             string? backupFolderName = null,
             bool twoWayFirstRun = false,
-            AppSettings? settings = null)
+            AppSettings? settings = null,
+            bool twoWayForce = false)
         {
             // A schedule can bring settings of its own; anything else uses the user's.
             settings ??= LoadSettingsOrNull();
@@ -1877,7 +1906,8 @@ namespace DriveSync.Infrastructure.Services
                     $"{targetRemote}:{targetPath}",
                     dryRun,
                     twoWayFirstRun,
-                    settings);
+                    settings,
+                    twoWayForce);
             }
 
             var commandVerb = syncType switch
@@ -1934,9 +1964,18 @@ namespace DriveSync.Infrastructure.Services
             string secondPath,
             bool dryRun,
             bool firstRun,
-            AppSettings? settings)
+            AppSettings? settings,
+            bool force = false)
         {
             var arguments = new List<string> { "bisync", firstPath, secondPath };
+
+            if (force)
+            {
+                // Goes past rclone's refusal when every file on one side changed, which it
+                // treats as a sign that something is wrong. Only ever after the user has been
+                // told that and said to go on.
+                arguments.Add("--force");
+            }
 
             if (dryRun)
             {
@@ -1965,6 +2004,110 @@ namespace DriveSync.Infrastructure.Services
         /// Whether a two way sync stopped because it has never been run for these two places
         /// and has no record of their previous state to compare against.
         /// </summary>
+        /// <summary>
+        /// Whether a two way sync stopped because every file on one side had changed, which
+        /// rclone refuses to act on without being told to.
+        /// </summary>
+        public static bool TwoWayAllChanged(string message) =>
+            !string.IsNullOrEmpty(message) &&
+            message.IndexOf("all files were changed", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private static readonly Regex ConflictName = new Regex(@"^(.*)\.conflict(\d+)$", RegexOptions.Compiled);
+
+        public async Task<IReadOnlyList<TwoWayConflict>> FindTwoWayConflicts(
+            string remote, string path, CancellationToken cancellationToken = default)
+        {
+            // Listed after the run rather than read out of its output, because how rclone
+            // words the rename differs between kinds of storage and the files do not.
+            var output = await ExecuteCommand(
+                new[]
+                {
+                    "lsjson", BuildRemotePath(remote, path),
+                    "--recursive", "--files-only",
+                    "--include", "*.conflict[0-9]*"
+                },
+                cancellationToken);
+
+            var start = output.IndexOf('[');
+            var end = output.LastIndexOf(']');
+            if (start < 0 || end <= start)
+            {
+                return Array.Empty<TwoWayConflict>();
+            }
+
+            var versions = new Dictionary<string, Dictionary<string, (long Size, DateTimeOffset? Modified)>>(StringComparer.Ordinal);
+
+            using var document = JsonDocument.Parse(output.Substring(start, end - start + 1));
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                var itemPath = element.TryGetProperty("Path", out var p) ? p.GetString() ?? string.Empty : string.Empty;
+                var match = ConflictName.Match(itemPath);
+                if (!match.Success)
+                {
+                    continue;
+                }
+
+                var size = element.TryGetProperty("Size", out var s) && s.TryGetInt64(out var bytes) ? bytes : 0;
+                DateTimeOffset? modified = element.TryGetProperty("ModTime", out var m) &&
+                                           DateTimeOffset.TryParse(m.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var when)
+                    ? when
+                    : null;
+
+                if (!versions.TryGetValue(match.Groups[1].Value, out var byNumber))
+                {
+                    byNumber = new Dictionary<string, (long, DateTimeOffset?)>();
+                    versions[match.Groups[1].Value] = byNumber;
+                }
+
+                byNumber[match.Groups[2].Value] = (size, modified);
+            }
+
+            // Only the pairs rclone makes for one conflict can be settled here. Anything
+            // numbered otherwise, from a conflict on top of an unsettled one, is left as it is.
+            return versions
+                .Where(v => v.Value.ContainsKey("1") && v.Value.ContainsKey("2"))
+                .OrderBy(v => v.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(v => new TwoWayConflict
+                {
+                    Path = v.Key,
+                    FirstSize = v.Value["1"].Size,
+                    FirstModified = v.Value["1"].Modified,
+                    SecondSize = v.Value["2"].Size,
+                    SecondModified = v.Value["2"].Modified
+                })
+                .ToList();
+        }
+
+        public async Task ResolveTwoWayConflict(
+            string firstRemote,
+            string firstPath,
+            string secondRemote,
+            string secondPath,
+            string conflictPath,
+            bool keepFirst,
+            CancellationToken cancellationToken = default)
+        {
+            var keep = keepFirst ? ".conflict1" : ".conflict2";
+            var drop = keepFirst ? ".conflict2" : ".conflict1";
+
+            // The same change on both sides, so the next two way sync finds them already
+            // alike and has nothing to decide.
+            foreach (var (remote, root) in new[] { (firstRemote, firstPath), (secondRemote, secondPath) })
+            {
+                var basePath = string.IsNullOrEmpty(root?.Trim('/'))
+                    ? conflictPath
+                    : root!.Trim('/') + "/" + conflictPath;
+
+                await ExecuteCommand(
+                    new[] { "moveto", BuildRemotePath(remote, basePath + keep), BuildRemotePath(remote, basePath) },
+                    cancellationToken);
+
+                await ExecuteCommand(
+                    new[] { "deletefile", BuildRemotePath(remote, basePath + drop) },
+                    cancellationToken);
+            }
+        }
+
         public static bool NeedsTwoWayFirstRun(string message) =>
             !string.IsNullOrEmpty(message) &&
             message.IndexOf("--resync", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -1978,7 +2121,8 @@ namespace DriveSync.Infrastructure.Services
             IProgress<SyncProgress> progress,
             CancellationToken cancellationToken,
             bool dryRun = false,
-            bool twoWayFirstRun = false)
+            bool twoWayFirstRun = false,
+            bool twoWayForce = false)
         {
             var sourceFullPath = $"{sourceRemote}:{sourcePath}";
             var targetFullPath = $"{targetRemote}:{targetPath}";
@@ -1997,7 +2141,7 @@ namespace DriveSync.Infrastructure.Services
             // next argument, which could send the transfer somewhere else entirely.
             var arguments = BuildSyncArguments(
                 sourceRemote, sourcePath, targetRemote, targetPath, syncType,
-                dryRun, null, twoWayFirstRun).ToList();
+                dryRun, null, twoWayFirstRun, null, twoWayForce).ToList();
 
             // Written before the sync starts, so a run that is interrupted part way still says
             // where the files it managed to set aside belong. A trial run sets nothing aside.

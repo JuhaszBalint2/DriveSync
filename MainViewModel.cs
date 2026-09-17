@@ -1465,7 +1465,7 @@ namespace DriveSync.WPF.ViewModels
             {
                 _logger.LogError(ex, "Trial run failed");
                 StatusMessage = string.Format(
-                    LocalizationManager.Instance["DryRunFailed"], ex.Message.Split('\n')[0].Trim());
+                    LocalizationManager.Instance["DryRunFailed"], ExplainSyncFailure(ex.Message));
                 StatusIndicatorBrush = ColorDelete;
             }
             finally
@@ -1503,12 +1503,19 @@ namespace DriveSync.WPF.ViewModels
                     AppSettings.Load().MaxDeleteLimit);
             }
 
+            if (RcloneService.TwoWayAllChanged(message))
+            {
+                return LocalizationManager.Instance["TwoWayAllChangedReason"];
+            }
+
             if (string.IsNullOrEmpty(message))
             {
                 return string.Empty;
             }
 
-            return message.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+            // rclone's own words, but the line that says what went wrong. The first line used
+            // to be shown, and with the fullest output that is only rclone's version number.
+            return RcloneService.MostTellingLine(message.Replace("Sync failed:", string.Empty));
         }
 
         /// <summary>
@@ -1722,6 +1729,10 @@ namespace DriveSync.WPF.ViewModels
                 return;
             }
 
+            // Files a two way sync kept both versions of. Offered once the sync has ended and
+            // the window is back to normal, rather than while it still shows a sync running.
+            IReadOnlyList<TwoWayConflict>? conflictsFound = null;
+
             try
             {
                 IsSyncing = true;
@@ -1790,6 +1801,37 @@ namespace DriveSync.WPF.ViewModels
                         dryRun: false,
                         twoWayFirstRun: true);
                 }
+                catch (Exception ex) when (
+                    SelectedSyncMode.Value == SyncType.TwoWay &&
+                    RcloneService.TwoWayAllChanged(ex.Message))
+                {
+                    // rclone stops when every file on one side changed, which is how a wrong
+                    // folder or a damaged drive tends to look. It can also just be a small
+                    // folder where everything was edited, so the user decides. Nothing has
+                    // been changed at this point.
+                    if (ThemedMessageBox.Show(
+                            LocalizationManager.Instance["TwoWayAllChangedQuestion"],
+                            LocalizationManager.Instance["TwoWayAllChangedTitle"],
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    {
+                        StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                        StatusIndicatorBrush = ColorSkip;
+                        return;
+                    }
+
+                    syncLog = await _rcloneService.SyncDirectories(
+                        SelectedSourceRemote,
+                        SourcePath,
+                        SelectedTargetRemote,
+                        TargetPath,
+                        SelectedSyncMode.Value,
+                        progress,
+                        _syncCancellationTokenSource.Token,
+                        dryRun: false,
+                        twoWayFirstRun: false,
+                        twoWayForce: true);
+                }
 
                 if (SelectedSyncMode.Value == SyncType.TwoWay)
                 {
@@ -1833,6 +1875,28 @@ namespace DriveSync.WPF.ViewModels
                 _notificationService.ShowSyncSucceeded(
                     $"{SelectedSourceRemote}:{SourcePath} -> {SelectedTargetRemote}:{TargetPath}");
                 StatusIndicatorBrush = ColorCheck;
+
+                if (SelectedSyncMode.Value == SyncType.TwoWay)
+                {
+                    // Looked for over the whole of the first place, so conflicts left by a
+                    // scheduled run, which had nobody to ask, are offered here as well.
+                    try
+                    {
+                        conflictsFound = await _rcloneService.FindTwoWayConflicts(
+                            SelectedSourceRemote, SourcePath, CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Could not look for files changed on both sides");
+                    }
+
+                    if (conflictsFound?.Count > 0)
+                    {
+                        StatusMessage = string.Format(
+                            LocalizationManager.Instance["SyncCompletedWithConflicts"], conflictsFound.Count);
+                        StatusIndicatorBrush = ColorSkip;
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
@@ -1853,6 +1917,39 @@ namespace DriveSync.WPF.ViewModels
                 CurrentSyncOperation = "";
                 _syncCancellationTokenSource?.Dispose();
                 _syncCancellationTokenSource = null;
+            }
+
+            if (conflictsFound?.Count > 0)
+            {
+                OfferConflicts(conflictsFound);
+            }
+        }
+
+        private void OfferConflicts(IReadOnlyList<TwoWayConflict> conflicts)
+        {
+            try
+            {
+                var window = new ConflictWindow(
+                    _rcloneService,
+                    _loggerFactory?.CreateLogger<ConflictWindow>(),
+                    SelectedSourceRemote,
+                    SourcePath,
+                    SelectedTargetRemote,
+                    TargetPath,
+                    conflicts)
+                {
+                    Owner = Application.Current?.MainWindow
+                };
+
+                if (window.ShowDialog() == true)
+                {
+                    StatusMessage = LocalizationManager.Instance["SyncCompletedSuccess"];
+                    StatusIndicatorBrush = ColorCheck;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not show the files changed on both sides");
             }
         }
 

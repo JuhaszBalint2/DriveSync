@@ -70,6 +70,23 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             string? scheduleName = null);
 
+        /// <summary>The files a two way sync kept both versions of, under the first place.</summary>
+        Task<IReadOnlyList<TwoWayConflict>> FindTwoWayConflicts(
+            string remote, string path, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Settles one conflict on both places at once: the chosen version takes the file's
+        /// own name again and the other is removed.
+        /// </summary>
+        Task ResolveTwoWayConflict(
+            string firstRemote,
+            string firstPath,
+            string secondRemote,
+            string secondPath,
+            string conflictPath,
+            bool keepFirst,
+            CancellationToken cancellationToken = default);
+
         /// <summary>Removes one folder of kept files, and its record.</summary>
         Task DeleteKeptFolder(string remote, string folderName, CancellationToken cancellationToken = default);
 
@@ -223,7 +240,8 @@ namespace DriveSync.Infrastructure.Services
             bool dryRun = false,
             string? backupFolderName = null,
             bool twoWayFirstRun = false,
-            AppSettings? settings = null);
+            AppSettings? settings = null,
+            bool twoWayForce = false);
 
         Task<string> SyncDirectories(
             string sourceRemote,
@@ -234,6 +252,7 @@ namespace DriveSync.Infrastructure.Services
             IProgress<SyncProgress> progress,
             CancellationToken cancellationToken,
             bool dryRun = false,
-            bool twoWayFirstRun = false);
+            bool twoWayFirstRun = false,
+            bool twoWayForce = false);
     }
 }

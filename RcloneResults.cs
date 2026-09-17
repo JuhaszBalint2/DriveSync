@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace DriveSync.Infrastructure.Services
 {
@@ -130,5 +131,26 @@ namespace DriveSync.Infrastructure.Services
         public string ScheduleName { get; set; } = string.Empty;
 
         public DateTime Created { get; set; }
+    }
+
+    /// <summary>
+    /// A file that changed in both places between two two-way syncs.
+    ///
+    /// rclone keeps both versions rather than choose: the original name disappears from both
+    /// sides, and each side ends up holding both copies, named with ".conflict1" for the first
+    /// place's version and ".conflict2" for the second's.
+    /// </summary>
+    public sealed class TwoWayConflict
+    {
+        /// <summary>The file's own path, relative to the places being synced.</summary>
+        public string Path { get; set; } = string.Empty;
+
+        public long FirstSize { get; set; }
+
+        public DateTimeOffset? FirstModified { get; set; }
+
+        public long SecondSize { get; set; }
+
+        public DateTimeOffset? SecondModified { get; set; }
     }
 }
