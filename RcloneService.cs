@@ -1266,17 +1266,12 @@ namespace DriveSync.Infrastructure.Services
         /// the user's files. Preserving permissions and timestamps fell in that group and
         /// the settings for them have been removed instead of being left to look useful.
         /// </summary>
-        private void AppendSettingsArguments(List<string> arguments, SyncType syncType)
+        private void AppendSettingsArguments(List<string> arguments, SyncType syncType, AppSettings? settings = null)
         {
-            AppSettings settings;
-            try
+            // A broken settings file must not stop a sync; rclone's defaults apply instead.
+            settings ??= LoadSettingsOrNull();
+            if (settings == null)
             {
-                settings = AppSettings.Load();
-            }
-            catch (Exception ex)
-            {
-                // A broken settings file must not stop a sync; fall back to rclone defaults.
-                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
                 return;
             }
 
@@ -1363,14 +1358,11 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             string targetRemote,
             string targetPath,
-            string? folderName = null)
+            string? folderName = null,
+            AppSettings? settings = null)
         {
-            AppSettings settings;
-            try
-            {
-                settings = AppSettings.Load();
-            }
-            catch (Exception)
+            settings ??= LoadSettingsOrNull();
+            if (settings == null)
             {
                 return;
             }
@@ -1455,6 +1447,19 @@ namespace DriveSync.Infrastructure.Services
             {
                 arguments.Add("--filter");
                 arguments.Add("- **");
+            }
+        }
+
+        private AppSettings? LoadSettingsOrNull()
+        {
+            try
+            {
+                return AppSettings.Load();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
+                return null;
             }
         }
 
@@ -1812,16 +1817,11 @@ namespace DriveSync.Infrastructure.Services
         /// at once, how hard to retry, how much bandwidth to use. These mean the same to every
         /// rclone command, unlike the ones that decide what counts as changed.
         /// </summary>
-        private void AppendTransportArguments(List<string> arguments)
+        private void AppendTransportArguments(List<string> arguments, AppSettings? settings = null)
         {
-            AppSettings settings;
-            try
+            settings ??= LoadSettingsOrNull();
+            if (settings == null)
             {
-                settings = AppSettings.Load();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not load settings; running with rclone defaults");
                 return;
             }
 
@@ -1864,15 +1864,20 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             bool dryRun = false,
             string? backupFolderName = null,
-            bool twoWayFirstRun = false)
+            bool twoWayFirstRun = false,
+            AppSettings? settings = null)
         {
+            // A schedule can bring settings of its own; anything else uses the user's.
+            settings ??= LoadSettingsOrNull();
+
             if (syncType == SyncType.TwoWay)
             {
                 return BuildTwoWayArguments(
                     $"{sourceRemote}:{sourcePath}",
                     $"{targetRemote}:{targetPath}",
                     dryRun,
-                    twoWayFirstRun);
+                    twoWayFirstRun,
+                    settings);
             }
 
             var commandVerb = syncType switch
@@ -1908,8 +1913,8 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("- /" + ReplacedFolderName + "/**");
             }
 
-            AppendSettingsArguments(arguments, syncType);
-            AppendBackupDirArgument(arguments, syncType, targetRemote, targetPath, backupFolderName);
+            AppendSettingsArguments(arguments, syncType, settings);
+            AppendBackupDirArgument(arguments, syncType, targetRemote, targetPath, backupFolderName, settings);
 
             return arguments;
         }
@@ -1928,7 +1933,8 @@ namespace DriveSync.Infrastructure.Services
             string firstPath,
             string secondPath,
             bool dryRun,
-            bool firstRun)
+            bool firstRun,
+            AppSettings? settings)
         {
             var arguments = new List<string> { "bisync", firstPath, secondPath };
 
@@ -1945,19 +1951,12 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("--resync");
             }
 
-            AppendTransportArguments(arguments);
+            AppendTransportArguments(arguments, settings);
 
-            AppSettings settings;
-            try
+            if (settings != null)
             {
-                settings = AppSettings.Load();
+                AppendFilterArguments(arguments, settings);
             }
-            catch (Exception)
-            {
-                return arguments;
-            }
-
-            AppendFilterArguments(arguments, settings);
 
             return arguments;
         }

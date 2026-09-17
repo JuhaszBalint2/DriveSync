@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using DriveSync.WPF;
 
 namespace DriveSync.Infrastructure.Services
 {
@@ -221,7 +222,8 @@ namespace DriveSync.Infrastructure.Services
             SyncType syncType,
             bool dryRun = false,
             string? backupFolderName = null,
-            bool twoWayFirstRun = false);
+            bool twoWayFirstRun = false,
+            AppSettings? settings = null);
 
         Task<string> SyncDirectories(
             string sourceRemote,

@@ -1755,6 +1755,9 @@ namespace DriveSync.WPF.ViewModels
                     SelectedSyncMode.Value == SyncType.TwoWay &&
                     RcloneService.NeedsTwoWayFirstRun(ex.Message))
                 {
+                    // Whatever was known about this pair no longer holds.
+                    SetTwoWayPairReady(CurrentTwoWayPair(), false);
+
                     // These two places have never been synced both ways together, so rclone
                     // has no record of how they looked last time and cannot tell a new file
                     // from a deleted one. The first run has to make them match, which means
@@ -1786,6 +1789,13 @@ namespace DriveSync.WPF.ViewModels
                         _syncCancellationTokenSource.Token,
                         dryRun: false,
                         twoWayFirstRun: true);
+                }
+
+                if (SelectedSyncMode.Value == SyncType.TwoWay)
+                {
+                    // Finished, so rclone now has a record of both sides and a schedule can
+                    // carry on from here.
+                    SetTwoWayPairReady(CurrentTwoWayPair(), true);
                 }
 
                 var historyItem = new SyncHistoryItem
@@ -1975,14 +1985,60 @@ namespace DriveSync.WPF.ViewModels
             }
         }
 
+        private string CurrentTwoWayPair() =>
+            AppSettings.TwoWayPair(SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath);
+
+        private bool TwoWayPairReady()
+        {
+            try
+            {
+                return AppSettings.Load().TwoWayBaselines.Contains(CurrentTwoWayPair());
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Writes down, or forgets, that a pair has a two way baseline.</summary>
+        private void SetTwoWayPairReady(string pair, bool ready)
+        {
+            try
+            {
+                var settings = AppSettings.Load();
+                var known = settings.TwoWayBaselines.Contains(pair);
+
+                if (ready == known)
+                {
+                    return;
+                }
+
+                if (ready)
+                {
+                    settings.TwoWayBaselines.Add(pair);
+                }
+                else
+                {
+                    settings.TwoWayBaselines.Remove(pair);
+                }
+
+                settings.Save();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not note the two way state of {Pair}", pair);
+            }
+        }
+
         [RelayCommand]
         private void ScheduleSync()
         {
             // A two way sync has to be run once with someone watching, because its first run
             // for a pair of places asks a question only a person can answer. Until that has
-            // happened there is nothing for an unattended run to build on, so it is not
-            // offered rather than being offered and failing at three in the morning.
-            if (SelectedSyncMode?.Value == SyncType.TwoWay)
+            // happened there is nothing for an unattended run to build on, so it is refused
+            // rather than offered and failing at three in the morning. After it, a schedule
+            // simply carries on from there.
+            if (SelectedSyncMode?.Value == SyncType.TwoWay && !TwoWayPairReady())
             {
                 ThemedMessageBox.Show(
                     LocalizationManager.Instance["TwoWayNotSchedulable"],

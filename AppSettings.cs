@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -67,6 +68,14 @@ namespace DriveSync.WPF
         // sync that keeps files makes a folder of its own, and on a cloud account those
         // folders count against the same quota as everything else. 0 keeps them for ever.
         public int KeepReplacedDays { get; set; } = 30;
+
+        // Pairs of places that have had their first two way sync, so a schedule may carry on
+        // from there. The first run needs the user's answer; later ones do not.
+        public List<string> TwoWayBaselines { get; set; } = new List<string>();
+
+        /// <summary>How a pair of places is written in <see cref="TwoWayBaselines"/>.</summary>
+        public static string TwoWayPair(string sourceRemote, string sourcePath, string targetRemote, string targetPath) =>
+            $"{sourceRemote}:{(sourcePath ?? string.Empty).Trim('/')}|{targetRemote}:{(targetPath ?? string.Empty).Trim('/')}";
 
         // Leave a file alone when the copy at the destination is the newer one.
         public bool NeverOverwriteNewer { get; set; } = false;
@@ -277,6 +286,7 @@ namespace DriveSync.WPF
             KeepReplacedDays = Math.Clamp(KeepReplacedDays, 0, 3650);
 
             // Array validations
+            TwoWayBaselines ??= new List<string>();
             ExcludedPaths ??= Array.Empty<string>();
             IncludedPaths ??= Array.Empty<string>();
         }

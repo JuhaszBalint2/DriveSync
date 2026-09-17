@@ -132,9 +132,13 @@ namespace DriveSync.WPF.Views
 
             AvailableSyncModes = new ObservableCollection<SyncModeOption>
             {
-                new SyncModeOption { DisplayName = "Mirror Sync", Value = SyncType.Mirror },
-                new SyncModeOption { DisplayName = "Backup (Copy)", Value = SyncType.Backup },
-                new SyncModeOption { DisplayName = "Move Files", Value = SyncType.Move }
+                // In the user's language, like the same choice on the main screen. These were
+                // English whatever the language, and two way syncing was missing entirely, so a
+                // schedule made from a two way choice quietly became a mirror.
+                new SyncModeOption { DisplayName = LocalizationManager.Instance["SyncModeOption1"], Value = SyncType.Mirror },
+                new SyncModeOption { DisplayName = LocalizationManager.Instance["SyncModeOption2"], Value = SyncType.Backup },
+                new SyncModeOption { DisplayName = LocalizationManager.Instance["SyncModeOption3"], Value = SyncType.Move },
+                new SyncModeOption { DisplayName = LocalizationManager.Instance["SyncModeOption4"], Value = SyncType.TwoWay }
             };
             SelectedSyncMode = AvailableSyncModes.FirstOrDefault(x => x.Value == initialSyncType)
                 ?? AvailableSyncModes.First();
@@ -148,6 +152,34 @@ namespace DriveSync.WPF.Views
             LoadTimeOptions();
 
             StartDatePicker.SelectedDate = DateTime.Today;
+
+            // A new schedule's own settings start as the application's, so ticking the box
+            // changes nothing until something is actually changed.
+            PrefillOwnSettings();
+        }
+
+        private void PrefillOwnSettings()
+        {
+            AppSettings settings;
+            try
+            {
+                settings = AppSettings.Load();
+            }
+            catch
+            {
+                settings = new AppSettings();
+            }
+
+            OwnKeepReplacedCheckBox.IsChecked = settings.BackupReplacedFiles;
+            OwnExcludedBox.Text = string.Join(", ", settings.ExcludedPaths);
+
+            var items = OwnMaxDeleteCombo.Items.OfType<ComboBoxItem>().ToList();
+            OwnMaxDeleteCombo.SelectedItem =
+                items.FirstOrDefault(i => (string)i.Tag == settings.MaxDeleteLimit.ToString(CultureInfo.InvariantCulture))
+                ?? items.Where(i => int.Parse((string)i.Tag, CultureInfo.InvariantCulture) >= settings.MaxDeleteLimit && (string)i.Tag != "0")
+                        .OrderBy(i => int.Parse((string)i.Tag, CultureInfo.InvariantCulture))
+                        .FirstOrDefault()
+                ?? items.First();
         }
 
         /// <summary>
@@ -509,6 +541,16 @@ namespace DriveSync.WPF.Views
                 }
                 var startBoundary = startDate.Date + startTime;
 
+                if (SelectedSyncMode.Value == SyncType.TwoWay && !HasTwoWayBaseline())
+                {
+                    ThemedMessageBox.Show(
+                        LocalizationManager.Instance["TwoWayNotSchedulable"],
+                        LocalizationManager.Instance["Error"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
                 using (TaskService ts = new TaskService())
                 {
                     string rclonePath = GetRclonePath();
@@ -523,6 +565,7 @@ namespace DriveSync.WPF.Views
                             SyncType.Mirror => "Mirror",
                             SyncType.Backup => "Backup",
                             SyncType.Move => "Move",
+                            SyncType.TwoWay => "TwoWay",
                             _ => "Sync"
                         };
 
@@ -803,6 +846,23 @@ namespace DriveSync.WPF.Views
             }
         }
         /// <summary>
+        /// Whether this pair of places has had its first two way sync, which only a person
+        /// can start because it needs an answer about which side is right.
+        /// </summary>
+        private bool HasTwoWayBaseline()
+        {
+            try
+            {
+                return AppSettings.Load().TwoWayBaselines.Contains(AppSettings.TwoWayPair(
+                    SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Everything the form is set to, as text.
         ///
         /// Written generically over the window's own named controls rather than field by
@@ -839,8 +899,19 @@ namespace DriveSync.WPF.Views
                             ? picker.SelectedDate.Value.ToString("O", CultureInfo.InvariantCulture)
                             : string.Empty;
                         break;
+
+                    case TextBox box:
+                        state["text:" + box.Name] = box.Text ?? string.Empty;
+                        break;
                 }
             }
+
+            // What a scheduled run reads, under names of its own rather than the names of
+            // controls, so rearranging the form cannot change what a schedule does.
+            state[ScheduledRun.OwnSettingsKey] = UseOwnSettingsCheckBox.IsChecked == true ? "1" : "0";
+            state[ScheduledRun.KeepReplacedKey] = OwnKeepReplacedCheckBox.IsChecked == true ? "1" : "0";
+            state[ScheduledRun.MaxDeleteKey] = (OwnMaxDeleteCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "100";
+            state[ScheduledRun.ExcludedKey] = string.Join(",", ScheduledRun.SplitList(OwnExcludedBox.Text));
 
             return JsonSerializer.Serialize(state);
         }
@@ -916,6 +987,10 @@ namespace DriveSync.WPF.Views
                         {
                             combo.SelectedIndex = at;
                         }
+                        break;
+
+                    case TextBox box when state.TryGetValue("text:" + box.Name, out var text):
+                        box.Text = text;
                         break;
 
                     case DatePicker picker when state.TryGetValue("date:" + picker.Name, out var date):

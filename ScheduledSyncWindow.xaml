@@ -1060,6 +1060,65 @@
                     </StackPanel>
                 </Grid>
             </TabItem>
+            <!-- What this schedule does differently from the application's settings. A nightly
+                 mirror and a weekly copy rarely want the same delete limit or exclusions. -->
+            <TabItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleOwnSettingsTab]}">
+                <Grid Margin="7">
+                    <Border Style="{StaticResource SectionCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleOwnSettingsSection]}"
+                                       Style="{StaticResource SectionHeaderStyle}"
+                                       Margin="0,0,0,3"/>
+                            <CheckBox x:Name="UseOwnSettingsCheckBox"
+                                      Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleUseOwnSettings]}"
+                                      FontSize="12"
+                                      Margin="0,0,0,3"
+                                      Style="{StaticResource ThemedCheckBoxStyle}"/>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleUseOwnSettingsHint]}"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Margin="24,0,0,10"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                            <StackPanel IsEnabled="{Binding IsChecked, ElementName=UseOwnSettingsCheckBox}">
+                                <CheckBox x:Name="OwnKeepReplacedCheckBox"
+                                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFiles]}"
+                                          FontSize="12"
+                                          Margin="0,0,0,8"
+                                          Style="{StaticResource ThemedCheckBoxStyle}"/>
+
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxDeleteLimit]}"
+                                           Style="{DynamicResource BodyTextStyle}"
+                                           FontSize="12"
+                                           Margin="0,0,0,3"/>
+                                <ComboBox x:Name="OwnMaxDeleteCombo"
+                                          Width="160"
+                                          Height="32"
+                                          HorizontalAlignment="Left"
+                                          Margin="0,0,0,10"
+                                          Style="{StaticResource CenteredComboBoxStyle}">
+                                    <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleNoDeleteLimit]}"/>
+                                    <ComboBoxItem Tag="10" Content="10"/>
+                                    <ComboBoxItem Tag="50" Content="50"/>
+                                    <ComboBoxItem Tag="100" Content="100"/>
+                                    <ComboBoxItem Tag="500" Content="500"/>
+                                    <ComboBoxItem Tag="1000" Content="1000"/>
+                                </ComboBox>
+
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPaths]}"
+                                           Style="{DynamicResource BodyTextStyle}"
+                                           FontSize="12"
+                                           Margin="0,0,0,3"/>
+                                <TextBox x:Name="OwnExcludedBox"
+                                         Height="32"
+                                         VerticalContentAlignment="Center"
+                                         ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPathsTooltip]}"
+                                         Style="{StaticResource ThemedTextBoxStyle}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
         </TabControl>
 
         <!-- ACTION BUTTONS -->

@@ -236,6 +236,11 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "RestoreOriginScheduled", "Came from {0} \u201c{1}\u201d \u00b7 schedule: {2}");
             SafeAddTranslation(englishTranslations, "TaskChooseFirst", "Choose a schedule first.");
             SafeAddTranslation(englishTranslations, "KeepReplacedFor", "Keep them for");
+            SafeAddTranslation(englishTranslations, "ScheduleOwnSettingsTab", "This schedule");
+            SafeAddTranslation(englishTranslations, "ScheduleOwnSettingsSection", "Settings for this schedule only");
+            SafeAddTranslation(englishTranslations, "ScheduleUseOwnSettings", "Use its own settings");
+            SafeAddTranslation(englishTranslations, "ScheduleUseOwnSettingsHint", "When ticked, these replace the application's settings for this schedule. Everything else, such as bandwidth, stays shared.");
+            SafeAddTranslation(englishTranslations, "ScheduleNoDeleteLimit", "No limit");
             SafeAddTranslation(englishTranslations, "KeepFor7Days", "7 days");
             SafeAddTranslation(englishTranslations, "KeepFor30Days", "30 days");
             SafeAddTranslation(englishTranslations, "KeepFor90Days", "90 days");
@@ -282,7 +287,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "ConsequenceTwoWay", "A file added, changed or deleted in either place will be added, changed or deleted in the other.");
             SafeAddTranslation(englishTranslations, "TwoWayFirstRunTitle", "First time for these two places");
             SafeAddTranslation(englishTranslations, "TwoWayFirstRunQuestion", "\"{0}\" and \"{1}\" have not been kept the same before, so there is no record of how they looked last time and no way to tell a new file from a deleted one.\n\nThe first run makes them match by taking everything found in either place, keeping the newer copy where both have changed. Nothing has been changed yet.\n\nGo ahead?");
-            SafeAddTranslation(englishTranslations, "TwoWayNotSchedulable", "Keeping two places the same cannot be scheduled yet. Its first run for a pair of places needs an answer from you, so run it here once; scheduling it will follow.");
+            SafeAddTranslation(englishTranslations, "TwoWayNotSchedulable", "These two places have not been kept the same yet. The first time needs an answer from you, so run it once here; after that it can be scheduled.");
             SafeAddTranslation(englishTranslations, "EditScheduleTitle", "Change this schedule");
             SafeAddTranslation(englishTranslations, "ScheduledTaskUpdatedSuccessfully", "The schedule \"{0}\" has been changed.");
             SafeAddTranslation(englishTranslations, "ScheduleNotEditable", "This schedule was made by an earlier version, which kept nothing to reopen it with. Delete it and make it again to be able to change it later.");
@@ -1038,6 +1043,11 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "RestoreOriginScheduled", "Eredeti hely: {0} „{1}” · ütemezés: {2}");
             SafeAddTranslation(hungarianTranslations, "TaskChooseFirst", "Előbb válasszon ki egy ütemezést.");
             SafeAddTranslation(hungarianTranslations, "KeepReplacedFor", "Megőrzés ideje");
+            SafeAddTranslation(hungarianTranslations, "ScheduleOwnSettingsTab", "Ez az ütemezés");
+            SafeAddTranslation(hungarianTranslations, "ScheduleOwnSettingsSection", "Csak ehhez az ütemezéshez tartozó beállítások");
+            SafeAddTranslation(hungarianTranslations, "ScheduleUseOwnSettings", "Saját beállítások használata");
+            SafeAddTranslation(hungarianTranslations, "ScheduleUseOwnSettingsHint", "Ha be van jelölve, ezek lépnek az alkalmazás beállításai helyébe ennél az ütemezésnél. Minden más, például a sávszélesség, közös marad.");
+            SafeAddTranslation(hungarianTranslations, "ScheduleNoDeleteLimit", "Nincs korlát");
             SafeAddTranslation(hungarianTranslations, "KeepFor7Days", "7 nap");
             SafeAddTranslation(hungarianTranslations, "KeepFor30Days", "30 nap");
             SafeAddTranslation(hungarianTranslations, "KeepFor90Days", "90 nap");
@@ -1084,7 +1094,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "ConsequenceTwoWay", "Ami az egyik helyen bekerül, módosul vagy törlődik, az a másikon is bekerül, módosul vagy törlődik.");
             SafeAddTranslation(hungarianTranslations, "TwoWayFirstRunTitle", "Első alkalom ezzel a két hellyel");
             SafeAddTranslation(hungarianTranslations, "TwoWayFirstRunQuestion", "A(z) \"{0}\" és a(z) \"{1}\" még nem volt azonos tartalomra hozva, így nincs feljegyzés arról, hogyan néztek ki korábban, és nem lehet megkülönböztetni az új fájlt a töröltől.\n\nAz első futás úgy teszi azonossá őket, hogy mindent megtart, ami bármelyik helyen megvan, és ahol mindkettő módosult, az újabbat tartja meg. Eddig semmi nem változott.\n\nFolytatja?");
-            SafeAddTranslation(hungarianTranslations, "TwoWayNotSchedulable", "A két hely azonos tartalomra hozása egyelőre nem ütemezhető. Az első futásához az Ön válasza kell, ezért futtassa itt egyszer; az ütemezés ezután következhet.");
+            SafeAddTranslation(hungarianTranslations, "TwoWayNotSchedulable", "Ezt a két helyet még nem hozta azonos tartalomra. Az első alkalomhoz az Ön válasza kell, ezért futtassa itt egyszer; utána ütemezhető.");
             SafeAddTranslation(hungarianTranslations, "EditScheduleTitle", "Ütemezés módosítása");
             SafeAddTranslation(hungarianTranslations, "ScheduledTaskUpdatedSuccessfully", "A(z) \"{0}\" ütemezés módosítva.");
             SafeAddTranslation(hungarianTranslations, "ScheduleNotEditable", "Ezt az ütemezést egy korábbi verzió készítette, amely nem őrzött meg semmit az újranyitásához. Törölje és hozza létre újra, hogy később módosítható legyen.");

@@ -104,6 +104,54 @@ namespace DriveSync.WPF.Services
             }
         }
 
+        /// <summary>Stored key: the schedule uses settings of its own.</summary>
+        public const string OwnSettingsKey = "own";
+        public const string KeepReplacedKey = "keepReplaced";
+        public const string MaxDeleteKey = "maxDelete";
+        public const string ExcludedKey = "excluded";
+
+        /// <summary>
+        /// The settings a run uses: the user's, with the schedule's own choices laid over them
+        /// when the schedule has its own. Only the three a schedule can differ in are taken
+        /// from it; everything else, how many transfers or how much bandwidth, stays shared.
+        /// </summary>
+        public static AppSettings SettingsFor(IReadOnlyDictionary<string, string> state)
+        {
+            var settings = AppSettings.Load();
+
+            if (state == null ||
+                !state.TryGetValue(OwnSettingsKey, out var own) || own != "1")
+            {
+                return settings;
+            }
+
+            if (state.TryGetValue(KeepReplacedKey, out var keep))
+            {
+                settings.BackupReplacedFiles = keep == "1";
+            }
+
+            if (state.TryGetValue(MaxDeleteKey, out var limit) &&
+                int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max) && max >= 0)
+            {
+                settings.MaxDeleteLimit = max;
+            }
+
+            if (state.TryGetValue(ExcludedKey, out var excluded))
+            {
+                settings.ExcludedPaths = SplitList(excluded);
+            }
+
+            return settings;
+        }
+
+        /// <summary>A comma separated list, as typed on the form.</summary>
+        public static string[] SplitList(string text) =>
+            (text ?? string.Empty)
+                .Split(',')
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0)
+                .ToArray();
+
         /// <summary>Carries out one run of a schedule and returns the exit code for Windows.</summary>
         public static async Task<int> RunAsync(string taskName, IRcloneService rcloneService, ILogger logger)
         {
@@ -138,10 +186,13 @@ namespace DriveSync.WPF.Services
                 // the same way a sync started from the window names its folder.
                 var folder = DateTime.Now.ToString(RcloneService.RunFolderFormat, CultureInfo.InvariantCulture);
 
+                var runSettings = SettingsFor(settings);
+
                 var arguments = rcloneService.BuildSyncArguments(
                     source, sourcePath, target, targetPath, syncType,
                     dryRun: false,
-                    backupFolderName: folder).ToList();
+                    backupFolderName: folder,
+                    settings: runSettings).ToList();
 
                 // Written before rclone starts, and with the destination as it is now: a
                 // schedule whose folder has since been changed files each run under the place
