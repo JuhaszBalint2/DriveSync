@@ -56,6 +56,25 @@ namespace DriveSync.Infrastructure.Services
         Task DeleteEntry(string remote, string path, bool isDirectory, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Writes down where a sync is writing, when that sync keeps what it replaces, so the
+        /// kept files can later be put back in the right place. Never throws: a record that
+        /// cannot be written must not stop the sync it describes.
+        /// </summary>
+        Task RecordKeptDestination(
+            IReadOnlyList<string> syncArguments,
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType);
+
+        /// <summary>The record for one folder of kept files, or null if there is none.</summary>
+        Task<KeptRecord?> ReadKeptRecord(
+            string remote,
+            string folderName,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Copies kept files back into the folder they were taken from, moving whatever they
         /// replace aside first so that the restore can itself be undone.
         /// </summary>

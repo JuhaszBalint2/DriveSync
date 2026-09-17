@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -169,6 +169,15 @@ namespace DriveSync.WPF.Services
 
             // Keeps the name, the triggers and every other setting exactly as they were.
             task.RegisterChanges();
+
+            // Schedules from before records were kept have none; this one now does.
+            _ = rcloneService.RecordKeptDestination(
+                arguments,
+                transfer.Value.SourceRemote,
+                transfer.Value.SourcePath,
+                transfer.Value.TargetRemote,
+                transfer.Value.TargetPath,
+                transfer.Value.SyncType);
 
             logger?.LogInformation("{Task} now starts rclone directly", task.Name);
 

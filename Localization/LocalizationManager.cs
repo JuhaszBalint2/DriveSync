@@ -231,6 +231,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "RestorePointBeforeRestore", "Before the restore of {0}");
             SafeAddTranslation(englishTranslations, "RestorePointSchedule", "Schedule: {0}");
             SafeAddTranslation(englishTranslations, "RestoreFailed", "The restore did not finish: {0}");
+            SafeAddTranslation(englishTranslations, "RestoreOrigin", "Came from {0} \u201c{1}\u201d");
+            SafeAddTranslation(englishTranslations, "RestoreOriginUnknown", "Where these came from was not recorded");
+            SafeAddTranslation(englishTranslations, "RestoreOriginShared", "Older daily folder: may hold files from several syncs, and where they came from was not recorded");
+            SafeAddTranslation(englishTranslations, "RestoreConfirmKnown", "Put the files kept under \u201c{0}\u201d back where they came from, {1} \u201c{2}\u201d?\n\nWhere a file of the same name is already there, its current version is first moved aside into a restore point of its own, so this can be undone from this window.\n\nYes puts them back there. No lets you choose a different folder.");
             SafeAddTranslation(englishTranslations, "NewFolderAction", "New folder");
             SafeAddTranslation(englishTranslations, "NewFolderTitle", "Name the new folder");
             SafeAddTranslation(englishTranslations, "NewFolderCreate", "Create");
@@ -295,7 +299,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "SpaceUsedOnly", "{0} used");
             SafeAddTranslation(englishTranslations, "NavRestore", "Restore");
             SafeAddTranslation(englishTranslations, "RestoreTitle", "Restore replaced files");
-            SafeAddTranslation(englishTranslations, "RestoreLede", "When a sync replaces or removes a file and you asked for replaced files to be kept, the old version is set aside here by the day it happened.");
+            SafeAddTranslation(englishTranslations, "RestoreLede", "When a sync replaces or removes a file and you asked for replaced files to be kept, the old version is set aside here, one entry for each sync, together with where it came from.");
             SafeAddTranslation(englishTranslations, "RestoreWhichStorage", "Which storage location");
             SafeAddTranslation(englishTranslations, "RestoreLooking", "Looking for kept files...");
             SafeAddTranslation(englishTranslations, "RestoreDaysFound", "{0} day(s) with kept files.");
@@ -1012,6 +1016,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "RestorePointBeforeRestore", "Visszaállítás előtt, {0}");
             SafeAddTranslation(hungarianTranslations, "RestorePointSchedule", "Ütemezés: {0}");
             SafeAddTranslation(hungarianTranslations, "RestoreFailed", "A visszaállítás nem fejeződött be: {0}");
+            SafeAddTranslation(hungarianTranslations, "RestoreOrigin", "Eredeti hely: {0} „{1}”");
+            SafeAddTranslation(hungarianTranslations, "RestoreOriginUnknown", "Az eredeti hely nincs feljegyezve");
+            SafeAddTranslation(hungarianTranslations, "RestoreOriginShared", "Régebbi napi mappa: több szinkronizálás fájljai is lehetnek benne, és az eredeti helyük nincs feljegyezve");
+            SafeAddTranslation(hungarianTranslations, "RestoreConfirmKnown", "Visszateszi a(z) „{0}” alatt megőrzött fájlokat oda, ahonnan származnak: {1} „{2}”?\n\nAhol már van azonos nevű fájl, annak mostani változata előbb félrekerül egy saját visszaállítási pontba, így ez is visszavonható ebből az ablakból.\n\nIgen: oda kerülnek vissza. Nem: másik mappát választhat.");
             SafeAddTranslation(hungarianTranslations, "NewFolderAction", "Új mappa");
             SafeAddTranslation(hungarianTranslations, "NewFolderTitle", "Az új mappa neve");
             SafeAddTranslation(hungarianTranslations, "NewFolderCreate", "Létrehozás");
@@ -1076,7 +1084,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "SpaceUsedOnly", "{0} felhasználva");
             SafeAddTranslation(hungarianTranslations, "NavRestore", "Visszaállítás");
             SafeAddTranslation(hungarianTranslations, "RestoreTitle", "Lecserélt fájlok visszaállítása");
-            SafeAddTranslation(hungarianTranslations, "RestoreLede", "Ha egy szinkronizálás lecserél vagy töröl egy fájlt, és kérte a lecserélt fájlok megőrzését, a régi változat ide kerül, a művelet napja szerint.");
+            SafeAddTranslation(hungarianTranslations, "RestoreLede", "Ha egy szinkronizálás lecserél vagy töröl egy fájlt, és kérte a lecserélt fájlok megőrzését, a régi változat ide kerül, szinkronizálásonként külön, az eredeti helyével együtt.");
             SafeAddTranslation(hungarianTranslations, "RestoreWhichStorage", "Melyik tárhely");
             SafeAddTranslation(hungarianTranslations, "RestoreLooking", "Megőrzött fájlok keresése...");
             SafeAddTranslation(hungarianTranslations, "RestoreDaysFound", "{0} nap, amelyen megőrzött fájlok vannak.");

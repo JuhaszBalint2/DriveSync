@@ -795,6 +795,19 @@ namespace DriveSync.WPF.Views
 
                     _logger.LogInformation($"Task {taskName} written successfully");
 
+                    // A scheduled run is started by Windows, with nothing of this application
+                    // there to say where its kept files belong, so that is written down now,
+                    // while the schedule is being made. Its folder is named after the schedule
+                    // and every run of it writes to the same place, so one record serves them
+                    // all; changing the schedule writes it again.
+                    _ = _rcloneService.RecordKeptDestination(
+                        arguments,
+                        SelectedSourceRemote,
+                        SourcePath.TrimStart('/'),
+                        SelectedTargetRemote,
+                        TargetPath.TrimStart('/'),
+                        SelectedSyncMode.Value);
+
                     ThemedMessageBox.Show(
                         string.Format(
                             LocalizationManager.Instance[_editingTask == null

@@ -103,4 +103,29 @@ namespace DriveSync.Infrastructure.Services
         /// <summary>How many files were moved there.</summary>
         public int SetAsideFiles { get; set; }
     }
+
+    /// <summary>
+    /// Where the files in one folder of kept files came from.
+    ///
+    /// Written beside the kept folders, on the storage itself, so it goes wherever the files
+    /// go: it survives reinstalling the application, and it exists for scheduled runs, which
+    /// Windows starts without the application being there to remember anything.
+    /// </summary>
+    public sealed class KeptRecord
+    {
+        /// <summary>The location the sync was writing to, which is where the files belong.</summary>
+        public string DestinationRemote { get; set; } = string.Empty;
+
+        /// <summary>The folder within that location.</summary>
+        public string DestinationPath { get; set; } = string.Empty;
+
+        public string SourceRemote { get; set; } = string.Empty;
+
+        public string SourcePath { get; set; } = string.Empty;
+
+        /// <summary>What wrote the folder: a sync mode, or a restore.</summary>
+        public string Mode { get; set; } = string.Empty;
+
+        public DateTime Created { get; set; }
+    }
 }

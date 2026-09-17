@@ -63,11 +63,19 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Label}"
-                                           TextTrimming="CharacterEllipsis"
-                                           FontSize="13.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Label}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="{Binding OriginText}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="11.5"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Visibility="{Binding OriginText, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                                </StackPanel>
                                 <TextBlock Grid.Column="1"
                                            Text="{Binding Summary}"
                                            FontSize="12"

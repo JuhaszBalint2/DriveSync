@@ -30,9 +30,18 @@ namespace DriveSync.WPF.Views
             Path = path;
 
             if (DateTime.TryParseExact(
-                    name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    name, RcloneService.RunFolderFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var started))
             {
                 IsDated = true;
+                Label = started.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            }
+            else if (DateTime.TryParseExact(
+                    name, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            {
+                // A folder from before each run had its own: it may hold the files of several
+                // syncs, and nothing says where any of them came from.
+                IsDated = true;
+                IsSharedDay = true;
                 Label = name;
             }
             else if (name.EndsWith(RcloneService.BeforeRestoreSuffix, StringComparison.Ordinal) &&
@@ -72,8 +81,43 @@ namespace DriveSync.WPF.Views
         /// </summary>
         public bool IsDated { get; }
 
+        /// <summary>A day's folder from an earlier version, shared by every sync that day.</summary>
+        public bool IsSharedDay { get; }
+
         [ObservableProperty]
         private string summary = string.Empty;
+
+        /// <summary>Where these files came from, once the record has been read.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(OriginText))]
+        private KeptRecord? record;
+
+        /// <summary>True once the record has been looked for, found or not.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(OriginText))]
+        private bool recordLooked;
+
+        /// <summary>Where the files came from, in words, shown under the folder's name.</summary>
+        public string OriginText
+        {
+            get
+            {
+                if (Record != null && !string.IsNullOrEmpty(Record.DestinationPath))
+                {
+                    return string.Format(
+                        LocalizationManager.Instance["RestoreOrigin"],
+                        Record.DestinationRemote,
+                        Record.DestinationPath);
+                }
+
+                if (!RecordLooked)
+                {
+                    return string.Empty;
+                }
+
+                return LocalizationManager.Instance[IsSharedDay ? "RestoreOriginShared" : "RestoreOriginUnknown"];
+            }
+        }
     }
 
     /// <summary>
@@ -276,7 +320,7 @@ namespace DriveSync.WPF.Views
                 }
 
                 var folders = entries
-                    .Where(e => e.IsDir)
+                    .Where(e => e.IsDir && !e.Name.StartsWith(".", StringComparison.Ordinal))
                     .Select(e => new RestoreDay(e.Name, $"{RcloneService.ReplacedFolderName}/{e.Name}"))
                     .ToList();
 
@@ -349,6 +393,20 @@ namespace DriveSync.WPF.Views
 
                 try
                 {
+                    day.Record = await _rcloneService.ReadKeptRecord(remote, day.Name, CancellationToken.None);
+                }
+                finally
+                {
+                    day.RecordLooked = true;
+                }
+
+                if (round != _listRound || _closed)
+                {
+                    return;
+                }
+
+                try
+                {
                     var usage = await _rcloneService.GetFolderUsage(remote, day.Path, CancellationToken.None);
 
                     day.Summary = string.Format(
@@ -383,31 +441,8 @@ namespace DriveSync.WPF.Views
             // catch what it throws, and opening the folder browser is more than it looks.
             try
             {
-                var destination = ChooseDestination(remote);
+                var destination = await ChooseRecordedOrOtherDestination(day, remote);
                 if (destination == null)
-                {
-                    return;
-                }
-
-                if (IsInsideKeptFiles(destination))
-                {
-                    ThemedMessageBox.Show(
-                        LocalizationManager.Instance["RestoreIntoKeptFolder"],
-                        LocalizationManager.Instance["RestoreTitle"],
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                    return;
-                }
-
-                var answer = ThemedMessageBox.Show(
-                    string.Format(
-                        LocalizationManager.Instance["RestoreConfirm"],
-                        day.Label, remote, destination),
-                    LocalizationManager.Instance["RestoreTitle"],
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (answer != MessageBoxResult.Yes)
                 {
                     return;
                 }
@@ -463,6 +498,76 @@ namespace DriveSync.WPF.Views
                 _restoreCancellation?.Dispose();
                 _restoreCancellation = null;
             }
+        }
+
+        /// <summary>
+        /// Where to put the files back, with the question that goes with it already asked.
+        ///
+        /// When the folder says where its files came from, that place is offered outright,
+        /// with the option of choosing another. Otherwise the user picks a folder, which is all
+        /// that was possible before each sync recorded where it was writing. Null means the
+        /// user stopped.
+        /// </summary>
+        private async Task<string?> ChooseRecordedOrOtherDestination(RestoreDay day, string remote)
+        {
+            var record = day.Record;
+
+            if (record == null && !day.RecordLooked)
+            {
+                // Pressed before the list finished reading the records; read this one now
+                // rather than ask the user something the application could have known.
+                record = await _rcloneService.ReadKeptRecord(remote, day.Name, CancellationToken.None);
+            }
+
+            if (record != null &&
+                !string.IsNullOrEmpty(record.DestinationPath) &&
+                string.Equals(record.DestinationRemote, remote, StringComparison.Ordinal) &&
+                !IsInsideKeptFiles(record.DestinationPath))
+            {
+                var known = ThemedMessageBox.Show(
+                    string.Format(
+                        LocalizationManager.Instance["RestoreConfirmKnown"],
+                        day.Label, remote, record.DestinationPath),
+                    LocalizationManager.Instance["RestoreTitle"],
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Question);
+
+                if (known == MessageBoxResult.Yes)
+                {
+                    return record.DestinationPath;
+                }
+
+                if (known != MessageBoxResult.No)
+                {
+                    return null;
+                }
+            }
+
+            var chosen = ChooseDestination(remote);
+            if (chosen == null)
+            {
+                return null;
+            }
+
+            if (IsInsideKeptFiles(chosen))
+            {
+                ThemedMessageBox.Show(
+                    LocalizationManager.Instance["RestoreIntoKeptFolder"],
+                    LocalizationManager.Instance["RestoreTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return null;
+            }
+
+            return ThemedMessageBox.Show(
+                       string.Format(
+                           LocalizationManager.Instance["RestoreConfirm"],
+                           day.Label, remote, chosen),
+                       LocalizationManager.Instance["RestoreTitle"],
+                       MessageBoxButton.YesNo,
+                       MessageBoxImage.Question) == MessageBoxResult.Yes
+                ? chosen
+                : null;
         }
 
         /// <summary>
