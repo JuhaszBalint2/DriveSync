@@ -41,7 +41,8 @@ namespace DriveSync.WPF.Views
             IEnumerable<string> existingRemotes,
             string? editingRemote = null,
             string? editingType = null,
-            string? editingKey = null)
+            string? editingKey = null,
+            RemoteTypeDefinition? builtDefinition = null)
         {
             InitializeComponent();
             DataContext = this;
@@ -50,7 +51,18 @@ namespace DriveSync.WPF.Views
             _existingRemotes = existingRemotes.ToArray();
             _editingRemote = editingRemote;
 
-            foreach (var definition in RemoteDefinitions.All)
+            // A form built from rclone's description stands alone: it is the only one that
+            // fits a kind of storage this application has no form of its own for.
+            var offered = builtDefinition != null
+                ? new[] { builtDefinition }
+                : RemoteDefinitions.All;
+
+            if (builtDefinition != null)
+            {
+                editingKey = builtDefinition.Id;
+            }
+
+            foreach (var definition in offered)
             {
                 // When changing a location, only the form that belongs to it makes sense.
                 // Matched on the key rather than the backend name, because a folder on this
@@ -65,7 +77,7 @@ namespace DriveSync.WPF.Views
 
                 TypeCombo.Items.Add(new ComboBoxItem
                 {
-                    Content = LocalizationManager.Instance[definition.LabelKey],
+                    Content = LabelOf(definition),
                     Tag = definition
                 });
             }
@@ -80,6 +92,16 @@ namespace DriveSync.WPF.Views
                 Loaded += async (_, _) => await LoadExistingAsync();
             }
         }
+
+        private static string LabelOf(RemoteTypeDefinition definition) =>
+            string.IsNullOrEmpty(definition.LabelKey)
+                ? definition.Label
+                : LocalizationManager.Instance[definition.LabelKey];
+
+        private static string LabelOf(RemoteFieldDefinition field) =>
+            string.IsNullOrEmpty(field.LabelKey)
+                ? field.Label
+                : LocalizationManager.Instance[field.LabelKey];
 
         /// <summary>Pre-fills the form with what the remote is set to today.</summary>
         private async Task LoadExistingAsync()
@@ -137,7 +159,9 @@ namespace DriveSync.WPF.Views
                 return;
             }
 
-            DescriptionText.Text = LocalizationManager.Instance[definition.DescriptionKey];
+            DescriptionText.Text = string.IsNullOrEmpty(definition.DescriptionKey)
+                ? definition.Description
+                : LocalizationManager.Instance[definition.DescriptionKey];
 
             // Every remote needs a name, whatever its type. Renaming in place is not
             // something rclone supports, so the name is fixed while editing.
@@ -165,11 +189,10 @@ namespace DriveSync.WPF.Views
                 _inputs[field.Key] = input;
 
                 var hint = string.IsNullOrEmpty(field.HintKey)
-                    ? string.Empty
+                    ? field.Hint
                     : LocalizationManager.Instance[field.HintKey];
 
-                FieldsPanel.Children.Add(BuildRow(
-                    LocalizationManager.Instance[field.LabelKey], input, hint, field));
+                FieldsPanel.Children.Add(BuildRow(LabelOf(field), input, hint, field));
             }
         }
 
@@ -288,7 +311,9 @@ namespace DriveSync.WPF.Views
                     {
                         var label = i < field.ChoiceLabelKeys.Length
                             ? LocalizationManager.Instance[field.ChoiceLabelKeys[i]]
-                            : field.Choices[i];
+                            : i < field.ChoiceLabels.Length
+                                ? field.ChoiceLabels[i]
+                                : field.Choices[i];
                         combo.Items.Add(new ComboBoxItem { Content = label, Tag = field.Choices[i] });
                     }
 
@@ -616,11 +641,17 @@ namespace DriveSync.WPF.Views
             {
                 var value = ReadValue(field);
 
-                if (field.Required && string.IsNullOrWhiteSpace(value))
+                // An empty password while editing keeps the stored one, so it only counts as
+                // missing when nothing is stored.
+                var keepsStoredPassword =
+                    _editingRemote != null &&
+                    field.Kind == RemoteFieldKind.Password &&
+                    _existingSettings.ContainsKey(field.Key);
+
+                if (field.Required && string.IsNullOrWhiteSpace(value) && !keepsStoredPassword)
                 {
                     ErrorMessage = string.Format(
-                        LocalizationManager.Instance["FieldRequired"],
-                        LocalizationManager.Instance[field.LabelKey]);
+                        LocalizationManager.Instance["FieldRequired"], LabelOf(field));
                     return;
                 }
 

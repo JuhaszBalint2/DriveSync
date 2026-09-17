@@ -135,6 +135,12 @@ namespace DriveSync.Infrastructure.Services
             bool move,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// The settings rclone knows for a storage type, or null when rclone does not know
+        /// the type at all.
+        /// </summary>
+        Task<IReadOnlyList<BackendOption>?> GetBackendOptions(string type, CancellationToken cancellationToken = default);
+
         /// <summary>Gives an entry a new name, leaving it where it is.</summary>
         Task RenameEntry(string remote, string path, string newName, CancellationToken cancellationToken = default);
 

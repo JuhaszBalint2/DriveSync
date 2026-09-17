@@ -1,4 +1,6 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
+using DriveSync.WPF.Localization;
 
 namespace DriveSync.WPF.Services
 {
@@ -32,6 +34,19 @@ namespace DriveSync.WPF.Services
         public string Key { get; set; } = string.Empty;
 
         public string LabelKey { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Wording used as it is, for fields built from rclone's own description, which has
+        /// no translation keys. Used only when there is no <see cref="LabelKey"/>.
+        /// </summary>
+        public string Label { get; set; } = string.Empty;
+
+        /// <summary>Hint used as it is, when there is no <see cref="HintKey"/>.</summary>
+        public string Hint { get; set; } = string.Empty;
+
+        /// <summary>Choice wording used as it is, when there are no choice keys.</summary>
+        public string[] ChoiceLabels { get; set; } = System.Array.Empty<string>();
+
         public RemoteFieldKind Kind { get; set; } = RemoteFieldKind.Text;
         public string DefaultValue { get; set; } = string.Empty;
         public bool Required { get; set; }
@@ -67,6 +82,11 @@ namespace DriveSync.WPF.Services
 
         public string LabelKey { get; set; } = string.Empty;
         public string DescriptionKey { get; set; } = string.Empty;
+
+        /// <summary>Wording used as it is, for a form built from rclone's description.</summary>
+        public string Label { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+
         public RemoteFieldDefinition[] Fields { get; set; } = System.Array.Empty<RemoteFieldDefinition>();
 
         /// <summary>
@@ -108,6 +128,153 @@ namespace DriveSync.WPF.Services
             // "C:\..." or "\\server\share", as against "OneDrive:Photos".
             return (target.Length > 2 && target[1] == ':' && (target[2] == '\\' || target[2] == '/'))
                    || target.StartsWith("\\\\", System.StringComparison.Ordinal);
+        }
+
+        /// <summary>Kinds of storage that have nothing to set, so no form is offered.</summary>
+        private static readonly HashSet<string> NothingToSet =
+            new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "local", "memory" };
+
+        /// <summary>
+        /// Whether a location of this kind can be edited here: with a form of this
+        /// application's own, or else with one built from rclone's description.
+        /// </summary>
+        public static bool CanEdit(string type) =>
+            !string.IsNullOrWhiteSpace(type) && !NothingToSet.Contains(type);
+
+        /// <summary>
+        /// A form for a kind of storage this application has no form of its own for, built
+        /// from rclone's description of it.
+        ///
+        /// It shows the settings rclone lists as the ordinary ones, and any other setting that
+        /// already holds a value, so nothing stored is hidden. A password starts empty and an
+        /// empty one is left as it was. Nothing is prefilled with rclone's default, and a
+        /// choice starts on "default" unless a value is stored, so opening the form and
+        /// saving it writes nothing that was not already there. The wording is rclone's, and
+        /// so English: rclone is not translated.
+        /// </summary>
+        public static RemoteTypeDefinition FromBackend(
+            string type,
+            IReadOnlyList<Infrastructure.Services.BackendOption> options,
+            IReadOnlyDictionary<string, string> stored)
+        {
+            var fields = new List<RemoteFieldDefinition>();
+
+            foreach (var option in options)
+            {
+                var hasValue = stored != null && stored.ContainsKey(option.Name);
+
+                if (option.Name == "token" || option.Name.StartsWith("config_", System.StringComparison.Ordinal))
+                {
+                    // Managed by signing in, never typed.
+                    continue;
+                }
+
+                if (!hasValue && (option.Advanced || option.Hidden))
+                {
+                    continue;
+                }
+
+                var help = FirstSentence(option.Help);
+                var hint = help;
+                if (!string.IsNullOrEmpty(option.DefaultText) && !option.IsPassword)
+                {
+                    hint = Join(hint, string.Format(
+                        LocalizationManager.Instance["BackendDefaultHint"], option.DefaultText));
+                }
+
+                var field = new RemoteFieldDefinition
+                {
+                    Key = option.Name,
+                    Label = Humanise(option.Name),
+                    // Required only where rclone says so and there is nothing stored: an empty
+                    // password when editing means "keep the one there is".
+                    Required = option.Required && !hasValue
+                };
+
+                if (option.IsPassword || (option.Sensitive && LooksSecret(option.Name)))
+                {
+                    field.Kind = RemoteFieldKind.Password;
+                    field.Hint = help;
+                }
+                else if (string.Equals(option.Type, "bool", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    field.Kind = RemoteFieldKind.Choice;
+                    field.Choices = new[] { string.Empty, "true", "false" };
+                    field.ChoiceLabels = new[]
+                    {
+                        DefaultChoice(option.DefaultText),
+                        LocalizationManager.Instance["Yes"],
+                        LocalizationManager.Instance["No"]
+                    };
+                    field.Hint = help;
+                }
+                else if (option.Exclusive && option.Examples.Count > 0)
+                {
+                    field.Kind = RemoteFieldKind.Choice;
+                    field.Choices = new[] { string.Empty }
+                        .Concat(option.Examples.Select(e => e.Key)).ToArray();
+                    field.ChoiceLabels = new[] { DefaultChoice(option.DefaultText) }
+                        .Concat(option.Examples.Select(e =>
+                            string.IsNullOrWhiteSpace(e.Value) ? e.Key : e.Key + " - " + FirstSentence(e.Value)))
+                        .ToArray();
+                    field.Hint = help;
+                }
+                else
+                {
+                    field.Kind = RemoteFieldKind.Text;
+                    if (option.Examples.Count > 0)
+                    {
+                        hint = Join(hint, string.Format(
+                            LocalizationManager.Instance["BackendExamplesHint"],
+                            string.Join(", ", option.Examples.Select(e => e.Key).Where(k => k.Length > 0).Take(4))));
+                    }
+                    field.Hint = hint;
+                }
+
+                fields.Add(field);
+            }
+
+            return new RemoteTypeDefinition
+            {
+                Type = type,
+                Key = "backend:" + type,
+                Label = string.Format(LocalizationManager.Instance["RemoteTypeGeneric"], type),
+                Description = LocalizationManager.Instance["RemoteTypeGenericDescription"],
+                Fields = fields.ToArray()
+            };
+        }
+
+        /// <summary>
+        /// Whether a setting rclone calls sensitive is also secret. rclone uses "sensitive"
+        /// for anything it keeps out of logs, which includes server addresses and user names;
+        /// hiding those behind dots would only stop people seeing their own settings.
+        /// </summary>
+        private static bool LooksSecret(string name)
+        {
+            var lower = (name ?? string.Empty).ToLowerInvariant();
+            return lower.Contains("key") || lower.Contains("secret") ||
+                   lower.Contains("token") || lower.Contains("pass");
+        }
+
+        private static string DefaultChoice(string defaultText) =>
+            string.IsNullOrEmpty(defaultText)
+                ? LocalizationManager.Instance["BackendDefaultChoiceEmpty"]
+                : string.Format(LocalizationManager.Instance["BackendDefaultChoice"], defaultText);
+
+        private static string FirstSentence(string text)
+        {
+            var line = (text ?? string.Empty).Split('\n').FirstOrDefault()?.Trim() ?? string.Empty;
+            return line.Length > 160 ? line.Substring(0, 157) + "..." : line;
+        }
+
+        private static string Join(string first, string second) =>
+            string.IsNullOrEmpty(first) ? second : first + " " + second;
+
+        /// <summary>"access_key_id" reads as "Access key id".</summary>
+        private static string Humanise(string name)
+        {
+            var words = (name ?? string.Empty).Replace('_', ' ').Trim();
+            return words.Length == 0 ? name ?? string.Empty : char.ToUpperInvariant(words[0]) + words.Substring(1);
         }
 
         /// <summary>Which form edits this location.</summary>

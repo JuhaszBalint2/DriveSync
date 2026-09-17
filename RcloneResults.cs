@@ -153,4 +153,36 @@ namespace DriveSync.Infrastructure.Services
 
         public DateTimeOffset? SecondModified { get; set; }
     }
+
+    /// <summary>One setting of an rclone storage type, as rclone itself describes it.</summary>
+    public sealed class BackendOption
+    {
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>rclone's own explanation. English only: rclone is not translated.</summary>
+        public string Help { get; set; } = string.Empty;
+
+        public bool Required { get; set; }
+
+        /// <summary>Stored obscured by rclone, so never shown back.</summary>
+        public bool IsPassword { get; set; }
+
+        /// <summary>Private, though stored as typed: keys, tokens and the like.</summary>
+        public bool Sensitive { get; set; }
+
+        public bool Advanced { get; set; }
+
+        public bool Hidden { get; set; }
+
+        /// <summary>rclone's name for the kind of value: string, bool, int, SizeSuffix...</summary>
+        public string Type { get; set; } = string.Empty;
+
+        public string DefaultText { get; set; } = string.Empty;
+
+        /// <summary>Suggested values, with rclone's explanation of each.</summary>
+        public List<KeyValuePair<string, string>> Examples { get; set; } = new List<KeyValuePair<string, string>>();
+
+        /// <summary>True when only the suggested values are allowed.</summary>
+        public bool Exclusive { get; set; }
+    }
 }

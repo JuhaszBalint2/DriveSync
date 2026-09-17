@@ -323,6 +323,122 @@ namespace DriveSync.Infrastructure.Services
             await ExecuteCommand(arguments, cancellationToken);
         }
 
+        // rclone's description of every storage type it supports. It does not change while
+        // the application runs, and reading it takes a noticeable moment, so it is read once.
+        private static Dictionary<string, List<BackendOption>>? _backendOptions;
+        private static readonly SemaphoreSlim BackendOptionsGate = new SemaphoreSlim(1, 1);
+
+        /// <summary>
+        /// The settings of a storage type, from rclone's own description of it.
+        ///
+        /// This is what lets a location of a kind this application has no form for be edited
+        /// all the same: rclone knows the name of every setting, what it means, whether it is
+        /// a password and which values it accepts, for every type it supports.
+        /// </summary>
+        public async Task<IReadOnlyList<BackendOption>?> GetBackendOptions(
+            string type, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                return null;
+            }
+
+            await BackendOptionsGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_backendOptions == null)
+                {
+                    var json = await ExecuteCommand(new[] { "config", "providers" }, cancellationToken);
+                    _backendOptions = ParseBackendOptions(json);
+                }
+            }
+            finally
+            {
+                BackendOptionsGate.Release();
+            }
+
+            return _backendOptions.TryGetValue(type, out var options) ? options : null;
+        }
+
+        private static Dictionary<string, List<BackendOption>> ParseBackendOptions(string json)
+        {
+            var byType = new Dictionary<string, List<BackendOption>>(StringComparer.OrdinalIgnoreCase);
+
+            var start = json.IndexOf('[');
+            var end = json.LastIndexOf(']');
+            if (start < 0 || end <= start)
+            {
+                return byType;
+            }
+
+            using var document = JsonDocument.Parse(json.Substring(start, end - start + 1));
+
+            static string Text(JsonElement element, string name) =>
+                element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() ?? string.Empty
+                    : string.Empty;
+
+            static bool Flag(JsonElement element, string name) =>
+                element.TryGetProperty(name, out var value) &&
+                (value.ValueKind == JsonValueKind.True ||
+                 (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number != 0));
+
+            foreach (var backend in document.RootElement.EnumerateArray())
+            {
+                var options = new List<BackendOption>();
+
+                if (backend.TryGetProperty("Options", out var list) && list.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in list.EnumerateArray())
+                    {
+                        var option = new BackendOption
+                        {
+                            Name = Text(item, "Name"),
+                            Help = Text(item, "Help"),
+                            Required = Flag(item, "Required"),
+                            IsPassword = Flag(item, "IsPassword"),
+                            Sensitive = Flag(item, "Sensitive"),
+                            Advanced = Flag(item, "Advanced"),
+                            Hidden = Flag(item, "Hide"),
+                            Type = Text(item, "Type"),
+                            DefaultText = Text(item, "DefaultStr"),
+                            Exclusive = Flag(item, "Exclusive")
+                        };
+
+                        if (item.TryGetProperty("Examples", out var examples) && examples.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var example in examples.EnumerateArray())
+                            {
+                                option.Examples.Add(new KeyValuePair<string, string>(
+                                    Text(example, "Value"), Text(example, "Help")));
+                            }
+                        }
+
+                        if (option.Name.Length > 0)
+                        {
+                            options.Add(option);
+                        }
+                    }
+                }
+
+                // A type can be known by its name, its prefix, and older aliases.
+                var names = new List<string> { Text(backend, "Name"), Text(backend, "Prefix") };
+                if (backend.TryGetProperty("Aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array)
+                {
+                    names.AddRange(aliases.EnumerateArray()
+                        .Where(a => a.ValueKind == JsonValueKind.String)
+                        .Select(a => a.GetString() ?? string.Empty));
+                }
+
+                foreach (var name in names.Where(n => n.Length > 0))
+                {
+                    byType.TryAdd(name, options);
+                }
+            }
+
+            return byType;
+        }
+
         public async Task RenameEntry(
             string remote,
             string path,

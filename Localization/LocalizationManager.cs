@@ -259,6 +259,12 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "FieldAccountKey", "Access key");
             SafeAddTranslation(englishTranslations, "StorageKindS3", "S3 storage");
             SafeAddTranslation(englishTranslations, "StorageKindAzure", "Azure storage");
+            SafeAddTranslation(englishTranslations, "RemoteTypeGeneric", "{0} (rclone's settings)");
+            SafeAddTranslation(englishTranslations, "RemoteTypeGenericDescription", "This application has no form of its own for this kind of storage, so its settings are shown as rclone describes them. Leave a password empty to keep the current one.");
+            SafeAddTranslation(englishTranslations, "BackendDefaultHint", "Default: {0}.");
+            SafeAddTranslation(englishTranslations, "BackendExamplesHint", "For example: {0}.");
+            SafeAddTranslation(englishTranslations, "BackendDefaultChoice", "Default ({0})");
+            SafeAddTranslation(englishTranslations, "BackendDefaultChoiceEmpty", "Default");
             SafeAddTranslation(englishTranslations, "MoveAction", "Move to...");
             SafeAddTranslation(englishTranslations, "CopyAction", "Copy to...");
             SafeAddTranslation(englishTranslations, "MoveTitle", "Move");
@@ -1124,6 +1130,12 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "FieldAccountKey", "Hozzáférési kulcs");
             SafeAddTranslation(hungarianTranslations, "StorageKindS3", "S3 tárhely");
             SafeAddTranslation(hungarianTranslations, "StorageKindAzure", "Azure tárhely");
+            SafeAddTranslation(hungarianTranslations, "RemoteTypeGeneric", "{0} (az rclone beállításai)");
+            SafeAddTranslation(hungarianTranslations, "RemoteTypeGenericDescription", "Ehhez a tárhelytípushoz ennek az alkalmazásnak nincs saját űrlapja, ezért a beállításai úgy jelennek meg, ahogy az rclone leírja őket (angolul). Ha egy jelszót üresen hagy, a mostani marad.");
+            SafeAddTranslation(hungarianTranslations, "BackendDefaultHint", "Alapértelmezés: {0}.");
+            SafeAddTranslation(hungarianTranslations, "BackendExamplesHint", "Például: {0}.");
+            SafeAddTranslation(hungarianTranslations, "BackendDefaultChoice", "Alapértelmezett ({0})");
+            SafeAddTranslation(hungarianTranslations, "BackendDefaultChoiceEmpty", "Alapértelmezett");
             SafeAddTranslation(hungarianTranslations, "MoveAction", "Áthelyezés...");
             SafeAddTranslation(hungarianTranslations, "CopyAction", "Másolás...");
             SafeAddTranslation(hungarianTranslations, "MoveTitle", "Áthelyezés");

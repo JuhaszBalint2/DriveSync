@@ -111,8 +111,9 @@ namespace DriveSync.WPF.Views
             (AccountKind == RemoteAccountKind.BrowserSignIn || ShowEdit);
 
         /// <summary>Whether this application has a form that can edit this kind of location.</summary>
-        private bool HasEditableForm => RemoteDefinitions.All
-            .Any(d => string.Equals(d.Type, Type, StringComparison.OrdinalIgnoreCase));
+        // Any kind with settings: this application's own form where it has one, rclone's
+        // description of the kind where it does not.
+        private bool HasEditableForm => RemoteDefinitions.CanEdit(Type);
 
         //
         // Two different ideas, kept apart on purpose.
@@ -566,11 +567,33 @@ namespace DriveSync.WPF.Views
             var definition = RemoteDefinitions.All
                 .FirstOrDefault(d => string.Equals(d.Type, selected.Type, StringComparison.OrdinalIgnoreCase));
 
+            RemoteTypeDefinition? built = null;
+
             if (definition == null)
             {
-                StatusMessage = string.Format(
-                    LocalizationManager.Instance["RemoteTypeNotEditable"], selected.Type);
-                return;
+                // A kind this application has no form for, set up somewhere else. rclone
+                // describes its settings, so a form is made from that.
+                try
+                {
+                    var options = await _rcloneService.GetBackendOptions(selected.Type, CancellationToken.None);
+                    if (options != null)
+                    {
+                        built = RemoteDefinitions.FromBackend(selected.Type, options, selected.Config);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Could not read rclone's description of {Type}", selected.Type);
+                }
+
+                if (built == null || built.Fields.Length == 0)
+                {
+                    StatusMessage = string.Format(
+                        LocalizationManager.Instance["RemoteTypeNotEditable"], selected.Type);
+                    return;
+                }
+
+                definition = built;
             }
 
             if (definition.RequiresSignIn)
@@ -587,7 +610,8 @@ namespace DriveSync.WPF.Views
                     Remotes.Select(r => r.Name),
                     selected.Name,
                     selected.Type,
-                    RemoteDefinitions.KeyFor(selected.Type, selected.Config))
+                    RemoteDefinitions.KeyFor(selected.Type, selected.Config),
+                    built)
                 {
                     Owner = this
                 };
