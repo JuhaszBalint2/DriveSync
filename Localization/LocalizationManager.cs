@@ -434,6 +434,8 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "LogExportFailed", "The log could not be saved: {0}");
             SafeAddTranslation(englishTranslations, "NoLogForSync", "There is no log for this sync.");
             SafeAddTranslation(englishTranslations, "SyncLogTitle", "Sync log");
+            SafeAddTranslation(englishTranslations, "OpenInExplorerAction", "Open in Explorer");
+            SafeAddTranslation(englishTranslations, "ExplorerGone", "{0} could not be opened: it is no longer where it was. The drive may be unplugged, or the folder moved or renamed.");
             SafeAddTranslation(englishTranslations, "WhatChangedTitle", "What changed");
             SafeAddTranslation(englishTranslations, "WhatChangedWhen", "Sync time: {0}");
             SafeAddTranslation(englishTranslations, "WhatChangedShowLog", "Full log");
@@ -1325,6 +1327,8 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "LogExportFailed", "A naplót nem sikerült menteni: {0}");
             SafeAddTranslation(hungarianTranslations, "NoLogForSync", "Ehhez a szinkronizáláshoz nincs napló.");
             SafeAddTranslation(hungarianTranslations, "SyncLogTitle", "Szinkronizálási napló");
+            SafeAddTranslation(hungarianTranslations, "OpenInExplorerAction", "Megnyitás az Intézőben");
+            SafeAddTranslation(hungarianTranslations, "ExplorerGone", "A(z) {0} nem nyitható meg: már nincs ott, ahol volt. Lehet, hogy a meghajtó nincs csatlakoztatva, vagy a mappát átnevezték vagy elmozgatták.");
             SafeAddTranslation(hungarianTranslations, "WhatChangedTitle", "Mi változott");
             SafeAddTranslation(hungarianTranslations, "WhatChangedWhen", "A szinkronizálás ideje: {0}");
             SafeAddTranslation(hungarianTranslations, "WhatChangedShowLog", "Teljes napló");

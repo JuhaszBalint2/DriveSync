@@ -125,6 +125,9 @@ namespace DriveSync.WPF.ViewModels
         private CancellationTokenSource? _navigationCts;
         private CancellationTokenSource? _previewCts;
 
+        /// <summary>Where this location sits on this computer, when it is here at all.</summary>
+        private string? _localRoot;
+
         public DirectoryBrowserViewModel(
             IRcloneService rcloneService,
             RemotePreviewCache previewCache,
@@ -149,6 +152,25 @@ namespace DriveSync.WPF.ViewModels
             if (!string.IsNullOrWhiteSpace(remoteName))
             {
                 _ = LoadAsync(string.Empty);
+                _ = FindOutWhetherLocal();
+            }
+        }
+
+        /// <summary>
+        /// Asks where this location lives, so that a folder on this computer can also be opened
+        /// in Explorer. Kept off the path that loads the listing, which is what the user is
+        /// waiting for; the button simply appears a moment later.
+        /// </summary>
+        private async Task FindOutWhetherLocal()
+        {
+            try
+            {
+                _localRoot = await LocalPlaces.PathOf(_rcloneService, _remoteName, null);
+                IsLocalPlace = _localRoot != null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not tell whether {Remote} is a folder on this computer", _remoteName);
             }
         }
 
@@ -292,6 +314,13 @@ namespace DriveSync.WPF.ViewModels
         /// <summary>True while the list shows matches from below the folder rather than the folder.</summary>
         [ObservableProperty]
         private bool isSearchResults;
+
+        /// <summary>
+        /// Whether this location is a folder on this computer, in which case what is on screen
+        /// can also be opened in Windows Explorer. Asked once, when the dialog opens.
+        /// </summary>
+        [ObservableProperty]
+        private bool isLocalPlace;
 
         public bool CanSearch => !string.IsNullOrWhiteSpace(FilterText) && !IsLoading;
 
@@ -641,6 +670,40 @@ namespace DriveSync.WPF.ViewModels
                     LocalizationManager.Instance[move ? "MovedMany" : "CopiedMany"],
                     items.Count,
                     string.IsNullOrEmpty(destination) ? "/" : destination));
+        }
+
+        /// <summary>
+        /// Opens what is on screen in Windows Explorer: the highlighted file or folder if there
+        /// is one, otherwise the folder being browsed. Only ever offered for a folder on this
+        /// computer, where there is something for Explorer to open.
+        /// </summary>
+        [RelayCommand]
+        private async Task OpenInExplorer()
+        {
+            if (_localRoot == null)
+            {
+                return;
+            }
+
+            // A search result lives somewhere below the folder on screen, so its own place is
+            // used rather than where the list happens to be standing.
+            var chosen = ActedOn.Count == 1 ? ActedOn[0] : null;
+            var within = chosen?.FullPath ?? CurrentPath;
+
+            if (LocalPlaces.Show(LocalPlaces.Join(_localRoot, within), _logger))
+            {
+                return;
+            }
+
+            // Either it has been removed or renamed since the listing was taken, or the drive it
+            // was on is no longer attached. The list is read again first, so the user sees what
+            // is actually there; the reading clears any message, so this one is said after.
+            var name = chosen?.Name ??
+                       (string.IsNullOrEmpty(CurrentPath) ? _remoteName : CurrentPath);
+
+            await LoadAsync(CurrentPath);
+
+            ErrorMessage = string.Format(LocalizationManager.Instance["ExplorerGone"], name);
         }
 
         [RelayCommand]

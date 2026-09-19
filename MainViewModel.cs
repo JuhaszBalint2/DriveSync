@@ -159,6 +159,7 @@ namespace DriveSync.WPF.ViewModels
         [NotifyPropertyChangedFor(nameof(SourceTitle))]
         [NotifyPropertyChangedFor(nameof(SourceSubtitle))]
         [NotifyPropertyChangedFor(nameof(SourceLook))]
+        [NotifyPropertyChangedFor(nameof(IsSourceLocal))]
         [NotifyPropertyChangedFor(nameof(SyncSummary))]
         [NotifyPropertyChangedFor(nameof(SyncConsequence))]
         [NotifyPropertyChangedFor(nameof(IsSamePlace))]
@@ -170,6 +171,7 @@ namespace DriveSync.WPF.ViewModels
         [NotifyPropertyChangedFor(nameof(TargetTitle))]
         [NotifyPropertyChangedFor(nameof(TargetSubtitle))]
         [NotifyPropertyChangedFor(nameof(TargetLook))]
+        [NotifyPropertyChangedFor(nameof(IsTargetLocal))]
         [NotifyPropertyChangedFor(nameof(SyncSummary))]
         [NotifyPropertyChangedFor(nameof(SyncConsequence))]
         [NotifyPropertyChangedFor(nameof(IsSamePlace))]
@@ -282,6 +284,11 @@ namespace DriveSync.WPF.ViewModels
         private readonly HashSet<string> _localFolders =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // Where each of those folders actually is, so it can be opened in Explorer without
+        // reading the config again every time.
+        private readonly Dictionary<string, string> _localRoots =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         private readonly Dictionary<string, string> _remoteTypes =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -333,6 +340,14 @@ namespace DriveSync.WPF.ViewModels
             SelectedTargetRemote,
             TypeOf(SelectedTargetRemote),
             _localFolders.Contains(SelectedTargetRemote ?? string.Empty));
+
+        /// <summary>
+        /// Whether either side is a folder on this computer, and so has somewhere Windows
+        /// Explorer could open. Drives the extra entry on the tile's right click menu.
+        /// </summary>
+        public bool IsSourceLocal => _localFolders.Contains(SelectedSourceRemote ?? string.Empty);
+
+        public bool IsTargetLocal => _localFolders.Contains(SelectedTargetRemote ?? string.Empty);
 
         public string SourceTitle => HasSource
             ? SelectedSourceRemote
@@ -861,6 +876,35 @@ namespace DriveSync.WPF.ViewModels
                 _logger.LogError(ex, "Error browsing source directory");
                 StatusMessage = $"Error browsing directory: {ex.Message}";
                 StatusIndicatorBrush = ColorDelete;
+            }
+        }
+
+        /// <summary>
+        /// Opens the chosen folder in Windows Explorer, when the chosen place is on this
+        /// computer. Offered on the tile's right click menu, which is where someone stands when
+        /// they want to look at the folder itself rather than sync it.
+        /// </summary>
+        [RelayCommand]
+        private void OpenSourceInExplorer() => ShowInExplorer(SelectedSourceRemote, SourcePath);
+
+        [RelayCommand]
+        private void OpenTargetInExplorer() => ShowInExplorer(SelectedTargetRemote, TargetPath);
+
+        private void ShowInExplorer(string remote, string path)
+        {
+            if (string.IsNullOrWhiteSpace(remote) ||
+                !_localRoots.TryGetValue(remote, out var root))
+            {
+                return;
+            }
+
+            if (!LocalPlaces.Show(LocalPlaces.Join(root, path), _logger))
+            {
+                // A folder on a drive that has since been unplugged, or one that has been moved
+                // or renamed outside this application.
+                StatusMessage = string.Format(
+                    LocalizationManager.Instance["ExplorerGone"], remote);
+                StatusIndicatorBrush = ColorSkip;
             }
         }
 
@@ -2067,6 +2111,7 @@ namespace DriveSync.WPF.ViewModels
                 RemoteChoices.Clear();
                 _remoteTypes.Clear();
                 _localFolders.Clear();
+                _localRoots.Clear();
 
                 // The backend type of each location, so the chooser can show what kind of
                 // place it is rather than only its name.
@@ -2082,6 +2127,11 @@ namespace DriveSync.WPF.ViewModels
                         if (RemoteDefinitions.IsLocalFolder(TypeOf(stored.Key), stored.Value))
                         {
                             _localFolders.Add(stored.Key);
+
+                            if (stored.Value.TryGetValue("remote", out var root))
+                            {
+                                _localRoots[stored.Key] = root;
+                            }
                         }
                     }
                 }
@@ -2103,6 +2153,11 @@ namespace DriveSync.WPF.ViewModels
                     OnPropertyChanged(nameof(SourceLook));
                     OnPropertyChanged(nameof(TargetLook));
                     OnPropertyChanged(nameof(HasNoStorage));
+
+                    // Which of the chosen places are on this computer is only known once the
+                    // config has been read, which happens after they were first chosen.
+                    OnPropertyChanged(nameof(IsSourceLocal));
+                    OnPropertyChanged(nameof(IsTargetLocal));
 
                     // Not awaited: the list can be used the moment it is on screen, and the
                     // sizes fill themselves in as each provider answers.

@@ -424,6 +424,15 @@
                     Padding="10,5"
                     Margin="6,0,0,0"/>
 
+            <!-- Appears only for a folder on this computer, and takes no room otherwise. -->
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
+                    Command="{Binding OpenInExplorerCommand}"
+                    Visibility="{Binding IsLocalPlace, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
             <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DownloadAction]}"
                     Command="{Binding DownloadSelectedCommand}"
                     IsEnabled="{Binding HasSelection}"
@@ -559,6 +568,11 @@
                                           Command="{Binding UploadHereCommand}"/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadFolderAction]}"
                                           Command="{Binding UploadFolderHereCommand}"/>
+                                <!-- Only for a folder on this computer: nothing else has a place
+                                     Explorer could open. -->
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
+                                          Command="{Binding OpenInExplorerCommand}"
+                                          Visibility="{Binding IsLocalPlace, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <Separator/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteAction]}"
                                           Command="{Binding DeleteSelectedCommand}"

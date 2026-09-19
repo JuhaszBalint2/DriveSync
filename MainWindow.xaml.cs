@@ -1,4 +1,5 @@
-﻿using DriveSync.WPF.ViewModels;
+﻿using System.Windows.Controls;
+using DriveSync.WPF.ViewModels;
 using Microsoft.Extensions.Logging;
 
 namespace DriveSync.WPF.Views
@@ -28,5 +29,19 @@ namespace DriveSync.WPF.Views
             };
         }
 
+        /// <summary>
+        /// The tiles' right click menu holds one thing, opening the folder in Windows Explorer,
+        /// which only makes sense for a folder on this computer. Rather than show a menu with
+        /// nothing usable on it, no menu opens at all for anywhere else.
+        /// </summary>
+        private void SourceChooser_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            e.Handled = !(_viewModel?.IsSourceLocal ?? false);
+        }
+
+        private void TargetChooser_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            e.Handled = !(_viewModel?.IsTargetLocal ?? false);
+        }
     }
 }

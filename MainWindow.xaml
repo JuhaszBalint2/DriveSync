@@ -234,7 +234,19 @@
                         <Button x:Name="SourceChooser"
                                 Command="{Binding OpenSourcePickerCommand}"
                                 Style="{DynamicResource ChooserButtonStyle}"
-                                AutomationProperties.Name="{Binding SourceTitle}">
+                                AutomationProperties.Name="{Binding SourceTitle}"
+                                ContextMenuOpening="SourceChooser_ContextMenuOpening">
+                            <!-- A folder on this computer can also be opened where the user
+                                 normally works with it. On the right click menu rather than as
+                                 another button, so the tile goes on saying one thing; the menu
+                                 is held back entirely for a location that is not on this
+                                 computer, since it would be the only thing on it. -->
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
+                                              Command="{Binding OpenSourceInExplorerCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -333,7 +345,19 @@
                         <Button x:Name="TargetChooser"
                                 Command="{Binding OpenTargetPickerCommand}"
                                 Style="{DynamicResource ChooserButtonStyle}"
-                                AutomationProperties.Name="{Binding TargetTitle}">
+                                AutomationProperties.Name="{Binding TargetTitle}"
+                                ContextMenuOpening="TargetChooser_ContextMenuOpening">
+                            <!-- A folder on this computer can also be opened where the user
+                                 normally works with it. On the right click menu rather than as
+                                 another button, so the tile goes on saying one thing; the menu
+                                 is held back entirely for a location that is not on this
+                                 computer, since it would be the only thing on it. -->
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
+                                              Command="{Binding OpenTargetInExplorerCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
