@@ -177,6 +177,10 @@ namespace DriveSync.WPF.Views
                 // The setting only means something once Windows has been told.
                 DriveSync.WPF.Services.StartupRegistration.Apply(_settings.LaunchAtStartup, null);
 
+                // Likewise the icon beside the clock: turning it on or off should show or hide
+                // it now, not at the next start.
+                App.Tray?.Reconsider();
+
                 // Apply theme changes
                 ApplyCurrentTheme();
 

@@ -37,6 +37,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             RclonePathTextBox.Text = _rcloneManager?.CurrentRclonePath ?? settings.RcloneExecutablePath;
 
             LaunchAtStartupCheckBox.IsChecked = settings.LaunchAtStartup;
+            MinimizeToTrayCheckBox.IsChecked = settings.MinimizeToTray;
             ShowNotificationsCheckBox.IsChecked = settings.ShowNotifications;
 
             // These were named in XAML but never read or written, so they reset on every
@@ -61,6 +62,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
         {
             settings.RcloneExecutablePath = RclonePathTextBox.Text;
             settings.LaunchAtStartup = LaunchAtStartupCheckBox.IsChecked.GetValueOrDefault();
+            settings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked.GetValueOrDefault();
             settings.ShowNotifications = ShowNotificationsCheckBox.IsChecked.GetValueOrDefault(true);
             settings.UseServerModTime = UseServerModTimeCheckBox.IsChecked.GetValueOrDefault();
             settings.CreateEmptyDirs = CreateEmptyDirsCheckBox.IsChecked.GetValueOrDefault();

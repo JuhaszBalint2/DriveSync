@@ -437,6 +437,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "OpenInExplorerAction", "Open in Explorer");
             SafeAddTranslation(englishTranslations, "DropInvitation", "You can also drag files here from Windows.");
             SafeAddTranslation(englishTranslations, "PauseSync", "Pause");
+            SafeAddTranslation(englishTranslations, "TraySyncing", "syncing, {0}");
+            SafeAddTranslation(englishTranslations, "MinimizeToTrayHint", "Keeps DriveSync beside the clock instead of closing it, so schedules and syncs carry on and the icon says how the last one went. Its menu is how you quit.");
+            SafeAddTranslation(englishTranslations, "TrayOpen", "Open DriveSync");
+            SafeAddTranslation(englishTranslations, "TrayQuit", "Quit DriveSync");
             SafeAddTranslation(englishTranslations, "ResumeSync", "Carry on");
             SafeAddTranslation(englishTranslations, "SyncPausing", "Stopping, so you can carry on later...");
             SafeAddTranslation(englishTranslations, "SyncPaused", "Paused. Carrying on will skip the files that already arrived.");
@@ -1338,6 +1342,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "OpenInExplorerAction", "Megnyitás az Intézőben");
             SafeAddTranslation(hungarianTranslations, "DropInvitation", "Fájlokat a Windowsból ide húzva is hozzáadhat.");
             SafeAddTranslation(hungarianTranslations, "PauseSync", "Szünet");
+            SafeAddTranslation(hungarianTranslations, "TraySyncing", "szinkronizálás, {0}");
+            SafeAddTranslation(hungarianTranslations, "MinimizeToTrayHint", "A DriveSync bezárás helyett az óra mellett marad, így az ütemezések és a szinkronizálások folytatódnak, az ikon pedig megmutatja, hogyan sikerült a legutóbbi. A kilépés a menüjéből érhető el.");
+            SafeAddTranslation(hungarianTranslations, "TrayOpen", "DriveSync megnyitása");
+            SafeAddTranslation(hungarianTranslations, "TrayQuit", "DriveSync bezárása");
             SafeAddTranslation(hungarianTranslations, "ResumeSync", "Folytatás");
             SafeAddTranslation(hungarianTranslations, "SyncPausing", "Leállítás, hogy később folytatható legyen...");
             SafeAddTranslation(hungarianTranslations, "SyncPaused", "Szüneteltetve. A folytatás kihagyja a már átvitt fájlokat.");

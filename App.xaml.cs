@@ -199,6 +199,12 @@ namespace DriveSync.WPF
         /// </summary>
         public static bool IsBackgroundRun { get; private set; }
 
+        /// <summary>
+        /// The icon in the notification area, while there is one. Held here so that saving the
+        /// settings can have it appear or disappear at once.
+        /// </summary>
+        public static TrayPresence? Tray { get; private set; }
+
         private bool _reportingFailure;
         private DateTime _lastFailureReport = DateTime.MinValue;
 
@@ -496,6 +502,16 @@ namespace DriveSync.WPF
                 // Show main window
                 mainWindow?.Show();
 
+                // Beside the clock, if that was asked for. After the window exists, because it
+                // is the window it puts away and brings back.
+                if (mainWindow != null)
+                {
+                    Tray = new TrayPresence(
+                        mainWindow,
+                        mainViewModel,
+                        ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger<TrayPresence>());
+                }
+
 
                 // After showing the main window, set shutdown mode to close when main window closes
                 ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -578,6 +594,11 @@ namespace DriveSync.WPF
             {
                 RcloneService.ClearAbandonedSignIn();
             }
+
+            // Windows leaves an icon behind in the notification area when the program that put
+            // it there ends without taking it away.
+            Tray?.Dispose();
+            Tray = null;
 
             Log.Information("DriveSync exiting");
             Log.CloseAndFlush();

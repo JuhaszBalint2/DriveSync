@@ -84,6 +84,14 @@
                            TextWrapping="Wrap"
                            Margin="24,0,0,12"/>
 
+                <CheckBox x:Name="MinimizeToTrayCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MinimizeToTray]}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MinimizeToTrayHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
+
                 <CheckBox x:Name="ShowNotificationsCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShowNotifications]}"
                           Margin="0,0,0,12"/>
