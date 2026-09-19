@@ -575,7 +575,7 @@
                 <Border Grid.Row="5"
                         Style="{DynamicResource CardStyle}"
                         Padding="20"
-                        Visibility="{Binding IsSyncing, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        Visibility="{Binding ShowsProgress, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -594,12 +594,33 @@
                                            VerticalAlignment="Center"/>
                             </StackPanel>
 
-                            <TextBlock Text="{Binding ProgressPercentage}"
-                                       FontSize="14"
-                                       FontWeight="SemiBold"
-                                       HorizontalAlignment="Right"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ProgressPercentage}"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                                <!-- Stopping a transfer half way is safe and picking it up again
+                                     skips what already arrived, which is worth offering next to
+                                     cancelling outright. Held back for a two way sync, which
+                                     cannot be interrupted this way. -->
+                                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PauseSync]}"
+                                        Command="{Binding PauseSyncCommand}"
+                                        Style="{DynamicResource QuietButtonStyle}"
+                                        FontSize="11.5"
+                                        Padding="12,5"
+                                        Margin="14,0,0,0"
+                                        Visibility="{Binding CanPause, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+                                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ResumeSync]}"
+                                        Command="{Binding ResumeSyncCommand}"
+                                        Style="{DynamicResource PrimaryActionStyle}"
+                                        FontSize="11.5"
+                                        Padding="12,5"
+                                        Margin="14,0,0,0"
+                                        Visibility="{Binding IsPaused, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            </StackPanel>
                         </DockPanel>
 
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="32,0,0,14">

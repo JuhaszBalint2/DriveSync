@@ -1681,7 +1681,11 @@ namespace DriveSync.Infrastructure.Services
         /// <summary>Files programs keep while a document is open, and throw away afterwards.</summary>
         private static readonly string[] TemporaryFilePatterns =
         {
-            "*.tmp", "~$*", ".~lock.*#"
+            // The last of these is what a transfer stopped part way leaves behind: rclone writes
+            // to "name.1a2b3c4d.partial" and renames it once the whole file has arrived. Carrying
+            // on with the run clears it up, but one that is paused and never carried on would
+            // otherwise leave it to be taken for a file in its own right by a later sync.
+            "*.tmp", "~$*", ".~lock.*#", "*.partial"
         };
 
         private static void AppendFilterArguments(List<string> arguments, AppSettings settings)

@@ -203,7 +203,21 @@ namespace DriveSync.WPF.ViewModels
         private string _currentSyncOperation;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowsProgress))]
+        [NotifyPropertyChangedFor(nameof(CanPause))]
         private bool _isSyncing;
+
+        /// <summary>
+        /// True while a sync has been stopped part way and can be picked up again.
+        ///
+        /// rclone is not held in place: it is stopped, and starting again skips whatever already
+        /// arrived, which is how a sync over a slow connection is meant to be interrupted. Held
+        /// open connections to a provider time out anyway, so a true pause would only look like
+        /// one for a minute or two and then fail.
+        /// </summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowsProgress))]
+        private bool _isPaused;
 
         [ObservableProperty]
         private double _progressValue;
@@ -233,6 +247,7 @@ namespace DriveSync.WPF.ViewModels
         [NotifyPropertyChangedFor(nameof(SyncSummary))]
         [NotifyPropertyChangedFor(nameof(SyncConsequence))]
         [NotifyPropertyChangedFor(nameof(SyncConsequenceIsWarning))]
+        [NotifyPropertyChangedFor(nameof(CanPause))]
         private SyncTypeOption _selectedSyncMode;
 
         /// <summary>The storage locations offered when the user opens a chooser.</summary>
@@ -320,6 +335,20 @@ namespace DriveSync.WPF.ViewModels
                 LocalizationManager.Instance["Cancel"] :
                 LocalizationManager.Instance["SyncNow"];
         }
+
+        /// <summary>
+        /// Whether the panel that reports on a run is on screen. It stays up while a run is
+        /// paused, because that is where the button to carry on with it lives.
+        /// </summary>
+        public bool ShowsProgress => IsSyncing || IsPaused;
+
+        /// <summary>
+        /// Which runs can be stopped and picked up again. A two way sync cannot: rclone keeps a
+        /// record of both sides between runs, and one stopped half way through leaves that record
+        /// disagreeing with the files, which it will only recover from by comparing everything
+        /// again. Such a run can still be cancelled, which is the honest thing to offer.
+        /// </summary>
+        public bool CanPause => IsSyncing && SelectedSyncMode?.Value != SyncType.TwoWay;
 
         /// <summary>
         /// True while no storage is configured at all. Someone opening the application for
@@ -1781,11 +1810,47 @@ namespace DriveSync.WPF.ViewModels
             }
         }
 
+        // Set while a run is being stopped in order to be carried on later, which is the only
+        // thing that tells a pause from a cancellation once rclone has stopped.
+        private bool _pausing;
+
+        // Which run was paused. Pressing sync after changing the source, the destination or the
+        // mode is a new run and must be treated as one, however the screen still looks; without
+        // this it would inherit the answer given to the question a mirror asks.
+        private string? _pausedRun;
+
+        private string RunSignature() =>
+            $"{SelectedSourceRemote} | {SourcePath} | {SelectedTargetRemote} | {TargetPath} | {SelectedSyncMode?.Value}";
+
+        /// <summary>
+        /// Stops the run in a way that can be picked up again. rclone is stopped rather than held:
+        /// when it starts again it skips the files that already arrived, so what was transferred
+        /// is not transferred twice.
+        /// </summary>
+        [RelayCommand]
+        private void PauseSync()
+        {
+            if (!CanPause)
+            {
+                return;
+            }
+
+            _pausing = true;
+            _pausedRun = RunSignature();
+            StatusMessage = LocalizationManager.Instance["SyncPausing"];
+            _syncCancellationTokenSource?.Cancel();
+        }
+
+        /// <summary>Carries on with a run that was paused.</summary>
+        [RelayCommand]
+        private Task ResumeSync() => SyncAsync();
+
         [RelayCommand]
         private async Task SyncAsync()
         {
             if (IsSyncing)
             {
+                _pausing = false;
                 _syncCancellationTokenSource?.Cancel();
                 return;
             }
@@ -1796,11 +1861,22 @@ namespace DriveSync.WPF.ViewModels
                 return;
             }
 
+            // Whether this is the same run being picked up again. Read once and then cleared, so
+            // that a run stopped and carried on and stopped again behaves the same way each time.
+            var carryingOn = IsPaused && string.Equals(_pausedRun, RunSignature(), StringComparison.Ordinal);
+            IsPaused = false;
+            _pausedRun = null;
+
             // Mirroring is the one mode that removes files at the destination, and the person
             // starting it usually has no idea how many. Finding out first costs a trial run,
             // which changes nothing, and turns the one mistake that actually loses files into
             // a question with a number in it.
-            if (SelectedSyncMode.Value == SyncType.Mirror && !await ConfirmMirrorAsync())
+            //
+            // Not asked again when carrying on with a run that was paused: the question was
+            // answered when it started, and the files it named are already gone.
+            if (!carryingOn &&
+                SelectedSyncMode.Value == SyncType.Mirror &&
+                !await ConfirmMirrorAsync())
             {
                 return;
             }
@@ -2002,11 +2078,25 @@ namespace DriveSync.WPF.ViewModels
             }
             catch (OperationCanceledException)
             {
-                StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                // A pause stops rclone the same way cancelling does. What separates them is only
+                // what happens next: a paused run stays on screen with a button to carry on.
+                if (_pausing)
+                {
+                    _pausing = false;
+                    IsPaused = true;
+                    StatusMessage = LocalizationManager.Instance["SyncPaused"];
+                    CurrentFile = LocalizationManager.Instance["SyncPaused"];
+                }
+                else
+                {
+                    StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                }
+
                 StatusIndicatorBrush = ColorSkip;
             }
             catch (Exception ex)
             {
+                _pausing = false;
                 _logger.LogError(ex, "Sync failed");
                 var reason = ExplainSyncFailure(ex.Message);
                 StatusMessage = string.Format(LocalizationManager.Instance["SyncFailed"], reason);

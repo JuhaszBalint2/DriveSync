@@ -436,6 +436,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "SyncLogTitle", "Sync log");
             SafeAddTranslation(englishTranslations, "OpenInExplorerAction", "Open in Explorer");
             SafeAddTranslation(englishTranslations, "DropInvitation", "You can also drag files here from Windows.");
+            SafeAddTranslation(englishTranslations, "PauseSync", "Pause");
+            SafeAddTranslation(englishTranslations, "ResumeSync", "Carry on");
+            SafeAddTranslation(englishTranslations, "SyncPausing", "Stopping, so you can carry on later...");
+            SafeAddTranslation(englishTranslations, "SyncPaused", "Paused. Carrying on will skip the files that already arrived.");
             SafeAddTranslation(englishTranslations, "DropOne", "Add „{0}” to {1}");
             SafeAddTranslation(englishTranslations, "DropMany", "Add {0} items to {1}");
             SafeAddTranslation(englishTranslations, "DropMissing", "These could not be found where they were dragged from: {0}");
@@ -1333,6 +1337,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "SyncLogTitle", "Szinkronizálási napló");
             SafeAddTranslation(hungarianTranslations, "OpenInExplorerAction", "Megnyitás az Intézőben");
             SafeAddTranslation(hungarianTranslations, "DropInvitation", "Fájlokat a Windowsból ide húzva is hozzáadhat.");
+            SafeAddTranslation(hungarianTranslations, "PauseSync", "Szünet");
+            SafeAddTranslation(hungarianTranslations, "ResumeSync", "Folytatás");
+            SafeAddTranslation(hungarianTranslations, "SyncPausing", "Leállítás, hogy később folytatható legyen...");
+            SafeAddTranslation(hungarianTranslations, "SyncPaused", "Szüneteltetve. A folytatás kihagyja a már átvitt fájlokat.");
             SafeAddTranslation(hungarianTranslations, "DropOne", "„{0}” hozzáadása ide: {1}");
             SafeAddTranslation(hungarianTranslations, "DropMany", "{0} elem hozzáadása ide: {1}");
             SafeAddTranslation(hungarianTranslations, "DropMissing", "Ezek nem találhatók ott, ahonnan ide húzta őket: {0}");
