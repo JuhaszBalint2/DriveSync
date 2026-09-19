@@ -174,6 +174,89 @@ namespace DriveSync.WPF.Views
             _viewModel.SetSelection(EntryList.SelectedItems.OfType<BrowserItem>());
         }
 
+        /// <summary>
+        /// Files and folders dragged in from outside land in the folder on screen, or in a folder
+        /// they are dropped on. While the drag is over the list it says which, because otherwise
+        /// where the files went is a guess until the listing reappears.
+        /// </summary>
+        private void EntryList_DragOver(object sender, DragEventArgs e)
+        {
+            var paths = DroppedPaths(e);
+
+            if (paths.Length == 0 || _viewModel.IsLoading)
+            {
+                e.Effects = DragDropEffects.None;
+                DropHint.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+                return;
+            }
+
+            var into = FolderUnder(e);
+
+            DropHintText.Text = string.Format(
+                LocalizationManager.Instance[paths.Length == 1 ? "DropOne" : "DropMany"],
+                paths.Length == 1
+                    ? System.IO.Path.GetFileName(paths[0].TrimEnd('\\'))
+                    : paths.Length.ToString(),
+                into?.Name ?? _viewModel.HereName);
+
+            DropHint.Visibility = Visibility.Visible;
+
+            // Copied rather than moved: the files stay where they were, which is what dragging
+            // into a storage location means and what the upload actually does.
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+
+        private void EntryList_DragLeave(object sender, DragEventArgs e)
+        {
+            DropHint.Visibility = Visibility.Collapsed;
+        }
+
+        private async void EntryList_Drop(object sender, DragEventArgs e)
+        {
+            DropHint.Visibility = Visibility.Collapsed;
+
+            var paths = DroppedPaths(e);
+
+            if (paths.Length == 0)
+            {
+                return;
+            }
+
+            e.Handled = true;
+
+            try
+            {
+                await _viewModel.AddFromOutside(paths, FolderUnder(e)?.FullPath);
+            }
+            catch (Exception)
+            {
+                // Nothing thrown here can be handled, and this runs with nobody waiting on it:
+                // letting it out would end the application rather than the upload. What went
+                // wrong has already been put on screen by the operation itself.
+            }
+        }
+
+        /// <summary>The real files and folders being dragged, if that is what is being dragged.</summary>
+        private static string[] DroppedPaths(DragEventArgs e) =>
+            e.Data?.GetDataPresent(DataFormats.FileDrop) == true
+                ? e.Data.GetData(DataFormats.FileDrop) as string[] ?? Array.Empty<string>()
+                : Array.Empty<string>();
+
+        /// <summary>The folder the pointer is over, if it is over one.</summary>
+        private BrowserItem FolderUnder(DragEventArgs e)
+        {
+            if (e.OriginalSource is not DependencyObject source)
+            {
+                return null;
+            }
+
+            var container = ItemsControl.ContainerFromElement(EntryList, source) as ListBoxItem;
+
+            return container?.DataContext is BrowserItem item && item.IsDir ? item : null;
+        }
+
         private void EntryList_KeyDown(object sender, KeyEventArgs e)
         {
             switch (e.Key)

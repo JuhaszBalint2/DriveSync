@@ -542,6 +542,11 @@
                              SelectionChanged="EntryList_SelectionChanged"
                              MouseDoubleClick="EntryList_MouseDoubleClick"
                              MouseLeftButtonDown="EntryList_MouseLeftButtonDown"
+                             AllowDrop="True"
+                             DragEnter="EntryList_DragOver"
+                             DragOver="EntryList_DragOver"
+                             DragLeave="EntryList_DragLeave"
+                             Drop="EntryList_Drop"
                              PreviewMouseRightButtonDown="EntryList_PreviewMouseRightButtonDown"
                              KeyDown="EntryList_KeyDown">
                         <ListBox.ContextMenu>
@@ -595,13 +600,43 @@
                     </ListBox>
 
                     <!-- Empty state -->
-                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserEmptyFolder]}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               FontSize="12"
-                               IsHitTestVisible="False"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               Visibility="{Binding IsEmpty, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                    <StackPanel HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"
+                                Visibility="{Binding IsEmpty, Converter={StaticResource PresentToVisibilityConverter}}">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserEmptyFolder]}"
+                                   HorizontalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <!-- Only where Windows will actually deliver a drop. -->
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DropInvitation]}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,6,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding CanAcceptDrops, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    </StackPanel>
+
+                    <!-- Shown while something from outside is being dragged over the list, so
+                         it is clear both that the drop will be taken and where it will land. -->
+                    <Border x:Name="DropHint"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False"
+                            Margin="3"
+                            CornerRadius="4"
+                            Background="{DynamicResource SurfaceBrush}"
+                            Opacity="0.94"
+                            BorderThickness="2"
+                            BorderBrush="{DynamicResource AccentBrush}">
+                        <TextBlock x:Name="DropHintText"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="360"
+                                   FontSize="13"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </Border>
 
                     <!-- Loading overlay -->
                     <Border Background="{DynamicResource SurfaceBrush}"

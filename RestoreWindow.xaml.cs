@@ -293,7 +293,17 @@ namespace DriveSync.WPF.Views
 
         private async void StorageCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            await LoadDaysAsync();
+            try
+            {
+                await LoadDaysAsync();
+            }
+            catch (Exception ex)
+            {
+                // Nobody is waiting on this, so anything let out here would end the application
+                // rather than the listing.
+                ListError = FirstLine(ex);
+                IsListing = false;
+            }
         }
 
         /// <summary>Lists the folders of kept files on the chosen location.</summary>

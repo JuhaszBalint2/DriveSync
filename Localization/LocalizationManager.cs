@@ -435,6 +435,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "NoLogForSync", "There is no log for this sync.");
             SafeAddTranslation(englishTranslations, "SyncLogTitle", "Sync log");
             SafeAddTranslation(englishTranslations, "OpenInExplorerAction", "Open in Explorer");
+            SafeAddTranslation(englishTranslations, "DropInvitation", "You can also drag files here from Windows.");
+            SafeAddTranslation(englishTranslations, "DropOne", "Add „{0}” to {1}");
+            SafeAddTranslation(englishTranslations, "DropMany", "Add {0} items to {1}");
+            SafeAddTranslation(englishTranslations, "DropMissing", "These could not be found where they were dragged from: {0}");
             SafeAddTranslation(englishTranslations, "ExplorerGone", "{0} could not be opened: it is no longer where it was. The drive may be unplugged, or the folder moved or renamed.");
             SafeAddTranslation(englishTranslations, "WhatChangedTitle", "What changed");
             SafeAddTranslation(englishTranslations, "WhatChangedWhen", "Sync time: {0}");
@@ -1328,6 +1332,10 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "NoLogForSync", "Ehhez a szinkronizáláshoz nincs napló.");
             SafeAddTranslation(hungarianTranslations, "SyncLogTitle", "Szinkronizálási napló");
             SafeAddTranslation(hungarianTranslations, "OpenInExplorerAction", "Megnyitás az Intézőben");
+            SafeAddTranslation(hungarianTranslations, "DropInvitation", "Fájlokat a Windowsból ide húzva is hozzáadhat.");
+            SafeAddTranslation(hungarianTranslations, "DropOne", "„{0}” hozzáadása ide: {1}");
+            SafeAddTranslation(hungarianTranslations, "DropMany", "{0} elem hozzáadása ide: {1}");
+            SafeAddTranslation(hungarianTranslations, "DropMissing", "Ezek nem találhatók ott, ahonnan ide húzta őket: {0}");
             SafeAddTranslation(hungarianTranslations, "ExplorerGone", "A(z) {0} nem nyitható meg: már nincs ott, ahol volt. Lehet, hogy a meghajtó nincs csatlakoztatva, vagy a mappát átnevezték vagy elmozgatták.");
             SafeAddTranslation(hungarianTranslations, "WhatChangedTitle", "Mi változott");
             SafeAddTranslation(hungarianTranslations, "WhatChangedWhen", "A szinkronizálás ideje: {0}");

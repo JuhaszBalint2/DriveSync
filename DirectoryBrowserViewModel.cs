@@ -3,7 +3,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -836,6 +838,87 @@ namespace DriveSync.WPF.ViewModels
                     }
                 },
                 string.Format(LocalizationManager.Instance["Uploaded"], files.Length));
+        }
+
+        /// <summary>
+        /// Whether to offer dragging files in from Windows.
+        ///
+        /// Windows will not hand a drag from an ordinary window to one running as administrator,
+        /// and this application asks for administrator rights so that it can register scheduled
+        /// tasks. Where that is the case the drop would be refused by Windows before this
+        /// application heard of it, so it is not offered: a hint that does nothing is worse than
+        /// no hint. The buttons for adding files work either way.
+        /// </summary>
+        public bool CanAcceptDrops => DropsArrive;
+
+        // Asked once for the life of the application; it cannot change while it runs. Held in a
+        // static, but read through an instance property because that is what a binding can see.
+        private static readonly bool DropsArrive = !IsElevated();
+
+        private static bool IsElevated()
+        {
+            try
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// What to call the folder on screen when telling someone where their files will land.
+        /// The location's own name stands in for its root, which has no name of its own.
+        /// </summary>
+        public string HereName =>
+            string.IsNullOrEmpty(CurrentPath?.Trim('/'))
+                ? _remoteName
+                : CurrentPath.Trim('/').Split('/').Last();
+
+        /// <summary>
+        /// Takes files and folders dragged in from outside and adds them here, or inside the
+        /// folder they were dropped on. Folders keep their name and everything in them, the same
+        /// as choosing one with the folder button.
+        /// </summary>
+        public async Task AddFromOutside(IReadOnlyList<string> paths, string? intoFolder)
+        {
+            if (paths == null || paths.Count == 0)
+            {
+                return;
+            }
+
+            var destination = string.IsNullOrEmpty(intoFolder) ? CurrentPath : intoFolder;
+            var failed = new List<string>();
+
+            await RunFileOperation(
+                async () =>
+                {
+                    foreach (var path in paths)
+                    {
+                        var isFolder = Directory.Exists(path);
+
+                        if (!isFolder && !File.Exists(path))
+                        {
+                            // Dragged from somewhere that is no longer there, which happens with
+                            // a search result or a temporary file. The rest still go.
+                            failed.Add(Path.GetFileName(path.TrimEnd('\\')));
+                            continue;
+                        }
+
+                        await _rcloneService.UploadFrom(
+                            path, isFolder, _remoteName, destination, CancellationToken.None);
+                    }
+                },
+                string.Format(
+                    LocalizationManager.Instance["Uploaded"], paths.Count - failed.Count));
+
+            if (failed.Count > 0)
+            {
+                ErrorMessage = string.Format(
+                    LocalizationManager.Instance["DropMissing"], string.Join(", ", failed));
+            }
         }
 
         /// <summary>
