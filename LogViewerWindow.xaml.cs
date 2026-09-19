@@ -1,168 +1,186 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Windows;
-using Microsoft.Win32;
 using System.IO;
-using System.Text.RegularExpressions;
-using System.Diagnostics;
-
+using System.Linq;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Media;
 using DriveSync.WPF.Localization;
+using DriveSync.WPF.Services;
+using FontAwesome.Sharp;
+using Microsoft.Win32;
 
 namespace DriveSync.WPF.Views
 {
+    /// <summary>One file in the list of what a sync did.</summary>
+    public sealed class ChangeRow
+    {
+        public ChangeRow(SyncChange change)
+        {
+            Kind = change.Kind;
+            Path = change.Path;
+            KindLabel = SyncChanges.Describe(change.Kind);
+
+            // The folder is kept apart from the file's own name so the name can be the part
+            // that stands out. Most of a long list is the same few folders repeated.
+            var cut = Path.LastIndexOf('/');
+            Folder = cut < 0 ? string.Empty : Path.Substring(0, cut + 1);
+            Name = cut < 0 ? Path : Path.Substring(cut + 1);
+        }
+
+        public SyncChangeKind Kind { get; }
+
+        public string Path { get; }
+
+        public string KindLabel { get; }
+
+        public string Folder { get; }
+
+        public string Name { get; }
+
+        public IconChar Icon => Kind switch
+        {
+            SyncChangeKind.Added => IconChar.Plus,
+            SyncChangeKind.Replaced => IconChar.ArrowRotateRight,
+            SyncChangeKind.Deleted => IconChar.Xmark,
+            SyncChangeKind.SetAside => IconChar.BoxArchive,
+            SyncChangeKind.Moved => IconChar.ArrowRight,
+            _ => IconChar.Clock
+        };
+
+        /// <summary>
+        /// A colour by meaning rather than by decoration: what arrived is a good outcome, what
+        /// went for good is the one worth a red mark, and a version kept for restoring sits
+        /// between the two.
+        /// </summary>
+        public Brush Tint
+        {
+            get
+            {
+                var key = Kind switch
+                {
+                    SyncChangeKind.Added => "SuccessBrush",
+                    SyncChangeKind.Replaced => "WarningBrush",
+                    SyncChangeKind.Deleted => "ErrorBrush",
+                    SyncChangeKind.SetAside => "AccentBrush",
+                    SyncChangeKind.Moved => "AccentBrush",
+                    _ => "TextSecondaryBrush"
+                };
+
+                return Application.Current?.TryFindResource(key) as Brush ?? Brushes.Gray;
+            }
+        }
+    }
+
+    /// <summary>
+    /// What one sync did, as a list of files, with everything rclone wrote kept a click away.
+    ///
+    /// The log itself is the record and is still here in full, but it is not an answer to the
+    /// question people actually have after a sync, which is what happened to their files. The
+    /// list is that answer, and it comes out of the same log.
+    /// </summary>
     public partial class LogViewerWindow : ModernWindowBase
     {
         private readonly string _rawLog;
         private readonly DateTime _timestamp;
+        private readonly bool _wasMove;
+        private bool _showingLog;
 
-        public LogViewerWindow(string log, DateTime timestamp)
+        public LogViewerWindow(string log, DateTime timestamp, bool wasMove = false)
         {
             InitializeComponent();
-            _rawLog = log;
+
+            _rawLog = log ?? string.Empty;
             _timestamp = timestamp;
+            _wasMove = wasMove;
 
-            Debug.WriteLine($"Raw log length: {_rawLog?.Length ?? 0}");
-            Debug.WriteLine("First 100 characters of raw log:");
-            Debug.WriteLine(_rawLog?.Substring(0, Math.Min(100, _rawLog?.Length ?? 0)));
-
-            this.Loaded += Window_Loaded;
+            Loaded += Window_Loaded;
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            DisplayLog();
+            Show(SyncChanges.Parse(_rawLog, _wasMove));
+
+            LogTextBlock.Text = string.IsNullOrWhiteSpace(_rawLog)
+                ? LocalizationManager.Instance["NoLogForSync"]
+                : _rawLog.Replace("\r\n", "\n").Trim();
+
+            TimestampText.Text = string.Format(
+                LocalizationManager.Instance["WhatChangedWhen"],
+                _timestamp.ToString("yyyy-MM-dd HH:mm:ss"));
+
+            ShowView(showingLog: false);
         }
 
-        private string ParseLogLine(string line, ref int operationCount)
+        private void Show(IReadOnlyList<SyncChange> changes)
         {
-            // Trim the line to remove any leading/trailing whitespace
-            line = line.Trim();
+            var rows = changes.Select(change => new ChangeRow(change)).ToList();
 
-            // If the line is empty, return null
-            if (string.IsNullOrEmpty(line)) return null;
+            // Grouped by what happened, in the order the kinds are declared, which runs from
+            // what arrived to what was left alone.
+            var view = new CollectionViewSource { Source = rows };
+            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ChangeRow.KindLabel)));
+            ChangeList.ItemsSource = view.View;
 
-            // Regular expressions to match different log message types
-            var copyRegex = new Regex(@"COPY:\s*(.+)\s*->\s*(.+)", RegexOptions.IgnoreCase);
-            var deleteRegex = new Regex(@"DELETE:\s*(.+)", RegexOptions.IgnoreCase);
-            var createRegex = new Regex(@"CREATE:\s*(.+)", RegexOptions.IgnoreCase);
-            var moveRegex = new Regex(@"MOVE:\s*(.+)\s*->\s*(.+)", RegexOptions.IgnoreCase);
-            var errorRegex = new Regex(@"ERROR:\s*(.+)", RegexOptions.IgnoreCase);
-            var warningRegex = new Regex(@"WARNING:\s*(.+)", RegexOptions.IgnoreCase);
+            SummaryText.Text = rows.Count == 0
+                ? LocalizationManager.Instance["WhatChangedNothingShort"]
+                : SyncChanges.Summarise(changes);
 
-            // Check for different types of log messages and format accordingly
-            Match copyMatch = copyRegex.Match(line);
-            Match deleteMatch = deleteRegex.Match(line);
-            Match createMatch = createRegex.Match(line);
-            Match moveMatch = moveRegex.Match(line);
-            Match errorMatch = errorRegex.Match(line);
-            Match warningMatch = warningRegex.Match(line);
-
-            string formattedLine = null;
-
-            if (copyMatch.Success)
+            if (rows.Count == 0)
             {
-                operationCount++;
-                formattedLine = $"📋 Copied: \n  From: {copyMatch.Groups[1].Value}\n  To: {copyMatch.Groups[2].Value}";
-            }
-            else if (deleteMatch.Success)
-            {
-                operationCount++;
-                formattedLine = $"🗑️ Deleted: {deleteMatch.Groups[1].Value}";
-            }
-            else if (createMatch.Success)
-            {
-                operationCount++;
-                formattedLine = $"✨ Created: {createMatch.Groups[1].Value}";
-            }
-            else if (moveMatch.Success)
-            {
-                operationCount++;
-                formattedLine = $"🔄 Moved: \n  From: {moveMatch.Groups[1].Value}\n  To: {moveMatch.Groups[2].Value}";
-            }
-            else if (errorMatch.Success)
-            {
-                formattedLine = $"❌ Error: {errorMatch.Groups[1].Value}";
-            }
-            else if (warningMatch.Success)
-            {
-                formattedLine = $"⚠️ Warning: {warningMatch.Groups[1].Value}";
-            }
-            else if (Regex.IsMatch(line, @"\b(SYNC|START|COMPLETE)\b", RegexOptions.IgnoreCase))
-            {
-                // For general status messages
-                formattedLine = $"ℹ️ {line}";
+                // A run can legitimately change nothing, and a log can also be missing or hold
+                // nothing readable. Those are different things to be told.
+                NothingChangedText.Text = LocalizationManager.Instance[
+                    string.IsNullOrWhiteSpace(_rawLog) ? "NoLogForSync" : "WhatChangedNothing"];
+                NothingChangedText.Visibility = Visibility.Visible;
+                ChangeList.Visibility = Visibility.Collapsed;
             }
             else
             {
-                // If no specific pattern matches, return the original line
-                formattedLine = line;
+                NothingChangedText.Visibility = Visibility.Collapsed;
+                ChangeList.Visibility = Visibility.Visible;
             }
-
-            return formattedLine;
         }
 
-        private void DisplayLog()
+        private void ShowView(bool showingLog)
         {
-            if (string.IsNullOrWhiteSpace(_rawLog))
+            _showingLog = showingLog;
+
+            ChangesPanel.Visibility = showingLog ? Visibility.Collapsed : Visibility.Visible;
+            LogScroller.Visibility = showingLog ? Visibility.Visible : Visibility.Collapsed;
+
+            HeadingText.Text = LocalizationManager.Instance[
+                showingLog ? "SyncLogTitle" : "WhatChangedTitle"];
+            SummaryText.Visibility = showingLog ? Visibility.Collapsed : Visibility.Visible;
+            ViewToggleButton.Content = LocalizationManager.Instance[
+                showingLog ? "WhatChangedShowList" : "WhatChangedShowLog"];
+
+            if (showingLog)
             {
-                LogTextBlock.Text = "No log data available.";
-                UpdateStatusInfo(0);
-                return;
-            }
-
-            try
-            {
-                Debug.WriteLine("Attempting to display log content...");
-
-                // Create a formatted log with more readable messages
-                var formattedLogLines = new List<string>();
-                int operationCount = 0;
-
-                foreach (var line in _rawLog.Split('\n'))
-                {
-                    // Trim whitespace and skip empty lines
-                    var trimmedLine = line.Trim();
-                    if (string.IsNullOrEmpty(trimmedLine)) continue;
-
-                    // Parse and format different types of log messages
-                    string formattedLine = ParseLogLine(trimmedLine, ref operationCount);
-
-                    if (!string.IsNullOrEmpty(formattedLine))
-                    {
-                        formattedLogLines.Add(formattedLine);
-                    }
-                }
-
-                // Join the formatted lines
-                LogTextBlock.Text = string.Join("\n\n", formattedLogLines);
-
-                UpdateStatusInfo(operationCount);
-
-                // Ensure proper scrolling
                 LogScroller.ScrollToTop();
                 LogScroller.ScrollToLeftEnd();
-
-                Debug.WriteLine("Log display completed.");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Error displaying log: {ex}");
-                LogTextBlock.Text = $"Error processing log: {ex.Message}\n\nRaw log:\n{_rawLog}";
-                UpdateStatusInfo(0);
             }
         }
 
-        private void UpdateStatusInfo(int operationCount)
+        private void ViewToggleButton_Click(object sender, RoutedEventArgs e)
         {
-            OperationCountText.Text = $"Total operations: {operationCount}";
-            TimestampText.Text = $"Sync time: {_timestamp:yyyy-MM-dd HH:mm:ss}";
+            ShowView(!_showingLog);
         }
 
         private void CopyButton_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                Clipboard.SetText(_rawLog);
+                // Whichever of the two is on screen: someone reading the list wants the list,
+                // and someone who opened the log wants the log, usually to send it on.
+                var text = _showingLog ? _rawLog : AsText();
+
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return;
+                }
+
+                Clipboard.SetText(text);
                 ThemedMessageBox.Show(LocalizationManager.Instance["LogCopied"], LocalizationManager.Instance["Success"],
                               MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -177,25 +195,58 @@ namespace DriveSync.WPF.Views
         {
             var dialog = new SaveFileDialog
             {
-                Filter = "Log files (*.log)|*.log|Text files (*.txt)|*.txt|All files (*.*)|*.*",
-                DefaultExt = ".log",
-                FileName = $"DriveSync_Log_{_timestamp:yyyy-MM-dd_HH-mm-ss}"
+                Filter = "Text files (*.txt)|*.txt|Log files (*.log)|*.log|All files (*.*)|*.*",
+                DefaultExt = _showingLog ? ".log" : ".txt",
+                FileName = _showingLog
+                    ? $"DriveSync_Log_{_timestamp:yyyy-MM-dd_HH-mm-ss}"
+                    : $"DriveSync_{_timestamp:yyyy-MM-dd_HH-mm-ss}"
             };
 
-            if (dialog.ShowDialog() == true)
+            if (dialog.ShowDialog() != true)
             {
-                try
-                {
-                    File.WriteAllText(dialog.FileName, _rawLog);
-                    ThemedMessageBox.Show(LocalizationManager.Instance["LogExported"], LocalizationManager.Instance["Success"],
-                                  MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                catch (Exception ex)
-                {
-                    ThemedMessageBox.Show(string.Format(LocalizationManager.Instance["LogExportFailed"], ex.Message), LocalizationManager.Instance["Error"],
-                                  MessageBoxButton.OK, MessageBoxImage.Error);
-                }
+                return;
             }
+
+            try
+            {
+                File.WriteAllText(dialog.FileName, _showingLog ? _rawLog : AsText());
+                ThemedMessageBox.Show(LocalizationManager.Instance["LogExported"], LocalizationManager.Instance["Success"],
+                              MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                ThemedMessageBox.Show(string.Format(LocalizationManager.Instance["LogExportFailed"], ex.Message), LocalizationManager.Instance["Error"],
+                              MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        /// <summary>The list as plain text, for copying out or saving.</summary>
+        private string AsText()
+        {
+            var lines = new List<string>
+            {
+                LocalizationManager.Instance["WhatChangedTitle"],
+                string.Format(
+                    LocalizationManager.Instance["WhatChangedWhen"],
+                    _timestamp.ToString("yyyy-MM-dd HH:mm:ss")),
+                string.Empty
+            };
+
+            var rows = ChangeList.ItemsSource?.OfType<ChangeRow>().ToList() ?? new List<ChangeRow>();
+
+            if (rows.Count == 0)
+            {
+                lines.Add(NothingChangedText.Text);
+            }
+
+            foreach (var group in rows.GroupBy(row => row.KindLabel))
+            {
+                lines.Add($"{group.Key} ({group.Count()})");
+                lines.AddRange(group.Select(row => "    " + row.Path));
+                lines.Add(string.Empty);
+            }
+
+            return string.Join(Environment.NewLine, lines).TrimEnd();
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)

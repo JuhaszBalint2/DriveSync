@@ -1876,7 +1876,11 @@ namespace DriveSync.WPF.ViewModels
                 {
                     Timestamp = DateTime.Now,
                     Description = $"Synced {SelectedSourceRemote}:{SourcePath} -> {SelectedTargetRemote}:{TargetPath} ({SelectedSyncMode.DisplayName})",
-                    Log = syncLog
+                    Log = syncLog,
+
+                    // Kept because a move cannot be told from a replacement by reading the log
+                    // alone: both appear as a file arriving where one was taken away.
+                    Mode = SelectedSyncMode.Value.ToString()
                 };
                 SyncHistory.Insert(0, historyItem);
                 while (SyncHistory.Count > 7)
@@ -1900,10 +1904,32 @@ namespace DriveSync.WPF.ViewModels
                 // of thing people notice later and mistrust the program for.
                 var keptAsNewer = CountFilesKeptAsNewer(syncLog);
 
-                StatusMessage = keptAsNewer > 0
-                    ? string.Format(
-                        LocalizationManager.Instance["SyncCompletedKeptNewer"], keptAsNewer)
-                    : LocalizationManager.Instance["SyncCompletedSuccess"];
+                // What the run actually did to files, out of rclone's own account of it. Files
+                // it left alone are not changes, so they stay out of this count; the one case
+                // worth naming, a newer copy held back, has its own wording below.
+                var changed = SyncChanges
+                    .Parse(syncLog, SelectedSyncMode.Value == SyncType.Move)
+                    .Where(change => change.Kind != SyncChangeKind.KeptNewer)
+                    .ToList();
+
+                if (keptAsNewer > 0)
+                {
+                    StatusMessage = string.Format(
+                        LocalizationManager.Instance["SyncCompletedKeptNewer"], keptAsNewer);
+                }
+                else if (changed.Count > 0)
+                {
+                    StatusMessage = string.Format(
+                        LocalizationManager.Instance["SyncCompletedChanges"],
+                        SyncChanges.Summarise(changed));
+                }
+                else
+                {
+                    // Saying so plainly heads off the usual worry that nothing happened because
+                    // something went wrong.
+                    StatusMessage = LocalizationManager.Instance["SyncCompletedNothing"];
+                }
+
                 _notificationService.ShowSyncSucceeded(
                     $"{SelectedSourceRemote}:{SourcePath} -> {SelectedTargetRemote}:{TargetPath}");
                 StatusIndicatorBrush = ColorCheck;
@@ -1994,7 +2020,10 @@ namespace DriveSync.WPF.ViewModels
                 return;
             }
 
-            var logViewer = new LogViewerWindow(historyItem.Log, historyItem.Timestamp);
+            var logViewer = new LogViewerWindow(
+                historyItem.Log,
+                historyItem.Timestamp,
+                string.Equals(historyItem.Mode, nameof(SyncType.Move), StringComparison.Ordinal));
             logViewer.Owner = Application.Current.MainWindow;
             logViewer.ShowDialog();
         }
@@ -2171,7 +2200,7 @@ namespace DriveSync.WPF.ViewModels
             {
                 ThemedMessageBox.Show(
                     LocalizationManager.Instance["TwoWayNotSchedulable"],
-                    LocalizationManager.Instance["ScheduleSync"],
+                    LocalizationManager.Instance["ScheduleSyncTitle"],
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
                 return;
@@ -2409,6 +2438,12 @@ namespace DriveSync.WPF.ViewModels
             public DateTime Timestamp { get; set; }
             public string Description { get; set; }
             public string Log { get; set; }
+
+            /// <summary>
+            /// Which kind of sync this was, as the name of a <see cref="SyncType"/>. Empty on
+            /// entries written by earlier versions, which is read as "not a move".
+            /// </summary>
+            public string Mode { get; set; }
         }
     }
 }
