@@ -306,17 +306,56 @@ namespace DriveSync.WPF.Views
         /// <summary>
         /// Playback is always an explicit choice: nothing is streamed until this is clicked.
         /// </summary>
-        /// <summary>Puts a link to the selected file on the clipboard, where the provider offers one.</summary>
-        private async void ShareLinkButton_Click(object sender, RoutedEventArgs e)
+        /// <summary>
+        /// Puts a link to the selected file on the clipboard, where the provider offers one,
+        /// after asking how long it should work: a link handed to someone for a day need not
+        /// stay open to anyone who finds it later.
+        /// </summary>
+        private void ShareLinkButton_Click(object sender, RoutedEventArgs e)
         {
-            try
+            if (sender is not FrameworkElement button)
             {
-                await _viewModel.CopyShareLinkAsync(CancellationToken.None);
+                return;
             }
-            catch (Exception ex)
+
+            var menu = new System.Windows.Controls.ContextMenu
             {
-                Serilog.Log.Error(ex, "Could not copy a share link");
+                PlacementTarget = button,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
+            };
+
+            void Offer(string headerKey, string? expire, string? labelKey)
+            {
+                var item = new System.Windows.Controls.MenuItem
+                {
+                    Header = LocalizationManager.Instance[headerKey]
+                };
+
+                item.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        await _viewModel.CopyShareLinkAsync(
+                            CancellationToken.None,
+                            expire,
+                            labelKey == null ? null : LocalizationManager.Instance[labelKey]);
+                    }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Error(ex, "Could not copy a share link");
+                    }
+                };
+
+                menu.Items.Add(item);
             }
+
+            Offer("LinkNoExpiry", null, null);
+            menu.Items.Add(new System.Windows.Controls.Separator());
+            Offer("LinkExpires1Day", "1d", "Duration1Day");
+            Offer("LinkExpires7Days", "7d", "Duration7Days");
+            Offer("LinkExpires30Days", "30d", "Duration30Days");
+
+            menu.IsOpen = true;
         }
 
         private async void PlayOverlayButton_Click(object sender, RoutedEventArgs e)

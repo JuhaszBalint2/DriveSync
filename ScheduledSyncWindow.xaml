@@ -6,14 +6,15 @@
     xmlns:views="clr-namespace:DriveSync.WPF.Views"
     xmlns:fa="http://schemas.fontawesome.io/icons/"
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleSyncTitle]}"
-    Height="476"
-    Width="595"
+    Height="580"
+    Width="720"
     WindowStartupLocation="CenterOwner"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="NoResize">
 
     <views:ModernWindowBase.Resources>
         <!-- Custom Style for ComboBoxItem with centered content -->
@@ -454,7 +455,7 @@
         <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
 
@@ -525,6 +526,8 @@
         <TabControl Grid.Row="1" Margin="0,0,0,7">
             <!-- GENERAL TAB -->
             <TabItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[General]}">
+                <!-- Scrolls rather than cutting off its last rows when the window is small. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Grid Margin="7">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -688,8 +691,8 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="27"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="102"/>
+                            <ColumnDefinition Width="Auto" MinWidth="110"/>
+                            <ColumnDefinition Width="175"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
 
@@ -735,6 +738,8 @@
                         <ComboBox x:Name="RepeatTypeCombo"
                                   Grid.Column="1" Grid.Row="1"
                                   Height="32"
+                                  Width="190"
+                                  HorizontalAlignment="Left"
                                   Margin="7,13,0,0"
                                   Style="{StaticResource CenteredComboBoxStyle}">
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OneTimeSyncOption]}"
@@ -742,6 +747,12 @@
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DailySyncOption]}"
                                          FontSize="12"/>
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WeeklySyncOption]}"
+                                         FontSize="12"/>
+                            <!-- The code that builds the schedule reads these by position: 0 once,
+                                 1 daily, 2 weekly, 3 monthly, 4 at sign in, 5 at start, 6 when idle,
+                                 7 when saved. Monthly was once left out of this list, which moved
+                                 every choice after it onto the trigger of the one before. -->
+                            <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MonthlySyncOption]}"
                                          FontSize="12"/>
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AtLogonOption]}"
                                          FontSize="12"/>
@@ -801,10 +812,12 @@
                                     Style="{StaticResource ThemedDatePickerStyle}"/>
                     </Grid>
                 </Grid>
+                </ScrollViewer>
             </TabItem>
 
             <!-- CONDITIONS TAB -->
             <TabItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Conditions]}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Grid Margin="7">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -843,14 +856,36 @@
                         <CheckBox x:Name="RunOnlyIfIdleCheckBox"
                                   Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunOnlyIfIdle]}"
                                   FontSize="12"
-                                  Margin="0,0,0,3"
+                                  Margin="0,0,0,5"
                                   Style="{StaticResource ThemedCheckBoxStyle}"/>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IdleDuration]}"
-                                       Style="{DynamicResource BodyTextStyle}"
-                                       FontSize="12"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,7,0"/>
+                        <!-- Each on a line of its own, under the choice they belong to. They
+                             were all on one line with the minutes, which ran off the edge and
+                             hid the minutes altogether. -->
+                        <StackPanel IsEnabled="{Binding IsChecked, ElementName=RunOnlyIfIdleCheckBox}"
+                                    Margin="24,0,0,0">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IdleDuration]}"
+                                           Style="{DynamicResource BodyTextStyle}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0"/>
+                                <ComboBox x:Name="IdleDurationCombo"
+                                         Width="64"
+                                         Height="30"
+                                         Style="{StaticResource CenteredComboBoxStyle}">
+                                    <ComboBoxItem Content="5"/>
+                                    <ComboBoxItem Content="10"/>
+                                    <ComboBoxItem Content="15"/>
+                                    <ComboBoxItem Content="20"/>
+                                    <ComboBoxItem Content="30"/>
+                                    <ComboBoxItem Content="60"/>
+                                </ComboBox>
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Minutes]}"
+                                           Style="{DynamicResource BodyTextStyle}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           Margin="7,0,0,0"/>
+                            </StackPanel>
                             <CheckBox x:Name="StopOnIdleEndCheckBox"
                                       Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[StopOnIdleEnd]}"
                                       FontSize="12"
@@ -861,22 +896,6 @@
                                       FontSize="12"
                                       Margin="0,0,0,3"
                                       Style="{StaticResource ThemedCheckBoxStyle}"/>
-                            <ComboBox x:Name="IdleDurationCombo"
-                                     Width="51"
-                                     Height="32"
-                                     Style="{StaticResource CenteredComboBoxStyle}">
-                                <ComboBoxItem Content="5"/>
-                                <ComboBoxItem Content="10"/>
-                                <ComboBoxItem Content="15"/>
-                                <ComboBoxItem Content="20"/>
-                                <ComboBoxItem Content="30"/>
-                                <ComboBoxItem Content="60"/>
-                            </ComboBox>
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Minutes]}"
-                                       Style="{DynamicResource BodyTextStyle}"
-                                       FontSize="12"
-                                       VerticalAlignment="Center"
-                                       Margin="7,0,0,0"/>
                         </StackPanel>
                             </StackPanel>
                         </Border>
@@ -894,12 +913,19 @@
                                   Margin="0,0,0,3"
                                   Style="{StaticResource ThemedCheckBoxStyle}"/>
                         <ComboBox x:Name="NetworkCombo"
-                                  Height="32" 
+                                  Height="32"
                                   Style="{StaticResource CenteredComboBoxStyle}"
                                   Margin="0,0,0,7">
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AnyNetwork]}"
                                          FontSize="12"/>
                         </ComboBox>
+                        <!-- Windows has no such condition for a task; the run checks for itself. -->
+                        <CheckBox x:Name="SkipMeteredCheckBox"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SkipOnMetered]}"
+                                  ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SkipOnMeteredHint]}"
+                                  FontSize="12"
+                                  Margin="0,0,0,7"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
 
                             </StackPanel>
                         </Border>
@@ -935,10 +961,12 @@
                         </Border>
                     </StackPanel>
                 </Grid>
+                </ScrollViewer>
             </TabItem>
 
             <!-- SETTINGS TAB -->
             <TabItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Settings]}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Grid Margin="7">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -991,10 +1019,6 @@
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[InstanceHandlingSection]}"
                                    Style="{StaticResource SectionHeaderStyle}"
                                    Margin="0,0,0,3"/>
-                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IfTaskRunning]}"
-                                   Style="{DynamicResource BodyTextStyle}"
-                                   FontSize="12"
-                                   Margin="0,0,0,3"/>
                         <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TaskPriority]}"
                                    FontSize="11"
                                    Margin="0,7,0,3"
@@ -1042,8 +1066,8 @@
                                    Margin="0,0,0,3"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <ComboBox x:Name="MultipleInstancesCombo"
-                                  Height="32" 
-                                  Width="170"
+                                  Height="32"
+                                  Width="230"
                                   HorizontalAlignment="Left"
                                   Style="{StaticResource CenteredComboBoxStyle}">
                             <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[QueueInstances]}"
@@ -1059,11 +1083,12 @@
                         </Border>
                     </StackPanel>
                 </Grid>
+                </ScrollViewer>
             </TabItem>
             <!-- What this schedule does differently from the application's settings. A nightly
                  mirror and a weekly copy rarely want the same delete limit or exclusions. -->
             <TabItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleOwnSettingsTab]}">
-                <Grid Margin="7">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="7">
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel>
                             <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleOwnSettingsSection]}"
@@ -1080,44 +1105,158 @@
                                        Margin="24,0,0,10"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
 
-                            <StackPanel IsEnabled="{Binding IsChecked, ElementName=UseOwnSettingsCheckBox}">
-                                <CheckBox x:Name="OwnKeepReplacedCheckBox"
-                                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFiles]}"
-                                          FontSize="12"
-                                          Margin="0,0,0,8"
-                                          Style="{StaticResource ThemedCheckBoxStyle}"/>
+                            <Grid IsEnabled="{Binding IsChecked, ElementName=UseOwnSettingsCheckBox}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="14"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
 
-                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxDeleteLimit]}"
-                                           Style="{DynamicResource BodyTextStyle}"
-                                           FontSize="12"
-                                           Margin="0,0,0,3"/>
-                                <ComboBox x:Name="OwnMaxDeleteCombo"
-                                          Width="160"
-                                          Height="32"
-                                          HorizontalAlignment="Left"
-                                          Margin="0,0,0,10"
-                                          Style="{StaticResource CenteredComboBoxStyle}">
-                                    <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleNoDeleteLimit]}"/>
-                                    <ComboBoxItem Tag="10" Content="10"/>
-                                    <ComboBoxItem Tag="50" Content="50"/>
-                                    <ComboBoxItem Tag="100" Content="100"/>
-                                    <ComboBoxItem Tag="500" Content="500"/>
-                                    <ComboBoxItem Tag="1000" Content="1000"/>
-                                </ComboBox>
+                                <!-- What it copies and what it may remove. -->
+                                <StackPanel Grid.Column="0">
+                                    <CheckBox x:Name="OwnKeepReplacedCheckBox"
+                                              Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFiles]}"
+                                              FontSize="12"
+                                              Margin="0,0,0,8"
+                                              Style="{StaticResource ThemedCheckBoxStyle}"/>
 
-                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPaths]}"
-                                           Style="{DynamicResource BodyTextStyle}"
-                                           FontSize="12"
-                                           Margin="0,0,0,3"/>
-                                <TextBox x:Name="OwnExcludedBox"
-                                         Height="32"
-                                         VerticalContentAlignment="Center"
-                                         ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPathsTooltip]}"
-                                         Style="{StaticResource ThemedTextBoxStyle}"/>
-                            </StackPanel>
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxDeleteLimit]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="OwnMaxDeleteCombo"
+                                              Width="160"
+                                              Height="30"
+                                              HorizontalAlignment="Left"
+                                              Margin="0,0,0,10"
+                                              Style="{StaticResource CenteredComboBoxStyle}">
+                                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleNoDeleteLimit]}"/>
+                                        <ComboBoxItem Tag="10" Content="10"/>
+                                        <ComboBoxItem Tag="50" Content="50"/>
+                                        <ComboBoxItem Tag="100" Content="100"/>
+                                        <ComboBoxItem Tag="500" Content="500"/>
+                                        <ComboBoxItem Tag="1000" Content="1000"/>
+                                    </ComboBox>
+
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPaths]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <TextBox x:Name="OwnExcludedBox"
+                                             Height="30"
+                                             Margin="0,0,0,10"
+                                             VerticalContentAlignment="Center"
+                                             ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPathsTooltip]}"
+                                             Style="{StaticResource ThemedTextBoxStyle}"/>
+
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AllowedPaths]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <TextBox x:Name="OwnIncludedBox"
+                                             Height="30"
+                                             Margin="0,0,0,10"
+                                             VerticalContentAlignment="Center"
+                                             ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AllowedPathsTooltip]}"
+                                             Style="{StaticResource ThemedTextBoxStyle}"/>
+
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxFileSize]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="OwnMaxSizeCombo"
+                                              Width="160"
+                                              Height="30"
+                                              HorizontalAlignment="Left"
+                                              Style="{StaticResource CenteredComboBoxStyle}">
+                                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxFileSizeNone]}"/>
+                                        <ComboBoxItem Tag="100" Content="100 MB"/>
+                                        <ComboBoxItem Tag="1024" Content="1 GB"/>
+                                        <ComboBoxItem Tag="4096" Content="4 GB"/>
+                                        <ComboBoxItem Tag="10240" Content="10 GB"/>
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- When files count, how fast, and two way conflicts. -->
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OnlyChangedWithin]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="OwnMaxAgeCombo"
+                                              Width="230"
+                                              Height="30"
+                                              HorizontalAlignment="Left"
+                                              Margin="0,0,0,10"
+                                              Style="{StaticResource CenteredComboBoxStyle}">
+                                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeAnyTime]}"/>
+                                        <ComboBoxItem Tag="1" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLastDay]}"/>
+                                        <ComboBoxItem Tag="7" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLast7Days]}"/>
+                                        <ComboBoxItem Tag="30" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLast30Days]}"/>
+                                        <ComboBoxItem Tag="90" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLast90Days]}"/>
+                                        <ComboBoxItem Tag="365" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLastYear]}"/>
+                                    </ComboBox>
+
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SkipChangedWithin]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="OwnMinAgeCombo"
+                                              Width="230"
+                                              Height="30"
+                                              HorizontalAlignment="Left"
+                                              Margin="0,0,0,10"
+                                              Style="{StaticResource CenteredComboBoxStyle}">
+                                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeNoWait]}"/>
+                                        <ComboBoxItem Tag="15" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Age15Minutes]}"/>
+                                        <ComboBoxItem Tag="60" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Age1Hour]}"/>
+                                        <ComboBoxItem Tag="1440" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Age1Day]}"/>
+                                    </ComboBox>
+
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleSpeedLimit]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="OwnBandwidthCombo"
+                                              Width="230"
+                                              Height="30"
+                                              HorizontalAlignment="Left"
+                                              Margin="0,0,0,10"
+                                              Style="{StaticResource CenteredComboBoxStyle}">
+                                        <ComboBoxItem Tag="app" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleSpeedAsApp]}"/>
+                                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleSpeedUnlimited]}"/>
+                                        <ComboBoxItem Tag="1" Content="1 MB/s"/>
+                                        <ComboBoxItem Tag="2" Content="2 MB/s"/>
+                                        <ComboBoxItem Tag="5" Content="5 MB/s"/>
+                                        <ComboBoxItem Tag="10" Content="10 MB/s"/>
+                                        <ComboBoxItem Tag="20" Content="20 MB/s"/>
+                                        <ComboBoxItem Tag="50" Content="50 MB/s"/>
+                                    </ComboBox>
+
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TwoWayConflictQuestion]}"
+                                               Style="{DynamicResource BodyTextStyle}"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,3"/>
+                                    <ComboBox x:Name="OwnConflictRuleCombo"
+                                              SelectionChanged="OwnConflictRuleCombo_SelectionChanged"
+                                              Height="30"
+                                              Margin="0,0,0,6"
+                                              Style="{StaticResource CenteredComboBoxStyle}">
+                                        <ComboBoxItem Tag="none" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleAsk]}"/>
+                                        <ComboBoxItem Tag="newer" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleNewer]}"/>
+                                        <ComboBoxItem Tag="path1" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleSource]}"/>
+                                        <ComboBoxItem Tag="path2" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleDestination]}"/>
+                                    </ComboBox>
+                                    <CheckBox x:Name="OwnKeepLoserCheckBox"
+                                              Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictKeepLoser]}"
+                                              FontSize="12"
+                                              Style="{StaticResource ThemedCheckBoxStyle}"/>
+                                </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </Border>
-                </Grid>
+                </ScrollViewer>
             </TabItem>
         </TabControl>
 

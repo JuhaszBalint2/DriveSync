@@ -24,21 +24,44 @@
                            Style="{DynamicResource BodyTextStyle}"
                            FontWeight="SemiBold"
                            Margin="0,0,0,8"/>
+                <!-- The order is the one Windows' own apps use: following Windows first,
+                     then the two fixed choices. The code reads the selection by position. -->
                 <ComboBox x:Name="ThemeCombo"
                           Height="36"
                           Width="240"
-                          HorizontalAlignment="Left"
-                          Margin="0,0,0,16">
-                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[System]}"/>
+                          HorizontalAlignment="Left">
+                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ThemeSystemSetting]}"/>
                     <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Light]}"/>
                     <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Dark]}"/>
                 </ComboBox>
 
-                <!-- UI Scaling -->
-                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FontSettings]}"
+                <!-- What the system choice follows, and where the accent comes from. A
+                     "Font Settings" heading stood here with nothing under it. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ThemeFollowsWindowsHint]}"
                            Style="{DynamicResource BodyTextStyle}"
-                           FontWeight="SemiBold"
-                           Margin="0,0,0,8"/>
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,12,0,0"/>
+
+                <!-- The accent as DriveSync received it from Windows, so what Windows reports
+                     can be seen, and compared with what Windows' own settings show. -->
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AccentFromWindows]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <Border x:Name="AccentSwatch"
+                            Width="20"
+                            Height="20"
+                            CornerRadius="4"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1"
+                            VerticalAlignment="Center"/>
+                    <TextBlock x:Name="AccentValueText"
+                               Style="{DynamicResource MutedTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="8,0,0,0"/>
+                </StackPanel>
             </StackPanel>
         </Border>
 

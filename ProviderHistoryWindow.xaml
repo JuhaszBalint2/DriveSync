@@ -1,0 +1,132 @@
+﻿<views:ModernWindowBase
+    x:Class="DriveSync.WPF.Views.ProviderHistoryWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:loc="clr-namespace:DriveSync.WPF.Localization"
+    xmlns:views="clr-namespace:DriveSync.WPF.Views"
+    mc:Ignorable="d"
+    Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryTitle]}"
+    Height="540"
+    Width="780"
+    WindowStartupLocation="CenterOwner"
+    Background="{DynamicResource BackgroundBrush}"
+    UseLayoutRounding="True"
+    SnapsToDevicePixels="True"
+    ResizeMode="NoResize">
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryTitle]}"
+                       Style="{DynamicResource SubheadingStyle}"
+                       FontSize="18"/>
+            <TextBlock Text="{Binding Lede}"
+                       Style="{DynamicResource MutedTextStyle}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <!-- Several can be chosen at once, with Ctrl and Shift as anywhere else. -->
+        <Border Grid.Row="1" Style="{DynamicResource CardStyle}" Padding="6">
+            <Grid>
+                <ListBox x:Name="HistoryList"
+                         ItemsSource="{Binding Rows}"
+                         SelectionMode="Extended"
+                         IsEnabled="{Binding IsIdle}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="4,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <!-- Wrapped: the file's own name is at the end of its path. -->
+                                    <TextBlock Text="{Binding Path}"
+                                               ToolTip="{Binding Path}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="{Binding Detail}"
+                                               FontSize="11.5"
+                                               Margin="0,2,0,0"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                                <!-- Where it was put back: wrapped within its own width, so the
+                                     place is read in full. -->
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding Outcome}"
+                                           FontSize="11.5"
+                                           Margin="12,0,0,0"
+                                           VerticalAlignment="Center"
+                                           MaxWidth="260"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock Text="{Binding EmptyText}"
+                           Visibility="{Binding EmptyText, Converter={StaticResource PresentToVisibilityConverter}}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Margin="24"
+                           Style="{DynamicResource MutedTextStyle}"/>
+            </Grid>
+        </Border>
+
+        <!-- The message and the buttons in columns of their own, so the message wraps in the
+             room the buttons leave instead of being cut off. -->
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <DockPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                <views:BusySpinner DockPanel.Dock="Left"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"
+                                   Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <TextBlock Text="{Binding StatusMessage}"
+                           VerticalAlignment="Center"
+                           FontSize="11.5"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </DockPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryRestore]}"
+                        Style="{DynamicResource PrimaryActionStyle}"
+                        IsEnabled="{Binding IsIdle}"
+                        Margin="0,0,10,0"
+                        Click="Restore_Click"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryReload]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        IsEnabled="{Binding IsIdle}"
+                        Margin="0,0,10,0"
+                        Click="Reload_Click"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Close]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        MinWidth="100"
+                        IsCancel="True"
+                        Click="Close_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</views:ModernWindowBase>

@@ -1,0 +1,171 @@
+﻿<views:ModernWindowBase
+    x:Class="DriveSync.WPF.Views.ShareWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:loc="clr-namespace:DriveSync.WPF.Localization"
+    xmlns:views="clr-namespace:DriveSync.WPF.Views"
+    mc:Ignorable="d"
+    Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareTitle]}"
+    Width="580"
+    SizeToContent="Height"
+    ResizeMode="NoResize"
+    WindowStartupLocation="CenterOwner"
+    Background="{DynamicResource BackgroundBrush}"
+    UseLayoutRounding="True"
+    SnapsToDevicePixels="True">
+
+    <StackPanel Margin="20">
+        <TextBlock Text="{Binding Heading}"
+                   Style="{DynamicResource SubheadingStyle}"
+                   FontSize="18"/>
+        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareLede]}"
+                   Style="{DynamicResource MutedTextStyle}"
+                   TextWrapping="Wrap"
+                   Margin="0,4,0,16"/>
+
+        <!-- Choosing how: shown until the share is running. -->
+        <StackPanel Visibility="{Binding IsSetup, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <!-- The themes do not style radio buttons, which then drew their labels small and
+                 nearly black, close to invisible on the dark theme. -->
+            <StackPanel.Resources>
+                <Style TargetType="RadioButton">
+                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                    <Setter Property="FontSize" Value="13.5"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                    <Setter Property="Padding" Value="6,0,0,0"/>
+                </Style>
+            </StackPanel.Resources>
+            <RadioButton x:Name="HttpChoice"
+                         GroupName="Protocol"
+                         IsChecked="True"
+                         Checked="Protocol_Checked"
+                         Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareHttp]}"/>
+            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareHttpHint]}"
+                       Style="{DynamicResource MutedTextStyle}"
+                       TextWrapping="Wrap"
+                       Margin="24,2,0,10"/>
+
+            <RadioButton x:Name="WebDavChoice"
+                         GroupName="Protocol"
+                         Checked="Protocol_Checked"
+                         Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareWebDav]}"/>
+            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareWebDavHint]}"
+                       Style="{DynamicResource MutedTextStyle}"
+                       TextWrapping="Wrap"
+                       Margin="24,2,0,10"/>
+
+            <RadioButton x:Name="DlnaChoice"
+                         GroupName="Protocol"
+                         Checked="Protocol_Checked"
+                         Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareDlna]}"/>
+            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareDlnaHint]}"
+                       Style="{DynamicResource MutedTextStyle}"
+                       TextWrapping="Wrap"
+                       Margin="24,2,0,14"/>
+
+            <CheckBox x:Name="ReadOnlyCheck"
+                      IsChecked="True"
+                      Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareReadOnly]}"
+                      Margin="0,0,0,12"/>
+
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareOnAddress]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0"/>
+                <ComboBox x:Name="AddressCombo" Width="180" Height="30"/>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- How to reach it: shown once it runs. -->
+        <Grid Visibility="{Binding IsShared, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareAddress]}"
+                       Style="{DynamicResource BodyTextStyle}" VerticalAlignment="Center" Margin="0,0,12,8"/>
+            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding AddressText, Mode=OneWay}" IsReadOnly="True" Height="30"
+                     VerticalContentAlignment="Center" Margin="0,0,8,8"/>
+            <Button Grid.Row="0" Grid.Column="2" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareCopy]}"
+                    Style="{DynamicResource QuietButtonStyle}" Tag="Address" Click="Copy_Click" Margin="0,0,0,8"/>
+
+            <TextBlock Grid.Row="1" Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareUser]}"
+                       Style="{DynamicResource BodyTextStyle}" VerticalAlignment="Center" Margin="0,0,12,8"
+                       Visibility="{Binding HasCredentials, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding UserText, Mode=OneWay}" IsReadOnly="True" Height="30"
+                     VerticalContentAlignment="Center" Margin="0,0,8,8"
+                     Visibility="{Binding HasCredentials, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <Button Grid.Row="1" Grid.Column="2" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareCopy]}"
+                    Style="{DynamicResource QuietButtonStyle}" Tag="User" Click="Copy_Click" Margin="0,0,0,8"
+                    Visibility="{Binding HasCredentials, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+            <TextBlock Grid.Row="2" Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SharePassword]}"
+                       Style="{DynamicResource BodyTextStyle}" VerticalAlignment="Center" Margin="0,0,12,8"
+                       Visibility="{Binding HasCredentials, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PasswordText, Mode=OneWay}" IsReadOnly="True" Height="30"
+                     VerticalContentAlignment="Center" Margin="0,0,8,8"
+                     Visibility="{Binding HasCredentials, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            <Button Grid.Row="2" Grid.Column="2" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareCopy]}"
+                    Style="{DynamicResource QuietButtonStyle}" Tag="Password" Click="Copy_Click" Margin="0,0,0,8"
+                    Visibility="{Binding HasCredentials, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
+            <TextBlock Grid.Row="3" Grid.ColumnSpan="3"
+                       Text="{Binding ConnectHint}"
+                       Style="{DynamicResource MutedTextStyle}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0"/>
+        </Grid>
+
+        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareTrustNote]}"
+                   Style="{DynamicResource MutedTextStyle}"
+                   TextWrapping="Wrap"
+                   Margin="0,14,0,0"/>
+
+        <Grid Margin="0,18,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="300">
+                <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"
+                                   Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <TextBlock Text="{Binding StatusMessage}"
+                           ToolTip="{Binding StatusMessage}"
+                           VerticalAlignment="Center"
+                           FontSize="11.5"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareStart]}"
+                        Style="{DynamicResource PrimaryActionStyle}"
+                        IsEnabled="{Binding CanStart}"
+                        Visibility="{Binding IsSetup, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Margin="0,0,10,0"
+                        Click="Start_Click"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareStop]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        IsEnabled="{Binding IsIdle}"
+                        Visibility="{Binding IsShared, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Margin="0,0,10,0"
+                        Click="Stop_Click"/>
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Close]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        MinWidth="100"
+                        IsCancel="True"
+                        IsEnabled="{Binding IsIdle}"
+                        Click="Close_Click"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</views:ModernWindowBase>

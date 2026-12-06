@@ -20,13 +20,59 @@ namespace DriveSync.WPF
             "DriveSync",
             SettingsFileName);
 
+        /// <summary>Where the settings are kept, for moving them to another computer.</summary>
+        public static string SettingsFilePath => SettingsFile;
+
         /// <summary>The previous location, still read once so existing settings carry over.</summary>
         private static readonly string LegacySettingsFile = Path.Combine(
             AppDomain.CurrentDomain.BaseDirectory, SettingsFileName);
 
         // Application Configuration
         public string RcloneExecutablePath { get; set; } = "rclone";
-        public string DefaultSyncMode { get; set; } = "Mirror";
+
+        /// <summary>
+        /// The mode the main screen starts in, stored as the name of a
+        /// <see cref="DriveSync.Infrastructure.Services.SyncType"/>. Read it with
+        /// <see cref="ParseSyncMode"/>, which also understands what older versions wrote.
+        ///
+        /// Copy by default: of the modes, it is the only one that cannot remove anything.
+        /// </summary>
+        public string DefaultSyncMode { get; set; } = nameof(DriveSync.Infrastructure.Services.SyncType.Backup);
+
+        /// <summary>
+        /// Reads a stored default sync mode.
+        ///
+        /// Older versions stored the mode's label instead of the mode, and matched it against
+        /// labels that have since been reworded, so every save fell through to "Mirror Sync":
+        /// whatever was chosen, the default became the one mode that deletes files. Those
+        /// labels are still recognised here, in both languages, so nothing already stored is
+        /// misread; anything unrecognised is Copy, which cannot remove anything.
+        /// </summary>
+        public static DriveSync.Infrastructure.Services.SyncType ParseSyncMode(string? stored)
+        {
+            switch ((stored ?? string.Empty).Trim())
+            {
+                case "Mirror":
+                case "Mirror Sync":
+                case "Tükrözés":
+                case "Tükrözéses szinkronizálás":
+                    return DriveSync.Infrastructure.Services.SyncType.Mirror;
+
+                case "Move":
+                case "Move Files":
+                case "Áthelyezés":
+                case "Fájlok áthelyezése":
+                    return DriveSync.Infrastructure.Services.SyncType.Move;
+
+                // Offered as a default too; it only chooses the mode on screen, and the first run
+                // between two places still asks before anything happens.
+                case "TwoWay":
+                    return DriveSync.Infrastructure.Services.SyncType.TwoWay;
+
+                default:
+                    return DriveSync.Infrastructure.Services.SyncType.Backup;
+            }
+        }
         // Start when the user signs in to Windows; carried out by a sign in task, since the
         // application asks for administrator rights and Windows will not start such a
         // program from its ordinary startup list.
@@ -101,6 +147,12 @@ namespace DriveSync.WPF
         // that never changed. 0 leaves rclone's exact comparison alone.
         public int ModifyWindowSeconds { get; set; } = 0;
 
+        /// <summary>
+        /// Whether a one way sync tells a changed file by its checksum rather than by its size
+        /// and modification time. Slower, since files on this computer are read to work it out,
+        /// but it catches a change that kept both. Size only (<see cref="CompareSize"/>) and
+        /// this are alternatives; size only wins if both are somehow set.
+        /// </summary>
         public bool Checksum { get; set; } = false;
         public bool IgnoreTimes { get; set; } = false;
         public bool CreateEmptyDirs { get; set; } = true;
@@ -122,6 +174,36 @@ namespace DriveSync.WPF
 
         public bool NoTraverse { get; set; } = false;
 
+        /// <summary>
+        /// How often one request that failed, such as a single upload, is tried again before the
+        /// file counts as failed (rclone's --low-level-retries; its own default is 10).
+        /// </summary>
+        public int LowLevelRetries { get; set; } = 10;
+
+        /// <summary>
+        /// How long a transfer may sit with no data moving before it is given up and tried again,
+        /// in seconds (rclone's --timeout; its own default is 5 minutes). 0 waits for ever.
+        /// </summary>
+        public int IdleTimeoutSeconds { get; set; } = 300;
+
+        /// <summary>
+        /// How many parts of one large file are sent at the same time (rclone's
+        /// --multi-thread-streams; its own default is 4). 1 sends each file in one piece.
+        /// </summary>
+        public int MultiThreadStreams { get; set; } = 4;
+
+        /// <summary>
+        /// At most this many requests a second to the storage provider, 0 for no limit (rclone's
+        /// --tpslimit). For providers that refuse or slow down a client that asks too often.
+        /// </summary>
+        public int TpsLimit { get; set; } = 0;
+
+        /// <summary>
+        /// A folder holding a file of this name is left out of one way syncs, with everything in
+        /// it (rclone's --exclude-if-present), for example ".nosync". Empty to switch it off.
+        /// </summary>
+        public string ExcludeIfPresent { get; set; } = string.Empty;
+
 
         // Bandwidth Configuration
         public int BandwidthLimit { get; set; } = 0;
@@ -133,6 +215,81 @@ namespace DriveSync.WPF
         /// </summary>
         public string BandwidthSchedule { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Upload and download limits apart, in KiB/s, 0 for none. Home connections usually send
+        /// far more slowly than they receive, and a backup can fill the upload while leaving the
+        /// download alone. The single limit above, from older versions, becomes both of these.
+        /// </summary>
+        public int BandwidthUploadKiB { get; set; } = 0;
+
+        public int BandwidthDownloadKiB { get; set; } = 0;
+
+        /// <summary>The limits only between these times of day, full speed otherwise.</summary>
+        public bool BandwidthOnlyBetween { get; set; } = false;
+
+        public string BandwidthFrom { get; set; } = "08:00";
+
+        public string BandwidthTo { get; set; } = "19:00";
+
+        /// <summary>A limit in KiB/s for whenever the connection is metered, 0 for none.</summary>
+        public int BandwidthMeteredKiB { get; set; } = 0;
+
+        /// <summary>
+        /// A one way run stops once it has transferred this much, in GB, 0 for no limit, and
+        /// carries on from there the next time. For data caps.
+        /// </summary>
+        public int MaxTransferGB { get; set; } = 0;
+
+        /// <summary>A one way run stops after this many minutes, 0 for no limit. For overnight windows.</summary>
+        public int MaxDurationMinutes { get; set; } = 0;
+
+        /// <summary>
+        /// Only files changed within this many days take part in a one way sync; 0 for all of
+        /// them. A file left out this way is neither copied nor, by a mirror, deleted.
+        /// </summary>
+        public int MaxAgeDays { get; set; } = 0;
+
+        /// <summary>
+        /// Files changed within this many minutes are left for a later run, so a file still
+        /// being written is not copied half finished; 0 to take everything.
+        /// </summary>
+        public int MinAgeMinutes { get; set; } = 0;
+
+        /// <summary>The rules a two way sync may settle a conflict by, as rclone names them.</summary>
+        public static readonly string[] TwoWayConflictRules = { "none", "newer", "path1", "path2" };
+
+        /// <summary>
+        /// What a two way sync does with a file changed on both sides since the last run:
+        /// "none" keeps both and asks, "newer" keeps the one changed last, "path1" the
+        /// source's, "path2" the destination's.
+        /// </summary>
+        public string TwoWayConflictRule { get; set; } = "none";
+
+        /// <summary>
+        /// When a rule settles a conflict, whether the version it passed over is kept beside the
+        /// winner as a copy, rather than deleted. On by default: nothing is lost unless asked.
+        /// </summary>
+        public bool TwoWayKeepLoser { get; set; } = true;
+
+        /// <summary>
+        /// Copies files other programs have open, an Outlook mailbox or a database in use, from
+        /// a Windows snapshot of the drive taken as the sync starts. Off by default: taking a
+        /// snapshot adds a few seconds to every run, and needs the drive to be an NTFS one.
+        /// </summary>
+        public bool CopyFilesInUse { get; set; } = false;
+
+        /// <summary>
+        /// Opens again, when DriveSync starts, the locations that were open as folders or shared
+        /// on the network when it last closed.
+        /// </summary>
+        public bool ReopenLiveLocations { get; set; } = true;
+
+        /// <summary>Whether folders in Windows Explorer offer "Sync with DriveSync" when right clicked.</summary>
+        public bool ExplorerMenu { get; set; } = false;
+
+        /// <summary>When the user was last told about backups that have fallen behind, so it is at most daily.</summary>
+        public DateTime LastStaleNoticeUtc { get; set; } = DateTime.MinValue;
+
         public string GetEffectiveTheme()
         {
             if (UseSystemTheme)
@@ -143,23 +300,96 @@ namespace DriveSync.WPF
         }
 
         /// <summary>
-        /// The rclone to run: the path from Settings when one is given, otherwise the bare
-        /// name for Windows to resolve from the system path.
+        /// The rclone to run. A program chosen in Settings comes first. Otherwise it is the copy
+        /// DriveSync downloads and keeps up to date, and only when there is none, whatever
+        /// "rclone" Windows finds on the system path.
         ///
         /// Read through here rather than hardcoded in each caller, because the path the user
         /// typed into Settings used to be saved and then ignored by everything that actually
-        /// launched rclone.
+        /// launched rclone. And the copy DriveSync keeps up to date, the one Settings and the
+        /// status bar named, was itself never run: every sync used the one on the system path.
         /// </summary>
         public static string ResolveRcloneExecutable()
         {
             try
             {
-                var configured = Load().RcloneExecutablePath;
-                return string.IsNullOrWhiteSpace(configured) ? "rclone" : configured.Trim();
+                return ResolveRcloneExecutable(Load().RcloneExecutablePath);
             }
             catch (Exception)
             {
-                return "rclone";
+                return ManagedRcloneExecutable() ?? "rclone";
+            }
+        }
+
+        /// <summary>The rclone a given Settings value stands for; see the overload above.</summary>
+        public static string ResolveRcloneExecutable(string? configured)
+        {
+            var chosen = (configured ?? string.Empty).Trim().Trim('"');
+
+            if (IsAutomaticRclone(chosen))
+            {
+                return ManagedRcloneExecutable() ?? "rclone";
+            }
+
+            // A full path to a program that has since gone is not run: the copy DriveSync keeps
+            // is, rather than every sync failing until Settings is visited.
+            if (Path.IsPathRooted(chosen) && !File.Exists(chosen))
+            {
+                return ManagedRcloneExecutable() ?? "rclone";
+            }
+
+            return chosen;
+        }
+
+        /// <summary>Whether a Settings value leaves the choice of rclone to DriveSync.</summary>
+        public static bool IsAutomaticRclone(string? configured)
+        {
+            var chosen = (configured ?? string.Empty).Trim().Trim('"');
+            return chosen.Length == 0 ||
+                   string.Equals(chosen, "rclone", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(chosen, "rclone.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// The newest copy of rclone DriveSync has downloaded, or null if it has none. They are
+        /// kept as RcloneVersions\v1.2.3\rclone.exe beside the settings.
+        /// </summary>
+        public static string? ManagedRcloneExecutable()
+        {
+            try
+            {
+                var root = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "DriveSync",
+                    "RcloneVersions");
+
+                if (!Directory.Exists(root))
+                {
+                    return null;
+                }
+
+                string? best = null;
+                Version? bestVersion = null;
+
+                foreach (var folder in Directory.GetDirectories(root, "v*"))
+                {
+                    var name = Path.GetFileName(folder).TrimStart('v', 'V');
+                    var executable = Path.Combine(folder, "rclone.exe");
+
+                    if (Version.TryParse(name, out var version) &&
+                        File.Exists(executable) &&
+                        (bestVersion == null || version > bestVersion))
+                    {
+                        best = executable;
+                        bestVersion = version;
+                    }
+                }
+
+                return best;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
@@ -279,24 +509,88 @@ namespace DriveSync.WPF
             }
         }
 
+        /// <summary>
+        /// A file name for --exclude-if-present: a name, not a path or a pattern, since rclone
+        /// looks for exactly that name in each folder.
+        /// </summary>
+        public static string CleanMarkerName(string? name)
+        {
+            var cleaned = (name ?? string.Empty).Trim().Trim('"');
+            return cleaned.IndexOfAny(new[] { '/', '\\', '*', '?', '[', ']', '{', '}', ':' }) >= 0 ? string.Empty : cleaned;
+        }
+
         private void ValidateAndFixSettings()
         {
             // Transfer settings validation
             MaxTransfers = Math.Max(1, Math.Min(MaxTransfers, 32));
             CheckerThreads = Math.Max(1, Math.Min(CheckerThreads, 64));
             BufferSize = Math.Max(1, Math.Min(BufferSize, 1024));
-            RetryCount = Math.Max(0, Math.Min(RetryCount, 100));
+            // rclone runs a command this many times at most; 1 is a single attempt. 0 reads to
+            // rclone as 1 too, but would read here as "never", so it is shown and kept as 1.
+            RetryCount = Math.Max(1, Math.Min(RetryCount, 100));
+            LowLevelRetries = Math.Clamp(LowLevelRetries, 1, 100);
+            IdleTimeoutSeconds = Math.Clamp(IdleTimeoutSeconds, 0, 3600);
+            MultiThreadStreams = Math.Clamp(MultiThreadStreams, 1, 64);
+            TpsLimit = Math.Clamp(TpsLimit, 0, 1000);
+            ExcludeIfPresent = CleanMarkerName(ExcludeIfPresent);
+
+            // Size only and checksum are two answers to the same question.
+            if (CompareSize && Checksum)
+            {
+                Checksum = false;
+            }
             ConnectTimeout = Math.Max(1, Math.Min(ConnectTimeout, 3600));
 
             MaxDeleteLimit = Math.Max(0, Math.Min(MaxDeleteLimit, 100000));
             ModifyWindowSeconds = Math.Max(0, Math.Min(ModifyWindowSeconds, 60));
 
-            // Bandwidth settings validation
+            // Bandwidth settings validation. The single limit of older versions becomes the
+            // upload and the download limit, once, and is then cleared so it is not applied twice.
             BandwidthLimit = Math.Max(0, BandwidthLimit);
-            CutoffMode = CutoffMode.ToLower() == "soft" ? "soft" : "hard";
+            if (BandwidthLimit > 0)
+            {
+                if (BandwidthUploadKiB <= 0 && BandwidthDownloadKiB <= 0)
+                {
+                    BandwidthUploadKiB = BandwidthLimit * 1024;
+                    BandwidthDownloadKiB = BandwidthLimit * 1024;
+                }
+
+                BandwidthLimit = 0;
+            }
+
+            BandwidthUploadKiB = Math.Clamp(BandwidthUploadKiB, 0, 100 * 1024 * 1024);
+            BandwidthDownloadKiB = Math.Clamp(BandwidthDownloadKiB, 0, 100 * 1024 * 1024);
+            BandwidthMeteredKiB = Math.Clamp(BandwidthMeteredKiB, 0, 100 * 1024 * 1024);
+            BandwidthSchedule = (BandwidthSchedule ?? string.Empty).Trim();
+
+            if (!Services.Bandwidth.TryMinutes(BandwidthFrom, out _))
+            {
+                BandwidthFrom = "08:00";
+            }
+
+            if (!Services.Bandwidth.TryMinutes(BandwidthTo, out _))
+            {
+                BandwidthTo = "19:00";
+            }
+
+            MaxTransferGB = Math.Clamp(MaxTransferGB, 0, 1_000_000);
+            MaxDurationMinutes = Math.Clamp(MaxDurationMinutes, 0, 7 * 24 * 60);
+            CutoffMode = (CutoffMode ?? "hard").ToLowerInvariant() == "soft" ? "soft" : "hard";
+
+            // "Transfer everything again, every time": it used to be read from here and passed to
+            // rclone, under a label that described the opposite. Nothing offers it any more, and a
+            // value left behind by an older version is not honoured.
+            IgnoreTimes = false;
 
             KeepReplacedDays = Math.Clamp(KeepReplacedDays, 0, 3650);
             MaxFileSizeMb = Math.Max(0, MaxFileSizeMb);
+            MaxAgeDays = Math.Clamp(MaxAgeDays, 0, 36500);
+            MinAgeMinutes = Math.Clamp(MinAgeMinutes, 0, 525600);
+
+            if (Array.IndexOf(TwoWayConflictRules, TwoWayConflictRule) < 0)
+            {
+                TwoWayConflictRule = "none";
+            }
 
             // Array validations
             TwoWayBaselines ??= new List<string>();

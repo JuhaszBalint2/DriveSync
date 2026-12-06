@@ -4,7 +4,7 @@ using System.Windows.Controls;
 
 namespace DriveSync.WPF.Views.SettingsPanels
 {
-    public partial class SyncSettingsPanel : UserControl, ISettingsPanel
+    public partial class SyncSettingsPanel : UserControl, ISettingsPanel, IValidatingSettingsPanel
     {
         public SyncSettingsPanel()
         {
@@ -16,19 +16,48 @@ namespace DriveSync.WPF.Views.SettingsPanels
             // Load sync behavior settings
             DeleteEmptyDirsCheckBox.IsChecked = settings.DeleteEmptyDirs;
             IgnoreExistingCheckBox.IsChecked = settings.IgnoreExisting;
-            CompareSizeCheckBox.IsChecked = settings.CompareSize;
+            var detection = settings.CompareSize ? "size" : settings.Checksum ? "checksum" : "time";
+            ChangeDetectionCombo.SelectedItem = ChangeDetectionCombo.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag as string, detection, StringComparison.Ordinal))
+                ?? ChangeDetectionCombo.Items[0];
+            ExcludeIfPresentTextBox.Text = settings.ExcludeIfPresent ?? string.Empty;
             NeverOverwriteNewerCheckBox.IsChecked = settings.NeverOverwriteNewer;
             BackupReplacedCheckBox.IsChecked = settings.BackupReplacedFiles;
+            CopyFilesInUseCheckBox.IsChecked = settings.CopyFilesInUse;
+            UseServerModTimeCheckBox.IsChecked = settings.UseServerModTime;
+            CreateEmptyDirsCheckBox.IsChecked = settings.CreateEmptyDirs;
             SelectRetention(settings.KeepReplacedDays);
             SelectComboValue(MaxDeleteCombo, settings.MaxDeleteLimit);
 
             ExcludeSystemFilesCheckBox.IsChecked = settings.ExcludeSystemFiles;
             ExcludeTemporaryFilesCheckBox.IsChecked = settings.ExcludeTemporaryFiles;
             SelectMaxFileSize(settings.MaxFileSizeMb);
+            SelectAtLeast(MaxAgeCombo, settings.MaxAgeDays);
+            SelectAtLeast(MinAgeCombo, settings.MinAgeMinutes);
+
+            ConflictRuleCombo.SelectedItem = ConflictRuleCombo.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag as string, settings.TwoWayConflictRule, StringComparison.Ordinal))
+                ?? ConflictRuleCombo.Items[0];
+            KeepConflictLoserCheckBox.IsChecked = settings.TwoWayKeepLoser;
+            UpdateConflictLoserChoice();
 
             // Load file filtering settings
             ExcludedPathsTextBox.Text = string.Join(", ", settings.ExcludedPaths);
             IncludedPathsTextBox.Text = string.Join(", ", settings.IncludedPaths);
+        }
+
+        /// <summary>
+        /// rclone looks for the marker by its exact name in each folder, so a path or a pattern
+        /// there would never match anything; it is refused rather than quietly dropped.
+        /// </summary>
+        public string? Validate()
+        {
+            var typed = ExcludeIfPresentTextBox.Text?.Trim() ?? string.Empty;
+            return typed.Length > 0 && AppSettings.CleanMarkerName(typed).Length == 0
+                ? DriveSync.WPF.Localization.LocalizationManager.Instance["ExcludeIfPresentInvalid"]
+                : null;
         }
 
         public void SaveSettings(AppSettings settings)
@@ -36,9 +65,15 @@ namespace DriveSync.WPF.Views.SettingsPanels
             // Save sync behavior settings
             settings.DeleteEmptyDirs = DeleteEmptyDirsCheckBox.IsChecked ?? false;
             settings.IgnoreExisting = IgnoreExistingCheckBox.IsChecked ?? false;
-            settings.CompareSize = CompareSizeCheckBox.IsChecked ?? false;
+            var chosen = (ChangeDetectionCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "time";
+            settings.CompareSize = chosen == "size";
+            settings.Checksum = chosen == "checksum";
+            settings.ExcludeIfPresent = AppSettings.CleanMarkerName(ExcludeIfPresentTextBox.Text);
             settings.NeverOverwriteNewer = NeverOverwriteNewerCheckBox.IsChecked ?? false;
             settings.BackupReplacedFiles = BackupReplacedCheckBox.IsChecked ?? false;
+            settings.CopyFilesInUse = CopyFilesInUseCheckBox.IsChecked ?? false;
+            settings.UseServerModTime = UseServerModTimeCheckBox.IsChecked ?? false;
+            settings.CreateEmptyDirs = CreateEmptyDirsCheckBox.IsChecked ?? false;
 
             if (KeepReplacedDaysCombo.SelectedItem is ComboBoxItem keepItem &&
                 int.TryParse(keepItem.Tag?.ToString(), out var keepDays))
@@ -61,6 +96,21 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 settings.MaxFileSizeMb = maxSize;
             }
 
+            if (MaxAgeCombo.SelectedItem is ComboBoxItem maxAgeItem &&
+                int.TryParse(maxAgeItem.Tag?.ToString(), out var maxAge))
+            {
+                settings.MaxAgeDays = maxAge;
+            }
+
+            if (MinAgeCombo.SelectedItem is ComboBoxItem minAgeItem &&
+                int.TryParse(minAgeItem.Tag?.ToString(), out var minAge))
+            {
+                settings.MinAgeMinutes = minAge;
+            }
+
+            settings.TwoWayConflictRule = (ConflictRuleCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "none";
+            settings.TwoWayKeepLoser = KeepConflictLoserCheckBox.IsChecked ?? true;
+
             // Save file filtering settings
             settings.ExcludedPaths = ExcludedPathsTextBox.Text
                 .Split(',')
@@ -75,6 +125,39 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 .ToArray();
         }
     
+        /// <summary>
+        /// Selects the entry for a number, or the nearest larger one when the number was set
+        /// outside this form: a wider window, never a narrower one, so nothing is left out that
+        /// the user meant to include. Zero, and anything past the last entry, select the first.
+        /// </summary>
+        private static void SelectAtLeast(ComboBox comboBox, int value)
+        {
+            var items = comboBox.Items.OfType<ComboBoxItem>().ToList();
+
+            comboBox.SelectedItem = value <= 0
+                ? items.First()
+                : items
+                      .Where(i => int.TryParse(i.Tag?.ToString(), out var v) && v >= value)
+                      .OrderBy(i => int.Parse(i.Tag!.ToString()!))
+                      .FirstOrDefault()
+                  ?? items.First();
+        }
+
+        private void ConflictRuleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+            UpdateConflictLoserChoice();
+
+        /// <summary>Keeping the other version only means something once a rule picks a winner.</summary>
+        private void UpdateConflictLoserChoice()
+        {
+            if (KeepConflictLoserCheckBox == null || ConflictRuleCombo == null)
+            {
+                return;
+            }
+
+            KeepConflictLoserCheckBox.IsEnabled =
+                !string.Equals((ConflictRuleCombo.SelectedItem as ComboBoxItem)?.Tag as string, "none", StringComparison.Ordinal);
+        }
+
         /// <summary>
         /// Selects the size limit entry for a number of megabytes. A value set outside this
         /// form selects the nearest larger limit, so nothing is left out that the user meant

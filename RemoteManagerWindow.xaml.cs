@@ -77,6 +77,46 @@ namespace DriveSync.WPF.Views
         [ObservableProperty]
         private bool isLoadingSpace;
 
+        /// <summary>The folder on this computer this location is open at, while it is.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsOpenAsFolder), nameof(CanOpenAsFolder), nameof(LiveText))]
+        private string? openFolder;
+
+        /// <summary>The address this location is shared at on the network, while it is.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsShared), nameof(IsNotShared), nameof(LiveText))]
+        private string? sharedAt;
+
+        public bool IsOpenAsFolder => !string.IsNullOrEmpty(OpenFolder);
+
+        /// <summary>A folder on this computer is a folder already; opening it as one would add nothing.</summary>
+        public bool CanOpenAsFolder => !IsLocalFolder && !IsOpenAsFolder;
+
+        public bool IsShared => !string.IsNullOrEmpty(SharedAt);
+
+        public bool IsNotShared => !IsShared;
+
+        /// <summary>Said on the row while the location is open or shared, so it is not forgotten.</summary>
+        public string LiveText
+        {
+            get
+            {
+                var parts = new List<string>();
+
+                if (IsOpenAsFolder)
+                {
+                    parts.Add(string.Format(LocalizationManager.Instance["LiveOpenAt"], OpenFolder));
+                }
+
+                if (IsShared)
+                {
+                    parts.Add(string.Format(LocalizationManager.Instance["LiveSharedAt"], SharedAt));
+                }
+
+                return string.Join("  ·  ", parts);
+            }
+        }
+
         /// <summary>Marks the row itself, so a problem is visible without reading the pill.</summary>
         public bool NeedsAttention =>
             StatusKind == RemoteStatusKind.SignedOut ||
@@ -193,6 +233,170 @@ namespace DriveSync.WPF.Views
             _logger = logger;
 
             Loaded += async (_, _) => await LoadRemotesAsync();
+
+            // A location opened or shared, or one that stopped by itself, shows at once.
+            LiveLocations.Changed += OnLiveLocationsChanged;
+            Closed += (_, _) => LiveLocations.Changed -= OnLiveLocationsChanged;
+        }
+
+        private void OnLiveLocationsChanged(object? sender, EventArgs e) =>
+            Dispatcher.BeginInvoke(new Action(RefreshLive));
+
+        /// <summary>Marks each row with where it is open or shared, if anywhere.</summary>
+        private void RefreshLive()
+        {
+            foreach (var row in Remotes)
+            {
+                row.OpenFolder = LiveLocations.Find(row.Name, LiveKind.Folder)?.Where;
+                row.SharedAt = LiveLocations.Find(row.Name, LiveKind.Share)?.Where;
+            }
+        }
+
+        /// <summary>
+        /// Opens a location as a folder on this computer, so any program can work with its
+        /// files in place without a sync. When it is open already, this shows the folder.
+        /// </summary>
+        private async void OpenAsFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = SelectedRemote;
+            if (selected == null)
+            {
+                return;
+            }
+
+            var open = LiveLocations.Find(selected.Name, LiveKind.Folder);
+            if (open != null)
+            {
+                LocalPlaces.Show(open.Where, _logger);
+                return;
+            }
+
+            // rclone needs WinFsp for this on Windows and cannot install it itself. Saying so
+            // here, with the way to get it, beats an error from deep inside rclone.
+            if (!LiveLocations.WinFspInstalled())
+            {
+                var answer = ThemedMessageBox.Show(
+                    LocalizationManager.Instance["WinFspNeeded"],
+                    LocalizationManager.Instance["OpenAsFolderAction"],
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(LiveLocations.WinFspDownload)
+                        {
+                            UseShellExecute = true
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "Could not open the WinFsp download page");
+                    }
+                }
+
+                return;
+            }
+
+            IsBusy = true;
+            StatusMessage = string.Format(LocalizationManager.Instance["OpeningAsFolder"], selected.Name);
+
+            try
+            {
+                var live = await LiveLocations.OpenAsFolderAsync(selected.Name, CancellationToken.None);
+                StatusMessage = string.Format(LocalizationManager.Instance["OpenedAsFolder"], selected.Name, live.Where);
+                LocalPlaces.Show(live.Where, _logger);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Could not open {Remote} as a folder", selected.Name);
+                StatusMessage = string.Format(
+                    LocalizationManager.Instance["OpenAsFolderFailed"], selected.Name, ex.Message.Split('\n')[0].Trim());
+            }
+            finally
+            {
+                IsBusy = false;
+                RefreshLive();
+            }
+        }
+
+        /// <summary>
+        /// Closes a location opened as a folder. Files saved into it that have not reached the
+        /// provider yet are named first: closing now would leave them until it is next opened.
+        /// </summary>
+        private async void CloseFolder_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = SelectedRemote;
+            var open = selected == null ? null : LiveLocations.Find(selected.Name, LiveKind.Folder);
+            if (selected == null || open == null)
+            {
+                return;
+            }
+
+            IsBusy = true;
+
+            try
+            {
+                if (await LiveLocations.StopAskingAboutUploadsAsync(open, message => StatusMessage = message))
+                {
+                    StatusMessage = string.Format(LocalizationManager.Instance["FolderClosed"], selected.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Could not close {Remote} as a folder", selected.Name);
+                StatusMessage = ex.Message.Split('\n')[0].Trim();
+            }
+            finally
+            {
+                IsBusy = false;
+                RefreshLive();
+            }
+        }
+
+        /// <summary>Shares a location on the network, or shows how to reach it while it is shared.</summary>
+        private void Share_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = SelectedRemote;
+            if (selected == null)
+            {
+                return;
+            }
+
+            var window = new ShareWindow(selected.Name, _logger) { Owner = this };
+            window.ShowDialog();
+            RefreshLive();
+        }
+
+        private async void StopSharing_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = SelectedRemote;
+            var share = selected == null ? null : LiveLocations.Find(selected.Name, LiveKind.Share);
+            if (selected == null || share == null)
+            {
+                return;
+            }
+
+            IsBusy = true;
+
+            try
+            {
+                if (await LiveLocations.StopAskingAboutUploadsAsync(share, message => StatusMessage = message))
+                {
+                    StatusMessage = string.Format(LocalizationManager.Instance["SharingStoppedFor"], selected.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Could not stop sharing {Remote}", selected.Name);
+                StatusMessage = ex.Message.Split('\n')[0].Trim();
+            }
+            finally
+            {
+                IsBusy = false;
+                RefreshLive();
+            }
         }
 
         public ObservableCollection<RemoteListItem> Remotes { get; } =
@@ -301,6 +505,9 @@ namespace DriveSync.WPF.Views
             }
 
             IsEmpty = Remotes.Count == 0;
+
+            // Which are open as folders or shared, which the rows have just been rebuilt without.
+            RefreshLive();
 
             // Asked for in the background, one location at a time: the list is usable
             // immediately and each row fills in its own figure when the provider answers.
@@ -513,6 +720,48 @@ namespace DriveSync.WPF.Views
             }
         }
 
+        /// <summary>
+        /// The schedules that sync from or to a location, by the name they are listed under.
+        /// Empty when there are none, and also when the schedules cannot be read: this only
+        /// adds a warning, and must never stand in the way of removing a location.
+        /// </summary>
+        private IReadOnlyList<string> SchedulesUsing(string remote)
+        {
+            var found = new List<string>();
+
+            try
+            {
+                using var service = new Microsoft.Win32.TaskScheduler.TaskService();
+
+                foreach (var task in service.RootFolder.AllTasks
+                             .Where(t => t.Name.StartsWith("DriveSync_", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var stored = ScheduledRun.ReadSettings(task);
+                    if (stored == null)
+                    {
+                        continue;
+                    }
+
+                    var uses =
+                        (stored.TryGetValue("source", out var source) &&
+                         string.Equals(source, remote, StringComparison.OrdinalIgnoreCase)) ||
+                        (stored.TryGetValue("target", out var target) &&
+                         string.Equals(target, remote, StringComparison.OrdinalIgnoreCase));
+
+                    if (uses)
+                    {
+                        found.Add(DriveSync.WPF.ViewModels.ScheduledTaskItem.FromTask(task).Description);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Could not look for schedules that use {Remote}", remote);
+            }
+
+            return found;
+        }
+
         private async void DeleteButton_Click(object sender, RoutedEventArgs e)
         {
             var selected = SelectedRemote;
@@ -521,8 +770,19 @@ namespace DriveSync.WPF.Views
                 return;
             }
 
+            // A schedule names its places when it is made, so one that uses this location
+            // would go on starting and failing every night with nothing said here about it.
+            var schedules = SchedulesUsing(selected.Name);
+
+            var question = schedules.Count == 0
+                ? string.Format(LocalizationManager.Instance["ConfirmDeleteRemote"], selected.Name)
+                : string.Format(
+                    LocalizationManager.Instance["ConfirmDeleteRemoteWithSchedules"],
+                    selected.Name,
+                    string.Join("\n", schedules.Select(s => "• " + s)));
+
             var answer = ThemedMessageBox.Show(
-                string.Format(LocalizationManager.Instance["ConfirmDeleteRemote"], selected.Name),
+                question,
                 LocalizationManager.Instance["RemoteManagerTitle"],
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
@@ -534,7 +794,23 @@ namespace DriveSync.WPF.Views
 
             try
             {
+                // Closed first if it is open as a folder or shared: those would otherwise go on
+                // running against a location that no longer exists.
+                foreach (var live in LiveLocations.All
+                             .Where(l => string.Equals(l.Remote, selected.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (!await LiveLocations.StopAskingAboutUploadsAsync(live, message => StatusMessage = message))
+                    {
+                        // Kept open on the user's word, so the location is kept too.
+                        return;
+                    }
+                }
+
                 await _rcloneService.DeleteRemote(selected.Name, CancellationToken.None);
+
+                // Nothing about it is to be opened again at the next start either.
+                LiveLocations.ForgetLocation(selected.Name);
+
                 StatusMessage = string.Format(
                     LocalizationManager.Instance["RemoteDeleted"], selected.Name);
             }

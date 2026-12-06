@@ -5,30 +5,43 @@
     <!--============-->
     <!-- DARK COLORS -->
     <!--============-->
-    <Color x:Key="PrimaryColor">#17191C</Color>
-    <Color x:Key="AccentColor">#778899</Color>
-    <Color x:Key="AccentHoverColor">#8795A4</Color>
-    <Color x:Key="AccentPressedColor">#6A7885</Color>
-    <Color x:Key="ListItemHoverColor">#282D33</Color>
-    <Color x:Key="ListItemSelectedColor">#2F353C</Color>
-    <Color x:Key="ErrorColor">#E3584E</Color>
-    <Color x:Key="BackgroundColor">#1C1F23</Color>
-    <Color x:Key="SurfaceColor">#23272C</Color>
-    <Color x:Key="TextPrimaryColor">#ECEEF1</Color>
-    <Color x:Key="TextSecondaryColor">#A0A6AE</Color>
-    <Color x:Key="BorderColor">#3A4048</Color>
+    <!-- Neutral greys as in Windows 11's own dark theme, so the accent the user chose is the
+         only colour on the window. The accent, title bar and selection colours below are the
+         defaults, for Windows' own blue: SystemAppearance replaces them with the ones Windows
+         is set to. -->
+    <Color x:Key="PrimaryColor">#202020</Color>
+    <Color x:Key="AccentColor">#0078D4</Color>
+    <Color x:Key="AccentHoverColor">#006CBF</Color>
+    <Color x:Key="AccentPressedColor">#0060AA</Color>
+    <Color x:Key="ListItemHoverColor">#353535</Color>
+    <Color x:Key="ListItemSelectedColor">#223A4D</Color>
+    <Color x:Key="ErrorColor">#FF99A4</Color>
+    <Color x:Key="BackgroundColor">#202020</Color>
+    <Color x:Key="SurfaceColor">#2B2B2B</Color>
+    <Color x:Key="TextPrimaryColor">#FFFFFF</Color>
+    <Color x:Key="TextSecondaryColor">#C5C5C5</Color>
+    <Color x:Key="BorderColor">#404040</Color>
     <!-- Added with the interface refresh: a raised surface for controls that sit on
          a card, a readable colour for text placed on the accent, and the two semantic
          colours that tell the user something is fine or needs attention. -->
-    <Color x:Key="RaisedColor">#2B3037</Color>
-    <Color x:Key="AccentOnColor">#0E1114</Color>
-    <Color x:Key="WarningColor">#E0A33E</Color>
-    <Color x:Key="SuccessColor">#57B98C</Color>
-    <Color x:Key="IconColor">#ECEEF1</Color>
+    <Color x:Key="RaisedColor">#383838</Color>
+    <Color x:Key="AccentOnColor">#FFFFFF</Color>
+    <Color x:Key="WarningColor">#FCE100</Color>
+    <Color x:Key="SuccessColor">#6CCB5F</Color>
+    <!-- The accent for text, such as links: always at least 4.5:1 against the window. -->
+    <Color x:Key="AccentTextColor">#4CC2FF</Color>
+    <Color x:Key="IconColor">#0078D4</Color>
 
-    <Color x:Key="HeaderButtonColor">#40E0D0</Color>
-    <Color x:Key="HeaderButtonHoverColor">#38C0B0</Color>
-    <Color x:Key="HeaderButtonPressedColor">#30A0A0</Color>
+    <!-- The title bar: the window's own grey with white text, or the accent with whichever of
+         white or black reads on it when Windows shows the accent on title bars. -->
+    <Color x:Key="TitleBarTextColor">#FFFFFF</Color>
+    <Color x:Key="TitleBarHoverColor">#1AFFFFFF</Color>
+    <Color x:Key="TitleBarPressedColor">#30FFFFFF</Color>
+    <Color x:Key="WindowBorderColor">#404040</Color>
+    <!-- A window in the background: a plain title bar, dimmed text, a grey border. -->
+    <Color x:Key="TitleBarInactiveColor">#202020</Color>
+    <Color x:Key="TitleBarInactiveTextColor">#A0A0A0</Color>
+    <Color x:Key="WindowInactiveBorderColor">#404040</Color>
 
     <!--==========-->
     <!-- BRUSHES -->
@@ -49,10 +62,15 @@
     <SolidColorBrush x:Key="AccentOnBrush" Color="{DynamicResource AccentOnColor}"/>
     <SolidColorBrush x:Key="WarningBrush" Color="{DynamicResource WarningColor}"/>
     <SolidColorBrush x:Key="SuccessBrush" Color="{DynamicResource SuccessColor}"/>
+    <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource AccentTextColor}"/>
     <SolidColorBrush x:Key="IconBrush" Color="{DynamicResource IconColor}"/>
-    <SolidColorBrush x:Key="HeaderButtonBrush" Color="{DynamicResource HeaderButtonColor}"/>
-    <SolidColorBrush x:Key="HeaderButtonHoverBrush" Color="{DynamicResource HeaderButtonHoverColor}"/>
-    <SolidColorBrush x:Key="HeaderButtonPressedBrush" Color="{DynamicResource HeaderButtonPressedColor}"/>
+    <SolidColorBrush x:Key="TitleBarTextBrush" Color="{DynamicResource TitleBarTextColor}"/>
+    <SolidColorBrush x:Key="TitleBarHoverBrush" Color="{DynamicResource TitleBarHoverColor}"/>
+    <SolidColorBrush x:Key="TitleBarPressedBrush" Color="{DynamicResource TitleBarPressedColor}"/>
+    <SolidColorBrush x:Key="WindowBorderBrush" Color="{DynamicResource WindowBorderColor}"/>
+    <SolidColorBrush x:Key="TitleBarInactiveBrush" Color="{DynamicResource TitleBarInactiveColor}"/>
+    <SolidColorBrush x:Key="TitleBarInactiveTextBrush" Color="{DynamicResource TitleBarInactiveTextColor}"/>
+    <SolidColorBrush x:Key="WindowInactiveBorderBrush" Color="{DynamicResource WindowInactiveBorderColor}"/>
 
     <!--================-->
     <!-- TEXT STYLES -->

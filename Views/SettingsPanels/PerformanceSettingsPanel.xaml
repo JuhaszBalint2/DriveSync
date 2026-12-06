@@ -184,6 +184,34 @@
                     <ComboBoxItem Content="1024"/>
                 </ComboBox>
 
+                <!-- A large file in several parts at once: much faster to most cloud storage. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MultiThreadStreams]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,16,0,8"/>
+                <ComboBox x:Name="MultiThreadCombo"
+                         Height="28"
+                         Width="150"
+                         Style="{StaticResource CenteredComboBoxStyle}"
+                         HorizontalAlignment="Left"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MultiThreadStreamsHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+
+                <!-- For providers that refuse or slow down a client asking too often. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TpsLimitLabel]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,16,0,8"/>
+                <ComboBox x:Name="TpsLimitCombo"
+                         Height="28"
+                         Width="150"
+                         Style="{StaticResource CenteredComboBoxStyle}"
+                         HorizontalAlignment="Left"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TpsLimitHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+
                 <CheckBox x:Name="UseMemoryMappingCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseMemoryMapping]}"
                           ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseMemoryMappingTooltip]}"
@@ -200,54 +228,164 @@
             <StackPanel>
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BandwidthControl]}"
                            Style="{DynamicResource SubheadingStyle}"
-                           Margin="0,0,0,16"/>
+                           Margin="0,0,0,6"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedLimitsExplain]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,14"/>
 
-                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BandwidthLimitMiBs]}"
+                <!-- Upload and download apart: a home connection sends far more slowly than it
+                     receives, and a backup usually fills the one and leaves the other alone. -->
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="160"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedUploadLimit]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,8"/>
+                    <ComboBox x:Name="UploadLimitCombo"
+                              Grid.Column="1"
+                              HorizontalAlignment="Left"
+                              Width="170"
+                              Height="30"
+                              Margin="0,0,0,8"/>
+
+                    <TextBlock Grid.Row="1"
+                               Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedDownloadLimit]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+                    <ComboBox x:Name="DownloadLimitCombo"
+                              Grid.Row="1"
+                              Grid.Column="1"
+                              HorizontalAlignment="Left"
+                              Width="170"
+                              Height="30"/>
+                </Grid>
+
+                <CheckBox x:Name="OnlyBetweenCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedOnlyBetween]}"
+                          Margin="0,14,0,6"/>
+                <StackPanel Orientation="Horizontal"
+                            Margin="26,0,0,0"
+                            IsEnabled="{Binding IsChecked, ElementName=OnlyBetweenCheckBox}">
+                    <ComboBox x:Name="FromCombo" Width="90" Height="30"/>
+                    <TextBlock Text="–"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="8,0"/>
+                    <ComboBox x:Name="ToCombo" Width="90" Height="30"/>
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedFullOtherwise]}"
+                               Style="{DynamicResource MutedTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="12,0,0,0"/>
+                </StackPanel>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedMeteredLabel]}"
                            Style="{DynamicResource BodyTextStyle}"
-                           Margin="0,0,0,8"/>
-                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BandwidthScheduleLabel]}"
+                           Margin="0,18,0,6"/>
+                <ComboBox x:Name="MeteredLimitCombo"
+                          Width="220"
+                          Height="30"
+                          HorizontalAlignment="Left"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedMeteredHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+
+                <!-- For whoever wants rclone's own notation; checked with rclone before saving,
+                     since a timetable it cannot read stops every sync before it starts. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedCustomTimetable]}"
                            Style="{DynamicResource BodyTextStyle}"
-                           Margin="0,10,0,4"/>
+                           Margin="0,18,0,6"/>
                 <TextBox x:Name="BandwidthScheduleBox"
-                         Width="260"
+                         Width="340"
                          HorizontalAlignment="Left"
                          Height="30"
                          VerticalContentAlignment="Center"
                          Margin="0,0,0,4"/>
-                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BandwidthScheduleHint]}"
+                <TextBlock x:Name="ScheduleProblem"
+                           Foreground="{DynamicResource ErrorBrush}"
+                           TextWrapping="Wrap"
+                           FontSize="12"
+                           Margin="0,0,0,4"
+                           Visibility="Collapsed"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedCustomTimetableHint]}"
                            Style="{DynamicResource MutedTextStyle}"
-                           Margin="0,0,0,12"/>
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
 
-                <ComboBox x:Name="BandwidthLimitTextBox"
-                         Height="28"
-                         Width="80"
-                         Style="{StaticResource CenteredComboBoxStyle}"
-                         ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BandwidthLimitTooltip]}"
-                         HorizontalAlignment="Left">
-                    <ComboBoxItem Content="0"/>
-                    <ComboBoxItem Content="1"/>
-                    <ComboBoxItem Content="2"/>
-                    <ComboBoxItem Content="5"/>
-                    <ComboBoxItem Content="10"/>
-                    <ComboBoxItem Content="20"/>
-                    <ComboBoxItem Content="50"/>
-                    <ComboBoxItem Content="100"/>
-                    <ComboBoxItem Content="200"/>
-                    <ComboBoxItem Content="500"/>
-                </ComboBox>
+        <!-- How much one run may do: for a data cap, or a sync that must be done by morning. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunLimitsTitle]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,6"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunLimitsExplain]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,14"/>
 
-                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CutoffMode]}"
-                           Style="{DynamicResource BodyTextStyle}"
-                           Margin="0,16,0,8"/>
-                <ComboBox x:Name="CutoffModeCombo"
-                          Height="28"
-                          Width="110"
-                          Style="{StaticResource CenteredComboBoxStyle}"
-                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CutoffModeTooltip]}"
-                          HorizontalAlignment="Left">
-                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CutoffModeHard]}"/>
-                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CutoffModeSoft]}"/>
-                </ComboBox>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="200"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunLimitData]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,8"/>
+                    <ComboBox x:Name="MaxTransferCombo"
+                              Grid.Column="1"
+                              HorizontalAlignment="Left"
+                              Width="170"
+                              Height="30"
+                              Margin="0,0,0,8"/>
+
+                    <TextBlock Grid.Row="1"
+                               Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunLimitTime]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,8"/>
+                    <ComboBox x:Name="MaxDurationCombo"
+                              Grid.Row="1"
+                              Grid.Column="1"
+                              HorizontalAlignment="Left"
+                              Width="170"
+                              Height="30"
+                              Margin="0,0,0,8"/>
+
+                    <TextBlock Grid.Row="2"
+                               Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunLimitThen]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"/>
+                    <ComboBox x:Name="CutoffModeCombo"
+                              Grid.Row="2"
+                              Grid.Column="1"
+                              HorizontalAlignment="Left"
+                              Width="260"
+                              Height="30"/>
+                </Grid>
             </StackPanel>
         </Border>
     </StackPanel>

@@ -40,7 +40,7 @@
                         <TextBlock Text="✕"
                                    FontSize="16"
                                    FontWeight="Bold"
-                                   Foreground="White"
+                                   Foreground="{DynamicResource AccentOnBrush}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"/>
                     </Button.Content>

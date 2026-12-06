@@ -8,15 +8,13 @@
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WhatChangedTitle]}"
     Height="540"
     Width="850"
-    MinHeight="380"
-    MinWidth="620"
     WindowStartupLocation="CenterOwner"
-    ResizeMode="CanResize"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="NoResize">
 
     <Grid Margin="13">
         <Grid.RowDefinitions>

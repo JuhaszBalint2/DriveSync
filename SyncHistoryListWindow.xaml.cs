@@ -33,7 +33,12 @@ namespace DriveSync.WPF.Views
                 return;
             }
 
-            var logViewer = new LogViewerWindow(historyItem.Log, historyItem.Timestamp);
+            // Whether the run was a move has to be passed on: the log alone cannot tell a moved
+            // file from a replaced one, so without it a move was summarised as replacements.
+            var logViewer = new LogViewerWindow(
+                historyItem.Log,
+                historyItem.Timestamp,
+                string.Equals(historyItem.Mode, nameof(DriveSync.Infrastructure.Services.SyncType.Move), StringComparison.Ordinal));
             logViewer.Owner = this;
             logViewer.ShowDialog();
         }

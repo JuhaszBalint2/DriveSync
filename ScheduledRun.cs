@@ -69,6 +69,32 @@ namespace DriveSync.WPF.Services
         public static string CurrentExecutable =>
             Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "DriveSync.exe";
 
+        /// <summary>
+        /// Whether a task is one of the application's sync schedules, as against another task
+        /// that only shares the name's beginning, such as the wake-up helper an older version
+        /// registered, which starts a service rather than syncing anything.
+        /// </summary>
+        public static bool IsSyncSchedule(TaskSched.Task task)
+        {
+            try
+            {
+                if (ReadSettings(task) != null)
+                {
+                    return true;
+                }
+
+                // Older schedules, made before the form was kept with them, start rclone itself
+                // or, once moved over, this application.
+                return task.Definition.Actions.OfType<TaskSched.ExecAction>().Any(action =>
+                    IsOurAction(action) ||
+                    string.Equals(Path.GetFileNameWithoutExtension(action.Path?.Trim('"') ?? string.Empty), "rclone", StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         /// <summary>Whether an action already starts this application for a schedule.</summary>
         public static bool IsOurAction(TaskSched.ExecAction action) =>
             action != null &&
@@ -83,7 +109,19 @@ namespace DriveSync.WPF.Services
         {
             try
             {
-                var data = task?.Definition?.Data;
+                return ReadSettings(task?.Definition?.Data);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>The same, from the snapshot text itself.</summary>
+        public static Dictionary<string, string>? ReadSettings(string? data)
+        {
+            try
+            {
                 if (string.IsNullOrWhiteSpace(data))
                 {
                     return null;
@@ -109,11 +147,28 @@ namespace DriveSync.WPF.Services
         public const string KeepReplacedKey = "keepReplaced";
         public const string MaxDeleteKey = "maxDelete";
         public const string ExcludedKey = "excluded";
+        public const string IncludedKey = "included";
+        public const string MaxSizeKey = "maxSizeMb";
+        public const string MaxAgeKey = "maxAgeDays";
+        public const string MinAgeKey = "minAgeMinutes";
+        public const string ConflictRuleKey = "conflictRule";
+        public const string KeepLoserKey = "keepLoser";
+
+        /// <summary>
+        /// The schedule's own speed limit in MB/s, "0" for none, or <see cref="BandwidthAsApp"/>
+        /// to leave the application's limit, timetable included, as it is.
+        /// </summary>
+        public const string BandwidthKey = "bandwidth";
+        public const string BandwidthAsApp = "app";
+
+        /// <summary>Stored key: the run is skipped while the connection is metered.</summary>
+        public const string SkipMeteredKey = "skipMetered";
 
         /// <summary>
         /// The settings a run uses: the user's, with the schedule's own choices laid over them
-        /// when the schedule has its own. Only the three a schedule can differ in are taken
-        /// from it; everything else, how many transfers or how much bandwidth, stays shared.
+        /// when the schedule has its own. Everything else, how many transfers or how files are
+        /// compared, stays shared. A choice the schedule was saved without, by a version that
+        /// did not offer it, is left as the application has it.
         /// </summary>
         public static AppSettings SettingsFor(IReadOnlyDictionary<string, string> state)
         {
@@ -125,13 +180,20 @@ namespace DriveSync.WPF.Services
                 return settings;
             }
 
+            static bool Number(IReadOnlyDictionary<string, string> s, string key, out int value)
+            {
+                value = 0;
+                return s.TryGetValue(key, out var text) &&
+                       int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) &&
+                       value >= 0;
+            }
+
             if (state.TryGetValue(KeepReplacedKey, out var keep))
             {
                 settings.BackupReplacedFiles = keep == "1";
             }
 
-            if (state.TryGetValue(MaxDeleteKey, out var limit) &&
-                int.TryParse(limit, NumberStyles.Integer, CultureInfo.InvariantCulture, out var max) && max >= 0)
+            if (Number(state, MaxDeleteKey, out var max))
             {
                 settings.MaxDeleteLimit = max;
             }
@@ -139,6 +201,52 @@ namespace DriveSync.WPF.Services
             if (state.TryGetValue(ExcludedKey, out var excluded))
             {
                 settings.ExcludedPaths = SplitList(excluded);
+            }
+
+            if (state.TryGetValue(IncludedKey, out var included))
+            {
+                settings.IncludedPaths = SplitList(included);
+            }
+
+            if (Number(state, MaxSizeKey, out var maxSize))
+            {
+                settings.MaxFileSizeMb = maxSize;
+            }
+
+            if (Number(state, MaxAgeKey, out var maxAge))
+            {
+                settings.MaxAgeDays = maxAge;
+            }
+
+            if (Number(state, MinAgeKey, out var minAge))
+            {
+                settings.MinAgeMinutes = minAge;
+            }
+
+            if (state.TryGetValue(ConflictRuleKey, out var rule) &&
+                AppSettings.TwoWayConflictRules.Contains(rule, StringComparer.Ordinal))
+            {
+                settings.TwoWayConflictRule = rule;
+            }
+
+            if (state.TryGetValue(KeepLoserKey, out var keepLoser))
+            {
+                settings.TwoWayKeepLoser = keepLoser == "1";
+            }
+
+            // A limit of its own replaces the application's timetable as well as its single
+            // figure: rclone takes one or the other, and the schedule's choice is the one meant.
+            if (state.TryGetValue(BandwidthKey, out var bandwidth) &&
+                !string.Equals(bandwidth, BandwidthAsApp, StringComparison.Ordinal) &&
+                Number(state, BandwidthKey, out var limit))
+            {
+                // One speed both ways, at all hours; a limit for metered connections still
+                // applies on top, since it is about what the connection costs.
+                settings.BandwidthLimit = 0;
+                settings.BandwidthUploadKiB = limit * 1024;
+                settings.BandwidthDownloadKiB = limit * 1024;
+                settings.BandwidthOnlyBetween = false;
+                settings.BandwidthSchedule = string.Empty;
             }
 
             return settings;
@@ -151,6 +259,46 @@ namespace DriveSync.WPF.Services
                 .Select(p => p.Trim())
                 .Where(p => p.Length > 0)
                 .ToArray();
+
+        // A schedule's log is appended to by every run, for as long as the schedule exists, and
+        // nothing ever shortened it: a nightly sync of a large folder grew it without limit, and
+        // "Open log" handed a text editor hundreds of megabytes. Only the recent end is of use;
+        // the history reads only its last few thousand characters.
+        private const long LogLimitBytes = 10L * 1024 * 1024;
+        private const int LogKeepBytes = 2 * 1024 * 1024;
+
+        /// <summary>
+        /// Cuts a schedule's log down to its most recent part once it has grown past the limit,
+        /// starting at a whole line. Done before rclone opens it, and skipped, never forced, if
+        /// anything else has the file open.
+        /// </summary>
+        private static void TrimLog(string path, ILogger? logger)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length <= LogLimitBytes)
+                {
+                    return;
+                }
+
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+                var keep = new byte[LogKeepBytes];
+                stream.Seek(-LogKeepBytes, SeekOrigin.End);
+                stream.ReadExactly(keep);
+
+                // From the start of the next line, so the first entry kept is a whole one.
+                var start = Array.IndexOf(keep, (byte)'\n') + 1;
+
+                stream.SetLength(0);
+                stream.Write(keep, start, keep.Length - start);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogDebug(ex, "Could not shorten the schedule's log {Path}", path);
+            }
+        }
 
         /// <summary>Carries out one run of a schedule and returns the exit code for Windows.</summary>
         public static async Task<int> RunAsync(string taskName, IRcloneService rcloneService, ILogger logger)
@@ -182,6 +330,24 @@ namespace DriveSync.WPF.Services
                     return 2;
                 }
 
+                var logPath = ScheduledTaskMigration.ScheduledLogPath(taskName);
+                Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+                TrimLog(logPath, logger);
+
+                // Not on a connection paid for by the amount used, if the schedule says so.
+                // Windows has no such condition for a task, so the run itself looks. It ends
+                // without an error, since nothing went wrong, and says in its log and its record
+                // that it did not sync, so the history and the warning about schedules that have
+                // fallen behind do not take it for a run that did.
+                if (settings.TryGetValue(SkipMeteredKey, out var skipMetered) && skipMetered == "1" &&
+                    NetworkCost.IsMetered())
+                {
+                    logger?.LogInformation("Scheduled run {Task}: skipped, the connection is metered", taskName);
+                    AppendToLog(logPath, "DriveSync: " + Localization.LocalizationManager.Instance["ScheduledRunSkippedMetered"]);
+                    ScheduleRecords.NoteSkipped(taskName, ScheduleRecords.SkippedMetered);
+                    return 0;
+                }
+
                 // This run's own folder for what it replaces, named for the moment it started,
                 // the same way a sync started from the window names its folder.
                 var folder = DateTime.Now.ToString(RcloneService.RunFolderFormat, CultureInfo.InvariantCulture);
@@ -200,8 +366,10 @@ namespace DriveSync.WPF.Services
                 await rcloneService.RecordKeptDestination(
                     arguments, source, sourcePath, target, targetPath, syncType, taskName);
 
-                var logPath = ScheduledTaskMigration.ScheduledLogPath(taskName);
-                Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+                // Files other programs hold open are read from a snapshot of the drive, when
+                // that is asked for and can be had; otherwise from where they are, as before.
+                await using var snapshot = await UseSnapshotAsync(
+                    rcloneService, runSettings, arguments, source, sourcePath, syncType, logger);
 
                 arguments.Add("--log-file");
                 arguments.Add(logPath);
@@ -238,9 +406,32 @@ namespace DriveSync.WPF.Services
                 logger?.LogInformation(
                     "Scheduled run {Task} finished with exit code {Code}", taskName, process.ExitCode);
 
+                // Stopped at the data or time limit a run may take: done as far as it was meant
+                // to go, and carried on by the next run. Reported to Windows as finished, so it is
+                // not announced as a failure every night it reaches the limit it was given.
+                if (Bandwidth.StoppedAtLimit(process.ExitCode))
+                {
+                    AppendToLog(logPath, "DriveSync: " + Localization.LocalizationManager.Instance[
+                        process.ExitCode == Bandwidth.ExitMaxDuration ? "ScheduledRunStoppedAtTime" : "ScheduledRunStoppedAtData"]);
+                    ScheduleRecords.NoteSuccess(taskName);
+                    await rcloneService.PruneKeptFiles(target);
+                    return 0;
+                }
+
+                if (process.ExitCode == 0)
+                {
+                    ScheduleRecords.NoteSuccess(taskName);
+                }
+
                 // Awaited here, unlike after a sync from the window: this process ends as soon
                 // as the run does, and would take an unfinished tidy-up with it.
                 await rcloneService.PruneKeptFiles(target);
+
+                // A two way sync keeps files on its source side too.
+                if (syncType == SyncType.TwoWay && !string.Equals(source, target, StringComparison.Ordinal))
+                {
+                    await rcloneService.PruneKeptFiles(source);
+                }
 
                 return process.ExitCode;
             }
@@ -248,6 +439,54 @@ namespace DriveSync.WPF.Services
             {
                 logger?.LogError(ex, "Scheduled run {Task} could not be carried out", taskName);
                 return 1;
+            }
+        }
+
+        /// <summary>
+        /// Points a run's arguments at a snapshot of its source, when copying files in use is
+        /// switched on and a snapshot can be taken. The snapshot is returned so the caller
+        /// removes it once rclone has finished; null when the files are read where they are.
+        /// </summary>
+        public static async Task<LocalSnapshot?> UseSnapshotAsync(
+            IRcloneService rcloneService,
+            AppSettings settings,
+            List<string> arguments,
+            string source,
+            string sourcePath,
+            SyncType syncType,
+            ILogger? logger)
+        {
+            var taken = await LocalSnapshot.ForSyncAsync(
+                rcloneService, settings, source, sourcePath, syncType, logger, System.Threading.CancellationToken.None);
+
+            if (taken == null)
+            {
+                return null;
+            }
+
+            if (!LocalSnapshot.ReplaceSource(arguments, source, sourcePath, taken.Value.SourcePath))
+            {
+                // Not the shape expected; the files are read in place and the snapshot let go.
+                await taken.Value.Snapshot.DisposeAsync();
+                return null;
+            }
+
+            logger?.LogInformation("Reading {Source}:{Path} from a snapshot at {Snapshot}", source, sourcePath, taken.Value.SourcePath);
+            return taken.Value.Snapshot;
+        }
+
+        /// <summary>Adds a line of the application's own to a schedule's log, where the history reads it.</summary>
+        private static void AppendToLog(string path, string line)
+        {
+            try
+            {
+                File.AppendAllText(
+                    path,
+                    DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture) + " NOTICE: " + line + Environment.NewLine);
+            }
+            catch
+            {
+                // The record of the skip is kept regardless.
             }
         }
     }

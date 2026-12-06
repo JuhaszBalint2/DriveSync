@@ -94,6 +94,28 @@ namespace DriveSync.WPF
             // when the user has pinned light or dark, and turning "follow the system" on
             // later then takes effect without restarting the application.
             SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
+
+            // And asked again whenever DriveSync is brought to the front, in case Windows'
+            // notice of a change never arrived: coming back from Windows' colour settings is
+            // then enough for the new colours to show.
+            Activated += App_Activated;
+        }
+
+        private void App_Activated(object? sender, EventArgs e)
+        {
+            try
+            {
+                if (DriveSync.WPF.Services.SystemAppearance.ChangedSinceApplied())
+                {
+                    var theme = AppSettings.Load().GetEffectiveTheme();
+                    Log.Information("Windows' colours changed while DriveSync was in the background; applying the {Theme} theme", theme);
+                    ServiceProvider?.GetService<MainViewModel>()?.ApplyTheme(theme);
+                }
+            }
+            catch (Exception error)
+            {
+                Log.Warning(error, "Could not follow a change to Windows' colours");
+            }
         }
 
         /// <summary>Where the rolling log files live, alongside the app's other user data.</summary>
@@ -199,6 +221,147 @@ namespace DriveSync.WPF
         /// </summary>
         public static bool IsBackgroundRun { get; private set; }
 
+        // The window and its model once they exist, so the way out can stop a run without
+        // asking the service provider, which would build them during a scheduled run.
+        private MainWindow? _mainWindow;
+        private MainViewModel? _mainViewModel;
+
+        // One window's worth of DriveSync per signed in user. With the icon beside the clock,
+        // closing the window only hides it, and starting DriveSync again used to open a second
+        // copy, with a second icon and the chance of two syncs over the same files, instead of
+        // bringing back the one already there. Scheduled runs are not affected: each is a
+        // process of its own and never takes part in this.
+        private const string InstanceMutexName = @"Local\DriveSync.Window";
+        private const string ShowSignalName = @"Local\DriveSync.Window.Show";
+        private const string ShownSignalName = @"Local\DriveSync.Window.Shown";
+
+        private static Mutex? _instanceMutex;
+        private static EventWaitHandle? _showSignal;
+        private static EventWaitHandle? _shownSignal;
+        private static RegisteredWaitHandle? _showWait;
+
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int processId);
+
+        private const int AnyProcess = -1;
+
+        /// <summary>
+        /// True when a copy of DriveSync is already open and has come forward in place of this
+        /// one, which should then end. False in every other case, including any failure along
+        /// the way: this copy then simply opens as it always has. A copy that is stuck, or still
+        /// starting and has no window yet, does not answer, and this one opens rather than
+        /// leaving the user with nothing.
+        /// </summary>
+        private static bool HandOverToRunningCopy(Microsoft.Extensions.Logging.ILogger logger, string? folder)
+        {
+            try
+            {
+                _instanceMutex = new Mutex(true, InstanceMutexName, out var createdNew);
+
+                if (createdNew)
+                {
+                    _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignalName);
+                    _shownSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShownSignalName);
+                    return false;
+                }
+
+                _instanceMutex.Dispose();
+                _instanceMutex = null;
+
+                if (!EventWaitHandle.TryOpenExisting(ShowSignalName, out var show) ||
+                    !EventWaitHandle.TryOpenExisting(ShownSignalName, out var shown))
+                {
+                    return false;
+                }
+
+                using (show)
+                using (shown)
+                {
+                    // A folder chosen in Explorer goes to the open copy with the request to come
+                    // forward; the signal itself can carry nothing.
+                    if (!string.IsNullOrEmpty(folder))
+                    {
+                        ExplorerMenu.LeaveForRunningCopy(folder);
+                    }
+
+                    // Lets the open copy put its window in front; otherwise Windows only flashes
+                    // its button, since it was not the program the user just started.
+                    AllowSetForegroundWindow(AnyProcess);
+
+                    show.Set();
+                    var answered = shown.WaitOne(TimeSpan.FromSeconds(5));
+
+                    logger.LogInformation(
+                        answered
+                            ? "DriveSync is already open; brought that window forward instead"
+                            : "Another DriveSync did not answer; opening this one as well");
+
+                    if (!answered && !string.IsNullOrEmpty(folder))
+                    {
+                        // This copy opens instead and takes the folder itself.
+                        ExplorerMenu.TakeLeftFolders();
+                    }
+
+                    return answered;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not check for a DriveSync that is already open");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Brings the window forward when another start of DriveSync asks for it, and answers
+        /// once it has. Not answered before the window exists, so a start during this copy's
+        /// own startup opens normally rather than vanishing.
+        /// </summary>
+        private void ListenForAnotherStart()
+        {
+            if (_showSignal == null)
+            {
+                return;
+            }
+
+            _showWait = ThreadPool.RegisterWaitForSingleObject(
+                _showSignal,
+                (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var window = _mainWindow;
+                    if (window == null)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        window.Show();
+
+                        if (window.WindowState == WindowState.Minimized)
+                        {
+                            window.WindowState = WindowState.Normal;
+                        }
+
+                        window.Activate();
+                        _shownSignal?.Set();
+
+                        // A folder chosen in Explorer by the start that asked.
+                        foreach (var folder in ExplorerMenu.TakeLeftFolders())
+                        {
+                            _mainViewModel?.OpenFolderFromExplorer(folder);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warning(ex, "Could not bring the window forward for another start");
+                    }
+                })),
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
+        }
+
         /// <summary>
         /// The icon in the notification area, while there is one. Held here so that saving the
         /// settings can have it appear or disappear at once.
@@ -261,6 +424,11 @@ namespace DriveSync.WPF
             // Before any window exists, so that no icon is ever drawn without the guard.
             IconSafety.Install();
 
+            // Before any rclone is started, scheduled runs included: if rclone's settings are
+            // protected by a password, every rclone from here needs it, and none may wait for
+            // someone to type it.
+            ConfigPassword.ApplyToProcess();
+
             // Started by Windows for a schedule. Nothing of the window is wanted: not the
             // update check, not the theme, not the task migration, which only a person
             // opening the application should trigger. The run is carried out and the
@@ -271,6 +439,10 @@ namespace DriveSync.WPF
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
                 var runLogger = ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("ScheduledRun");
+
+                // Snapshots an earlier run took and could not remove, ended part way.
+                await LocalSnapshot.CleanUpLeftoversAsync();
+
                 var exitCode = await ScheduledRun.RunAsync(
                     scheduledTask, ServiceProvider.GetService<IRcloneService>(), runLogger);
 
@@ -280,6 +452,19 @@ namespace DriveSync.WPF
 
             // Set shutdown mode before any windows are shown
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            // Started from "Sync with DriveSync" in Explorer, for this folder.
+            ExplorerMenu.TryGetFolder(e.Args, out var explorerFolder);
+
+            // Already open, perhaps only beside the clock: that window comes forward instead.
+            var startupLogger = ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger<App>();
+            if (startupLogger != null && HandOverToRunningCopy(startupLogger, explorerFolder))
+            {
+                Shutdown();
+                return;
+            }
+
+            ListenForAnotherStart();
 
             if (Environment.OSVersion.Version >= new Version(10, 0, 15063))
             {
@@ -409,8 +594,8 @@ namespace DriveSync.WPF
                                 {
                                     logger.LogError("Failed to download both latest and second latest versions, application will now exit");
                                     ThemedMessageBox.Show(
-                                        "Failed to download required files after multiple attempts. Please check your internet connection and try again.",
-                                        "Critical Error",
+                                        LocalizationManager.Instance["RcloneDownloadFailedRetried"],
+                                        LocalizationManager.Instance["UnexpectedErrorTitle"],
                                         MessageBoxButton.OK,
                                         MessageBoxImage.Error
                                     );
@@ -422,8 +607,8 @@ namespace DriveSync.WPF
                             {
                                 logger.LogError("No alternative versions available, application will now exit");
                                 ThemedMessageBox.Show(
-                                    "Failed to download required files. Please check your internet connection and try again.",
-                                    "Critical Error",
+                                    LocalizationManager.Instance["RcloneDownloadFailed"],
+                                    LocalizationManager.Instance["UnexpectedErrorTitle"],
                                     MessageBoxButton.OK,
                                     MessageBoxImage.Error
                                 );
@@ -475,11 +660,33 @@ namespace DriveSync.WPF
                     logger.LogWarning(ex, "Could not review the scheduled syncs");
                 }
 
+                // rclone's settings protected by a password this application does not hold:
+                // protected outside it, or with the one kept here lost. Asked for now, before
+                // the window lists the locations, since without it none of them can be read.
+                // Leaving it for later is allowed; the settings offer the same question again.
+                try
+                {
+                    if (await ConfigPassword.StatusAsync() == ConfigProtection.Locked)
+                    {
+                        logger.LogWarning("rclone's settings are protected by a password DriveSync does not have");
+                        ConfigUnlockPrompt.Ask(null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Could not tell whether rclone's settings can be read");
+                }
+
                 var settings = AppSettings.Load();
 
                 // Kept in step with the setting at every start, which also repairs it when the
                 // application has been moved since it was switched on.
                 StartupRegistration.Apply(settings.LaunchAtStartup, logger);
+                ExplorerMenu.Apply(settings.ExplorerMenu, logger);
+
+                // Snapshots of the drive a sync was cut off from removing. Not awaited: nothing
+                // here needs them gone first, and the window should not wait on it.
+                _ = LocalSnapshot.CleanUpLeftoversAsync();
 
                 var mainViewModel = ServiceProvider.GetService<MainViewModel>();
 
@@ -498,6 +705,8 @@ namespace DriveSync.WPF
                 logger.LogInformation("Starting main window...");
                 var mainWindow = ServiceProvider.GetService<MainWindow>();
                 MainWindow = mainWindow;
+                _mainWindow = mainWindow;
+                _mainViewModel = mainViewModel;
 
                 // Show main window
                 mainWindow?.Show();
@@ -512,6 +721,26 @@ namespace DriveSync.WPF
                         ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger<TrayPresence>());
                 }
 
+                // A folder chosen in Explorer, by this start or one that arrived while it began.
+                if (mainViewModel != null)
+                {
+                    if (!string.IsNullOrEmpty(explorerFolder))
+                    {
+                        mainViewModel.OpenFolderFromExplorer(explorerFolder);
+                    }
+
+                    foreach (var left in ExplorerMenu.TakeLeftFolders())
+                    {
+                        mainViewModel.OpenFolderFromExplorer(left);
+                    }
+                }
+
+                // What was open as a folder or shared when DriveSync last closed.
+                if (settings.ReopenLiveLocations)
+                {
+                    _ = ReopenLiveLocationsAsync(logger);
+                }
+
 
                 // After showing the main window, set shutdown mode to close when main window closes
                 ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -520,13 +749,50 @@ namespace DriveSync.WPF
             {
                 logger.LogError(ex, "Error during startup");
                 ThemedMessageBox.Show(
-                    $"A critical error occurred during startup: {ex.Message}\n\n" +
-                    "The application will now close.",
-                    "Startup Error",
+                    string.Format(LocalizationManager.Instance["StartupFailed"], ex.Message),
+                    LocalizationManager.Instance["UnexpectedErrorTitle"],
                     MessageBoxButton.OK,
                     MessageBoxImage.Error
                 );
                 Shutdown();
+            }
+        }
+
+        // Ends work begun at start that is still going when the application closes.
+        private readonly CancellationTokenSource _closing = new CancellationTokenSource();
+
+        private async Task ReopenLiveLocationsAsync(Microsoft.Extensions.Logging.ILogger logger)
+        {
+            try
+            {
+                var rcloneService = ServiceProvider.GetService<IRcloneService>();
+                if (rcloneService == null)
+                {
+                    return;
+                }
+
+                var remotes = (await rcloneService.ListRemotes())
+                    .Select(r => r.TrimEnd(':'))
+                    .ToList();
+
+                var notifications = ServiceProvider.GetService<NotificationService>();
+
+                await LiveLocations.ReopenRememberedAsync(
+                    remotes,
+                    (remote, reason) => notifications?.ShowNotice(
+                        LocalizationManager.Instance["ReopenFailedTitle"],
+                        string.Format(LocalizationManager.Instance["ReopenFailed"], remote, reason)),
+                    _closing.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Closing meanwhile.
+            }
+            catch (Exception ex)
+            {
+                // The locations could not be read, a locked configuration for one; what was open
+                // stays noted for the next start.
+                logger.LogWarning(ex, "Could not open again what was open when DriveSync last closed");
             }
         }
 
@@ -580,9 +846,38 @@ namespace DriveSync.WPF
             });
         }
 
+        /// <summary>
+        /// Windows is signing out or shutting down. Nobody is there to answer a question, and
+        /// the run ends with the session either way, so it is stopped now, cleanly, rather than
+        /// cut off; the window then closes without asking.
+        /// </summary>
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            _mainViewModel?.StopForExit();
+            base.OnSessionEnding(e);
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
             SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
+            Activated -= App_Activated;
+
+            // Nothing more is to be opened again now that everything is about to close.
+            _closing.Cancel();
+
+            // Whatever is still running goes with the application rather than carrying on with
+            // no window: a sync left behind used to go on copying, and a mirror deleting.
+            _mainViewModel?.StopForExit();
+
+            // Locations opened as folders or shared go with it too, each asked to finish properly
+            // first: an open folder left behind would go on with no way to close it.
+            if (!IsBackgroundRun)
+            {
+                LiveLocations.StopAll(TimeSpan.FromSeconds(6));
+            }
+
+            _showWait?.Unregister(null);
+            _showWait = null;
 
             // A sign in still waiting for the browser would otherwise keep running after the
             // window is gone, holding the port every later sign in needs.

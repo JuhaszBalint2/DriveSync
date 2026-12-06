@@ -66,13 +66,20 @@ namespace DriveSync.WPF.Views
                 appResources.Remove(theme);
             }
 
-            // Load the appropriate theme
-            string themePath = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
+            // Load the appropriate theme, deciding dark the same way the main window does.
+            bool dark = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase) ||
+                        effectiveTheme.Equals("Sötét", StringComparison.OrdinalIgnoreCase);
+            string themePath = dark
                 ? "pack://application:,,,/Themes/DarkTheme.xaml"
                 : "pack://application:,,,/Themes/LightTheme.xaml";
 
             var newTheme = new ResourceDictionary { Source = new Uri(themePath, UriKind.Absolute) };
             appResources.Add(newTheme);
+
+            // The accent's shades, the selection tint and the title bar differ between light and
+            // dark, and live outside the theme dictionary, so they are worked out again for the
+            // theme just put in place.
+            DriveSync.WPF.Services.SystemAppearance.ApplyAccent(dark);
         }
 
         private void LoadPanelSettings()
@@ -89,8 +96,8 @@ namespace DriveSync.WPF.Views
             {
                 _logger.LogError(ex, "Error loading settings into panels");
                 ThemedMessageBox.Show(
-                    "Failed to load some settings. Some values may be set to defaults.",
-                    "Settings Load Error",
+                    _localizationManager["SettingsLoadFailed"],
+                    _localizationManager["Error"],
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
             }
@@ -164,6 +171,32 @@ namespace DriveSync.WPF.Views
             {
                 _logger.LogInformation("Saving settings...");
 
+                // The default as it stood before this save, so the main screen's mode is only
+                // touched when the default really changed. Read from disk rather than from
+                // _settings, which "Reset" may have replaced.
+                var previousDefault = AppSettings.ParseSyncMode(AppSettings.Load().DefaultSyncMode);
+
+                // A page that would save something rclone cannot use says so, and the window stays
+                // open on it, rather than every sync failing afterwards for a reason seen nowhere.
+                var pages = new (object Panel, int Index)[]
+                {
+                    (_generalPanel, 0), (_interfacePanel, 1), (_syncPanel, 2), (_performancePanel, 3), (_advancedPanel, 4)
+                };
+
+                foreach (var (panel, index) in pages)
+                {
+                    if (panel is SettingsPanels.IValidatingSettingsPanel checking && checking.Validate() is string problem)
+                    {
+                        SettingsNavigation.SelectedIndex = index;
+                        ThemedMessageBox.Show(
+                            problem,
+                            _localizationManager["ApplicationSettings"],
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+                }
+
                 // Save settings from all panels
                 _generalPanel.SaveSettings(_settings);
                 _interfacePanel.SaveSettings(_settings);
@@ -176,6 +209,7 @@ namespace DriveSync.WPF.Views
 
                 // The setting only means something once Windows has been told.
                 DriveSync.WPF.Services.StartupRegistration.Apply(_settings.LaunchAtStartup, null);
+                DriveSync.WPF.Services.ExplorerMenu.Apply(_settings.ExplorerMenu, null);
 
                 // Likewise the icon beside the clock: turning it on or off should show or hide
                 // it now, not at the next start.
@@ -184,20 +218,19 @@ namespace DriveSync.WPF.Views
                 // Apply theme changes
                 ApplyCurrentTheme();
 
-                // Update MainViewModel's selected sync mode
+                // A new default applies at once, as the choice on the main screen. Only a new
+                // one: saving to change the theme or a limit used to reset whatever mode had
+                // been picked for the job on screen, and since every default was being stored
+                // as Mirror, it quietly switched that job to the mode that deletes files.
+                // Never while a run is in progress, which goes on in the mode it started in.
+                var newDefault = AppSettings.ParseSyncMode(_settings.DefaultSyncMode);
                 var mainViewModel = App.ServiceProvider.GetService<MainViewModel>();
-                if (mainViewModel != null)
+
+                if (mainViewModel != null && newDefault != previousDefault && !mainViewModel.IsSyncing)
                 {
-                    mainViewModel.SelectedSyncMode = mainViewModel.AvailableSyncModes
-                        .FirstOrDefault(x =>
-                            x.DisplayName == _settings.DefaultSyncMode ||
-                            (x.Value == SyncType.Mirror && _settings.DefaultSyncMode == "Mirror Sync") ||
-                            (x.Value == SyncType.Backup && _settings.DefaultSyncMode == "Backup (Copy)") ||
-                            (x.Value == SyncType.Move && _settings.DefaultSyncMode == "Move Files") ||
-                            (x.Value == SyncType.Mirror && _settings.DefaultSyncMode == "Tükrözéses szinkronizálás") ||
-                            (x.Value == SyncType.Backup && _settings.DefaultSyncMode == "Biztonsági mentés (Másolás)") ||
-                            (x.Value == SyncType.Move && _settings.DefaultSyncMode == "Fájlok áthelyezése")
-                        ) ?? mainViewModel.AvailableSyncModes.First();
+                    mainViewModel.SelectedSyncMode =
+                        mainViewModel.AvailableSyncModes.FirstOrDefault(x => x.Value == newDefault)
+                        ?? mainViewModel.SelectedSyncMode;
                 }
 
                 _logger.LogInformation("Settings saved successfully");
@@ -209,8 +242,8 @@ namespace DriveSync.WPF.Views
             {
                 _logger.LogError(ex, "Error saving settings");
                 ThemedMessageBox.Show(
-                    $"Failed to save settings: {ex.Message}\n\nPlease check the application logs for more details.",
-                    "Settings Save Error",
+                    string.Format(_localizationManager["SettingsSaveFailed"], ex.Message),
+                    _localizationManager["Error"],
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -247,8 +280,8 @@ namespace DriveSync.WPF.Views
                 {
                     _logger.LogError(ex, "Error resetting settings");
                     ThemedMessageBox.Show(
-                        "Failed to reset settings to defaults. Please try again.",
-                        "Reset Error",
+                        _localizationManager["SettingsResetFailed"],
+                        _localizationManager["Error"],
                         MessageBoxButton.OK,
                         MessageBoxImage.Error);
                 }

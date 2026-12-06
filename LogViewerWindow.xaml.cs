@@ -62,8 +62,8 @@ namespace DriveSync.WPF.Views
                     SyncChangeKind.Added => "SuccessBrush",
                     SyncChangeKind.Replaced => "WarningBrush",
                     SyncChangeKind.Deleted => "ErrorBrush",
-                    SyncChangeKind.SetAside => "AccentBrush",
-                    SyncChangeKind.Moved => "AccentBrush",
+                    SyncChangeKind.SetAside => "AccentTextBrush",
+                    SyncChangeKind.Moved => "AccentTextBrush",
                     _ => "TextSecondaryBrush"
                 };
 

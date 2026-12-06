@@ -10,6 +10,25 @@ namespace DriveSync.WPF.Views.SettingsPanels
         public InterfaceSettingsPanel()
         {
             InitializeComponent();
+            Loaded += (_, _) => ShowAccent();
+        }
+
+        /// <summary>The accent Windows reports now, as a swatch and its value.</summary>
+        private void ShowAccent()
+        {
+            try
+            {
+                var accent = DriveSync.WPF.Services.SystemAppearance.ReadPalette()?.Accent
+                             ?? DriveSync.WPF.Services.SystemAppearance.ReadAccent()
+                             ?? DriveSync.WPF.Services.AccentPalette.WindowsBlue.Accent;
+
+                AccentSwatch.Background = new System.Windows.Media.SolidColorBrush(accent);
+                AccentValueText.Text = $"#{accent.R:X2}{accent.G:X2}{accent.B:X2}";
+            }
+            catch (Exception)
+            {
+                AccentValueText.Text = string.Empty;
+            }
         }
 
         public void LoadSettings(AppSettings settings)

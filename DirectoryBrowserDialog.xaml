@@ -10,14 +10,13 @@
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SelectDirectory]}"
     Height="690"
     Width="1040"
-    MinHeight="480"
-    MinWidth="760"
     WindowStartupLocation="CenterOwner"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="NoResize">
 
     <views:ModernWindowBase.Resources>
 
@@ -384,7 +383,9 @@
         </Grid>
 
         <!-- View options -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
+        <!-- Wraps onto a second line rather than cutting off what does not fit: the
+             actions on offer differ from one location to the next. -->
+        <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
             <Button Style="{StaticResource BrowserIconButtonStyle}"
                     Command="{Binding ToggleViewCommand}"
                     ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowserToggleView]}">
@@ -424,10 +425,27 @@
                     Padding="10,5"
                     Margin="6,0,0,0"/>
 
+            <!-- A file from the web, saved straight into this folder. -->
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WebLinkAction]}"
+                    Command="{Binding DownloadFromWebLinkCommand}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
             <!-- Appears only for a folder on this computer, and takes no room otherwise. -->
             <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
                     Command="{Binding OpenInExplorerCommand}"
                     Visibility="{Binding IsLocalPlace, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    Style="{DynamicResource QuietButtonStyle}"
+                    FontSize="11.5"
+                    Padding="10,5"
+                    Margin="6,0,0,0"/>
+
+            <!-- Only where the provider keeps a trash or earlier versions this can read. -->
+            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryButton]}"
+                    Command="{Binding OpenProviderHistoryCommand}"
+                    Visibility="{Binding HasProviderHistory, Converter={StaticResource BooleanToVisibilityConverter}}"
                     Style="{DynamicResource QuietButtonStyle}"
                     FontSize="11.5"
                     Padding="10,5"
@@ -497,7 +515,7 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-        </StackPanel>
+        </WrapPanel>
 
         <!-- Error banner -->
         <Border Grid.Row="3"
@@ -573,11 +591,16 @@
                                           Command="{Binding UploadHereCommand}"/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UploadFolderAction]}"
                                           Command="{Binding UploadFolderHereCommand}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WebLinkAction]}"
+                                          Command="{Binding DownloadFromWebLinkCommand}"/>
                                 <!-- Only for a folder on this computer: nothing else has a place
                                      Explorer could open. -->
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
                                           Command="{Binding OpenInExplorerCommand}"
                                           Visibility="{Binding IsLocalPlace, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryButton]}"
+                                          Command="{Binding OpenProviderHistoryCommand}"
+                                          Visibility="{Binding HasProviderHistory, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                 <Separator/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteAction]}"
                                           Command="{Binding DeleteSelectedCommand}"

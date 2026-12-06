@@ -151,6 +151,13 @@ namespace DriveSync.WPF.Views
             LoadAdvancedOptions();
             LoadTimeOptions();
 
+            // Shown chosen rather than blank. A blank repeat quietly made a schedule that ran
+            // once; daily is what a backup schedule is usually for, and it is there to be seen
+            // and changed. A blank "if it is already running" meant ignoring the new run, which
+            // is what is now shown.
+            RepeatTypeCombo.SelectedIndex = 1;
+            MultipleInstancesCombo.SelectedIndex = 2;
+
             StartDatePicker.SelectedDate = DateTime.Today;
 
             // A new schedule's own settings start as the application's, so ticking the box
@@ -172,6 +179,7 @@ namespace DriveSync.WPF.Views
 
             OwnKeepReplacedCheckBox.IsChecked = settings.BackupReplacedFiles;
             OwnExcludedBox.Text = string.Join(", ", settings.ExcludedPaths);
+            OwnIncludedBox.Text = string.Join(", ", settings.IncludedPaths);
 
             var items = OwnMaxDeleteCombo.Items.OfType<ComboBoxItem>().ToList();
             OwnMaxDeleteCombo.SelectedItem =
@@ -180,7 +188,50 @@ namespace DriveSync.WPF.Views
                         .OrderBy(i => int.Parse((string)i.Tag, CultureInfo.InvariantCulture))
                         .FirstOrDefault()
                 ?? items.First();
+
+            SelectAtLeast(OwnMaxSizeCombo, settings.MaxFileSizeMb);
+            SelectAtLeast(OwnMaxAgeCombo, settings.MaxAgeDays);
+            SelectAtLeast(OwnMinAgeCombo, settings.MinAgeMinutes);
+
+            // Starts as the application's speed, whatever that is, timetable included.
+            OwnBandwidthCombo.SelectedIndex = 0;
+
+            OwnConflictRuleCombo.SelectedItem = OwnConflictRuleCombo.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag as string, settings.TwoWayConflictRule, StringComparison.Ordinal))
+                ?? OwnConflictRuleCombo.Items[0];
+            OwnKeepLoserCheckBox.IsChecked = settings.TwoWayKeepLoser;
         }
+
+        /// <summary>
+        /// Selects the entry for a number, or the nearest larger one: a wider limit, never a
+        /// narrower one, so nothing is left out that the user meant to include. Zero, and
+        /// anything past the last entry, select the first.
+        /// </summary>
+        private static void SelectAtLeast(ComboBox comboBox, int value)
+        {
+            var items = comboBox.Items.OfType<ComboBoxItem>().ToList();
+
+            comboBox.SelectedItem = value <= 0
+                ? items.First()
+                : items
+                      .Where(i => int.TryParse(i.Tag as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) && v >= value)
+                      .OrderBy(i => int.Parse((string)i.Tag, CultureInfo.InvariantCulture))
+                      .FirstOrDefault()
+                  ?? items.First();
+        }
+
+        /// <summary>Keeping the other version only means something once a rule picks a winner, as in Settings.</summary>
+        private void OwnConflictRuleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (OwnKeepLoserCheckBox != null)
+            {
+                OwnKeepLoserCheckBox.IsEnabled = !string.Equals(TagOf(OwnConflictRuleCombo, "none"), "none", StringComparison.Ordinal);
+            }
+        }
+
+        private static string TagOf(ComboBox combo, string fallback) =>
+            (combo.SelectedItem as ComboBoxItem)?.Tag as string ?? fallback;
 
         /// <summary>
         /// Locations the app's own downloaded rclone builds live in, newest first, so a
@@ -838,7 +889,7 @@ namespace DriveSync.WPF.Views
                 _logger.LogError(ex, "Exception during scheduled task creation");
 
                 ThemedMessageBox.Show(
-                    $"An unexpected error occurred: {ex.Message}",
+                    string.Format(LocalizationManager.Instance["UnexpectedErrorWithReason"], ex.Message),
                     LocalizationManager.Instance["Error"],
                     MessageBoxButton.OK,
                     MessageBoxImage.Error
@@ -912,6 +963,17 @@ namespace DriveSync.WPF.Views
             state[ScheduledRun.KeepReplacedKey] = OwnKeepReplacedCheckBox.IsChecked == true ? "1" : "0";
             state[ScheduledRun.MaxDeleteKey] = (OwnMaxDeleteCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "100";
             state[ScheduledRun.ExcludedKey] = string.Join(",", ScheduledRun.SplitList(OwnExcludedBox.Text));
+            state[ScheduledRun.IncludedKey] = string.Join(",", ScheduledRun.SplitList(OwnIncludedBox.Text));
+            state[ScheduledRun.MaxSizeKey] = TagOf(OwnMaxSizeCombo, "0");
+            state[ScheduledRun.MaxAgeKey] = TagOf(OwnMaxAgeCombo, "0");
+            state[ScheduledRun.MinAgeKey] = TagOf(OwnMinAgeCombo, "0");
+            state[ScheduledRun.BandwidthKey] = TagOf(OwnBandwidthCombo, ScheduledRun.BandwidthAsApp);
+            state[ScheduledRun.ConflictRuleKey] = TagOf(OwnConflictRuleCombo, "none");
+            state[ScheduledRun.KeepLoserKey] = OwnKeepLoserCheckBox.IsChecked == true ? "1" : "0";
+
+            // A condition rather than a setting: it applies whether or not the schedule has
+            // settings of its own.
+            state[ScheduledRun.SkipMeteredKey] = SkipMeteredCheckBox.IsChecked == true ? "1" : "0";
 
             return JsonSerializer.Serialize(state);
         }
@@ -986,6 +1048,21 @@ namespace DriveSync.WPF.Views
                             at >= 0 && at < combo.Items.Count)
                         {
                             combo.SelectedIndex = at;
+                        }
+                        else if (at < 0)
+                        {
+                            // Saved with nothing chosen, from before these started out chosen.
+                            // Shown as what such a schedule actually does, so saving it again
+                            // changes nothing: a single run, and a new run ignored while one is
+                            // still going.
+                            if (ReferenceEquals(combo, RepeatTypeCombo))
+                            {
+                                combo.SelectedIndex = 0;
+                            }
+                            else if (ReferenceEquals(combo, MultipleInstancesCombo))
+                            {
+                                combo.SelectedIndex = 2;
+                            }
                         }
                         break;
 

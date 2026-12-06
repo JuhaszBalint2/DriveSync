@@ -10,12 +10,11 @@
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictsTitle]}"
     Height="520"
     Width="760"
-    MinHeight="380"
-    MinWidth="600"
     WindowStartupLocation="CenterOwner"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
-    SnapsToDevicePixels="True">
+    SnapsToDevicePixels="True"
+    ResizeMode="NoResize">
 
     <Grid Margin="18">
         <Grid.RowDefinitions>
@@ -44,12 +43,14 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
+                                <!-- Wrapped: in a deep folder the file's name is at the end of
+                                     its path, the very part that was cut off. -->
                                 <TextBlock Text="{Binding Path}"
                                            ToolTip="{Binding Path}"
                                            FontSize="13"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis"
+                                           TextWrapping="Wrap"
                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <ComboBox Grid.Column="1"
                                           Width="320"
@@ -65,16 +66,21 @@
             </ScrollViewer>
         </Border>
 
+        <!-- The message and the buttons in columns of their own, so the message wraps in the
+             room the buttons leave instead of being cut off. -->
         <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
             <TextBlock Text="{Binding StatusMessage}"
-                       ToolTip="{Binding StatusMessage}"
                        VerticalAlignment="Center"
                        HorizontalAlignment="Left"
-                       MaxWidth="420"
+                       Margin="0,0,12,0"
                        FontSize="11.5"
-                       TextTrimming="CharacterEllipsis"
+                       TextWrapping="Wrap"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictApply]}"
                         Style="{DynamicResource PrimaryActionStyle}"
                         IsEnabled="{Binding IsIdle}"

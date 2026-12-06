@@ -11,14 +11,13 @@
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RemoteManagerTitle]}"
     Height="580"
     Width="780"
-    MinHeight="420"
-    MinWidth="640"
     WindowStartupLocation="CenterOwner"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="NoResize">
 
     <views:ModernWindowBase.Resources>
         <!--
@@ -132,7 +131,7 @@
                                            FontSize="13.5"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimaryBrush}"
-                                           TextTrimming="CharacterEllipsis"/>
+                                           TextWrapping="Wrap"/>
                                 <!-- The kind of place this is, not rclone's name for it. -->
                                 <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                                     <TextBlock Text="{Binding Look.KindLabel}"
@@ -149,6 +148,15 @@
                                                Foreground="{DynamicResource TextSecondaryBrush}"
                                                Visibility="{Binding SpaceText, Converter={StaticResource PresentToVisibilityConverter}}"/>
                                 </StackPanel>
+                                <!-- Open as a folder or shared: said on the row, so a location left
+                                     open to the network is not forgotten. -->
+                                <TextBlock Text="{Binding LiveText}"
+                                           ToolTip="{Binding LiveText}"
+                                           FontSize="11.5"
+                                           Margin="0,3,0,0"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource AccentTextBrush}"
+                                           Visibility="{Binding LiveText, Converter={StaticResource PresentToVisibilityConverter}}"/>
                             </StackPanel>
 
                             <Border Grid.Column="2"
@@ -230,6 +238,26 @@
                                                   IsEnabled="{Binding CanSignOut}"
                                                   Click="SignOutButton_Click"/>
                                         <Separator/>
+                                        <!-- Working with the files in place, rather than syncing them. -->
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenAsFolderAction]}"
+                                                  Visibility="{Binding CanOpenAsFolder, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="OpenAsFolder_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShowFolderAction]}"
+                                                  Visibility="{Binding IsOpenAsFolder, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="OpenAsFolder_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CloseFolderAction]}"
+                                                  Visibility="{Binding IsOpenAsFolder, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="CloseFolder_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShareAction]}"
+                                                  Visibility="{Binding IsNotShared, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="Share_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SharingDetailsAction]}"
+                                                  Visibility="{Binding IsShared, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="Share_Click"/>
+                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[StopSharingAction]}"
+                                                  Visibility="{Binding IsShared, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  Click="StopSharing_Click"/>
+                                        <Separator/>
                                         <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[EmptyTrash]}"
                                                   Click="EmptyTrash_Click"/>
                                         <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FindDuplicates]}"
@@ -286,15 +314,22 @@
             </Border>
         </Grid>
 
+        <!-- The message and the button in columns of their own, so a long message wraps in the
+             room the button leaves instead of being cut off. -->
         <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
             <TextBlock Text="{Binding StatusMessage}"
                        VerticalAlignment="Center"
                        FontSize="11.5"
-                       TextTrimming="CharacterEllipsis"
-                       MaxWidth="520"
+                       Margin="0,0,12,0"
+                       TextWrapping="Wrap"
                        HorizontalAlignment="Left"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
-            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Close]}"
+            <Button Grid.Column="1"
+                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Close]}"
                     Style="{DynamicResource QuietButtonStyle}"
                     HorizontalAlignment="Right"
                     MinWidth="100"

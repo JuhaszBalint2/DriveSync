@@ -562,13 +562,20 @@ namespace DriveSync.WPF.Views
                 appResources.Remove(theme);
             }
 
-            // Load the appropriate theme
-            string themePath = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase)
+            // Load the appropriate theme, deciding dark the same way the main window does.
+            bool dark = effectiveTheme.Equals("Dark", StringComparison.OrdinalIgnoreCase) ||
+                        effectiveTheme.Equals("Sötét", StringComparison.OrdinalIgnoreCase);
+            string themePath = dark
                 ? "pack://application:,,,/Themes/DarkTheme.xaml"
                 : "pack://application:,,,/Themes/LightTheme.xaml";
 
             var newTheme = new ResourceDictionary { Source = new Uri(themePath, UriKind.Absolute) };
             appResources.Add(newTheme);
+
+            // The accent's shades, the selection tint and the title bar differ between light and
+            // dark, and live outside the theme dictionary, so they are worked out again for the
+            // theme just put in place.
+            DriveSync.WPF.Services.SystemAppearance.ApplyAccent(dark);
         }
 
         private void InitializeCountdown()

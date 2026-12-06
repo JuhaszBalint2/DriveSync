@@ -72,7 +72,21 @@ namespace DriveSync.WPF.ViewModels
                                  && result != ResultRunning
                                  && result != ResultNeverRun;
 
+            // A run that chose not to sync ends without an error too, and is not a success.
+            if (result == ResultSuccess &&
+                DriveSync.WPF.Services.ScheduleRecords.LastRunWasSkipped(
+                    DriveSync.WPF.Services.ScheduleRecords.Read(task.Name), SafeLastRun(task)))
+            {
+                item.LastResultText = LocalizationManager.Instance["TaskResultSkippedMetered"];
+            }
+
             return item;
+        }
+
+        private static DateTime SafeLastRun(ScheduledTask task)
+        {
+            try { return task.LastRunTime; }
+            catch { return DateTime.MinValue; }
         }
 
         private static TaskState SafeState(ScheduledTask task)

@@ -155,7 +155,161 @@ namespace DriveSync.WPF.ViewModels
             {
                 _ = LoadAsync(string.Empty);
                 _ = FindOutWhetherLocal();
+                _ = FindOutProviderHistory();
             }
+        }
+
+        /// <summary>
+        /// Asks what the provider keeps of deleted and replaced files, so the button to look
+        /// through it appears only where there is something it can show. Off the path of the
+        /// listing, like the question about Explorer above.
+        /// </summary>
+        private async Task FindOutProviderHistory()
+        {
+            try
+            {
+                ProviderHistory = await _rcloneService.GetProviderHistoryKind(_remoteName, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not tell what {Remote} keeps of earlier files", _remoteName);
+            }
+        }
+
+        /// <summary>Whether the provider keeps a trash or earlier versions this can show.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasProviderHistory))]
+        private ProviderHistoryKind providerHistory = ProviderHistoryKind.None;
+
+        public bool HasProviderHistory => ProviderHistory != ProviderHistoryKind.None;
+
+        /// <summary>
+        /// Opens what the provider still holds of files deleted from, or replaced in, the folder
+        /// on screen and those below it, with the means to put them back.
+        /// </summary>
+        [RelayCommand]
+        private async Task OpenProviderHistory()
+        {
+            if (!HasProviderHistory)
+            {
+                return;
+            }
+
+            var window = new ProviderHistoryWindow(
+                _rcloneService, _logger, _remoteName, CurrentPath, ProviderHistory)
+            {
+                Owner = ActiveWindow
+            };
+
+            window.ShowDialog();
+
+            if (window.RestoredAny)
+            {
+                // What came back is in this folder or below it, and the list should show it.
+                await LoadAsync(CurrentPath);
+            }
+        }
+
+        /// <summary>
+        /// Downloads a file from the web straight into the folder on screen. The name comes from
+        /// the address, or from the web server; only when neither gives one is the user asked.
+        /// Nothing already here is ever overwritten.
+        /// </summary>
+        [RelayCommand]
+        private async Task DownloadFromWebLink()
+        {
+            if (IsLoading)
+            {
+                return;
+            }
+
+            var prompt = new TextPromptDialog(
+                LocalizationManager.Instance["WebLinkTitle"],
+                LocalizationManager.Instance["WebLinkAccept"],
+                explanation: string.Format(LocalizationManager.Instance["WebLinkExplanation"], HereName),
+                complain: typed =>
+                    Uri.TryCreate(typed, UriKind.Absolute, out var address) &&
+                    (address.Scheme == Uri.UriSchemeHttp || address.Scheme == Uri.UriSchemeHttps)
+                        ? null
+                        : LocalizationManager.Instance["WebLinkInvalid"],
+                isName: false)
+            {
+                Owner = ActiveWindow
+            };
+
+            if (prompt.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var url = prompt.Answer;
+            string? name = null;
+
+            // At most a few rounds: one by the address's own name, then by a name the user gives
+            // whenever there is none, or the one there is already in use.
+            for (var round = 0; round < 5; round++)
+            {
+                IsLoading = true;
+                ErrorMessage = null;
+                StatusText = LocalizationManager.Instance["WebLinkDownloading"];
+
+                UrlCopyResult result;
+
+                try
+                {
+                    result = await _rcloneService.CopyFromUrl(
+                        _remoteName, CurrentPath, url, name, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Download from a web link failed on {Remote}", _remoteName);
+                    result = new UrlCopyResult { Error = ex.Message.Split('\n')[0].Trim() };
+                }
+                finally
+                {
+                    IsLoading = false;
+                }
+
+                if (result.Succeeded)
+                {
+                    await LoadAsync(CurrentPath);
+                    StatusText = string.Format(LocalizationManager.Instance["WebLinkSaved"], result.FileName);
+                    return;
+                }
+
+                if (result.Error != null)
+                {
+                    ErrorMessage = string.Format(LocalizationManager.Instance["WebLinkFailed"], result.Error);
+                    UpdateStatusText();
+                    return;
+                }
+
+                var taken = new HashSet<string>(Items.Select(i => i.Name), StringComparer.OrdinalIgnoreCase);
+
+                var namePrompt = new TextPromptDialog(
+                    LocalizationManager.Instance["WebLinkNameTitle"],
+                    LocalizationManager.Instance["WebLinkAccept"],
+                    result.FileName ?? string.Empty,
+                    result.NameTaken
+                        ? string.Format(LocalizationManager.Instance["WebLinkNameTaken"], result.FileName)
+                        : LocalizationManager.Instance["WebLinkNeedsName"],
+                    complain: typed => taken.Contains(typed)
+                        ? LocalizationManager.Instance["NameAlreadyUsed"]
+                        : null)
+                {
+                    Owner = ActiveWindow
+                };
+
+                if (namePrompt.ShowDialog() != true)
+                {
+                    UpdateStatusText();
+                    return;
+                }
+
+                name = namePrompt.Answer;
+            }
+
+            UpdateStatusText();
         }
 
         /// <summary>
@@ -1385,7 +1539,12 @@ namespace DriveSync.WPF.ViewModels
         /// so it is only ever created when the user asks for it on a file they have picked.
         /// Providers that do not offer links simply say so.
         /// </summary>
-        public async Task<bool> CopyShareLinkAsync(CancellationToken cancellationToken)
+        /// <param name="expire">How long the link should work, in rclone's notation ("7d"), or null for no limit.</param>
+        /// <param name="expireLabel">The same span in words, for the message that follows.</param>
+        public async Task<bool> CopyShareLinkAsync(
+            CancellationToken cancellationToken,
+            string? expire = null,
+            string? expireLabel = null)
         {
             var item = SelectedItem;
             if (item == null)
@@ -1398,7 +1557,7 @@ namespace DriveSync.WPF.ViewModels
             try
             {
                 var link = await _rcloneService.CreateShareLink(
-                    _remoteName, item.Entry.Path, cancellationToken);
+                    _remoteName, item.Entry.Path, cancellationToken, expire);
 
                 if (string.IsNullOrWhiteSpace(link))
                 {
@@ -1407,7 +1566,13 @@ namespace DriveSync.WPF.ViewModels
                 }
 
                 System.Windows.Clipboard.SetText(link);
-                PreviewMessage = LocalizationManager.Instance["BrowserLinkCopied"];
+
+                // rclone cannot say whether the provider honoured the limit: those that cannot
+                // set one hand back a link that never expires. Promising otherwise would leave
+                // someone believing a link had lapsed that is still open to anyone holding it.
+                PreviewMessage = string.IsNullOrEmpty(expire)
+                    ? LocalizationManager.Instance["BrowserLinkCopied"]
+                    : string.Format(LocalizationManager.Instance["BrowserLinkCopiedExpiring"], expireLabel ?? expire);
                 return true;
             }
             catch (OperationCanceledException)

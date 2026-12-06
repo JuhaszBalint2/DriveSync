@@ -31,8 +31,26 @@ namespace DriveSync.WPF.Views
         private Dictionary<string, string> _existingSettings = new Dictionary<string, string>();
 
         private TextBox? _nameBox;
+        private CheckBox? _signInBox;
         private string? _errorMessage;
         private string _statusMessage = string.Empty;
+
+        /// <summary>
+        /// A kind of storage offered in the list but not yet described. rclone's description of
+        /// every kind it supports runs to about a megabyte, so a form is built from it only when
+        /// someone actually picks that kind.
+        /// </summary>
+        private sealed class PendingKind
+        {
+            public PendingKind(BackendKind kind)
+            {
+                Kind = kind;
+            }
+
+            public BackendKind Kind { get; }
+
+            public RemoteTypeDefinition? Built { get; set; }
+        }
 
         /// <param name="editingRemote">Name of the remote being changed, or null to add one.</param>
         /// <param name="editingType">Backend type of the remote being changed.</param>
@@ -91,6 +109,84 @@ namespace DriveSync.WPF.Views
                 CreateButton.Content = LocalizationManager.Instance["SaveChanges"];
                 Loaded += async (_, _) => await LoadExistingAsync();
             }
+            else if (builtDefinition == null)
+            {
+                // The kinds with wording of this application's own are above; everything else
+                // rclone can reach is added below them once rclone has been asked.
+                Loaded += async (_, _) => await AddEveryOtherKindAsync();
+            }
+        }
+
+        /// <summary>
+        /// Adds every other kind of storage rclone supports to the list.
+        ///
+        /// The seventeen kinds above these have wording, a suggested name and, where a browser is
+        /// involved, a sign in this application has tried itself. The rest are described by rclone
+        /// alone, which is enough to make a form from, and far better than telling someone their
+        /// storage cannot be added here when rclone has supported it for years.
+        /// </summary>
+        private async Task AddEveryOtherKindAsync()
+        {
+            IReadOnlyList<BackendKind> kinds;
+
+            try
+            {
+                kinds = await _rcloneService.ListBackends(CancellationToken.None);
+            }
+            catch (Exception)
+            {
+                // Silent on purpose: the list still holds every kind that was there before, and
+                // nothing the user was about to do has failed.
+                return;
+            }
+
+            var alreadyOffered = new HashSet<string>(
+                RemoteDefinitions.All.Select(d => d.Type), StringComparer.OrdinalIgnoreCase);
+
+            var others = kinds
+                .Where(k => !k.Hidden &&
+                            !alreadyOffered.Contains(k.Name) &&
+                            RemoteDefinitions.CanEdit(k.Name))
+                .OrderBy(k => Describe(k), StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+
+            if (others.Count == 0)
+            {
+                return;
+            }
+
+            // A heading rather than a separator, so it is clear what the second group is. It
+            // cannot be chosen, which is what keeps it a heading.
+            TypeCombo.Items.Add(new ComboBoxItem
+            {
+                Content = LocalizationManager.Instance["MoreStorageKinds"],
+                IsEnabled = false,
+                FontWeight = FontWeights.SemiBold
+            });
+
+            foreach (var kind in others)
+            {
+                TypeCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = Describe(kind),
+                    Tag = new PendingKind(kind)
+                });
+            }
+        }
+
+        /// <summary>
+        /// How a kind reads in the list: the service's name as rclone gives it, with rclone's own
+        /// name for it alongside, since that is what someone following rclone's documentation
+        /// will be looking for.
+        /// </summary>
+        private static string Describe(BackendKind kind)
+        {
+            var description = (kind.Description ?? string.Empty).Split(',')[0].Trim();
+
+            return string.IsNullOrEmpty(description) || string.Equals(
+                       description, kind.Name, StringComparison.OrdinalIgnoreCase)
+                ? kind.Name
+                : $"{description} ({kind.Name})";
         }
 
         private static string LabelOf(RemoteTypeDefinition definition) =>
@@ -133,12 +229,75 @@ namespace DriveSync.WPF.Views
             private set { _statusMessage = value; OnPropertyChanged(); }
         }
 
-        private RemoteTypeDefinition? SelectedType =>
-            (TypeCombo.SelectedItem as ComboBoxItem)?.Tag as RemoteTypeDefinition;
-
-        private void TypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private RemoteTypeDefinition? SelectedType
         {
-            BuildForm();
+            get
+            {
+                var tag = (TypeCombo.SelectedItem as ComboBoxItem)?.Tag;
+
+                return tag switch
+                {
+                    RemoteTypeDefinition definition => definition,
+                    PendingKind pending => pending.Built,
+                    _ => null
+                };
+            }
+        }
+
+        private async void TypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                // A kind described by rclone alone is described when it is chosen, not before.
+                if ((TypeCombo.SelectedItem as ComboBoxItem)?.Tag is PendingKind pending &&
+                    pending.Built == null)
+                {
+                    await DescribeAsync(pending);
+                }
+
+                BuildForm();
+            }
+            catch (Exception ex)
+            {
+                // Nobody is waiting on this, so anything let out would end the application.
+                ErrorMessage = ex.Message.Split('\n')[0].Trim();
+            }
+        }
+
+        /// <summary>
+        /// Asks rclone what one kind of storage needs, and makes a form of it. rclone is asked
+        /// once for all kinds and the answer is kept, so this waits only the first time.
+        /// </summary>
+        private async Task DescribeAsync(PendingKind pending)
+        {
+            FieldsPanel.Children.Clear();
+            _inputs.Clear();
+            ErrorMessage = null;
+            StatusMessage = string.Format(
+                LocalizationManager.Instance["ReadingStorageKind"], pending.Kind.Name);
+
+            try
+            {
+                var options = await _rcloneService.GetBackendOptions(
+                    pending.Kind.Name, CancellationToken.None);
+
+                if (options == null)
+                {
+                    ErrorMessage = string.Format(
+                        LocalizationManager.Instance["StorageKindUnknown"], pending.Kind.Name);
+                    return;
+                }
+
+                pending.Built = RemoteDefinitions.FromBackend(
+                    pending.Kind.Name,
+                    options,
+                    new Dictionary<string, string>(),
+                    pending.Kind.Description);
+            }
+            finally
+            {
+                StatusMessage = string.Empty;
+            }
         }
 
         /// <summary>Regenerates the form for the selected backend.</summary>
@@ -171,6 +330,8 @@ namespace DriveSync.WPF.Views
             FieldsPanel.Children.Add(BuildRow(
                 LocalizationManager.Instance["FieldRemoteName"], _nameBox, string.Empty));
 
+            _signInBox = null;
+
             if (definition.RequiresSignIn)
             {
                 FieldsPanel.Children.Add(new TextBlock
@@ -181,6 +342,30 @@ namespace DriveSync.WPF.Views
                     Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush")
                 });
                 return;
+            }
+
+            // A kind whose settings look like one that signs in through a browser is offered the
+            // sign in rather than put through it: the settings alone do not prove it, and one or
+            // two providers keep a token but are given a user name and a password instead. Both
+            // ways are here, and the usual one is ticked.
+            if (definition.OffersSignIn && _editingRemote == null)
+            {
+                _signInBox = new CheckBox
+                {
+                    Content = LocalizationManager.Instance["SignInWithBrowser"],
+                    IsChecked = true,
+                    Margin = new Thickness(0, 4, 0, 2)
+                };
+
+                FieldsPanel.Children.Add(_signInBox);
+                FieldsPanel.Children.Add(new TextBlock
+                {
+                    Text = LocalizationManager.Instance["SignInWithBrowserHint"],
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 0, 0, 10),
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush")
+                });
             }
 
             foreach (var field in definition.Fields)
@@ -697,13 +882,24 @@ namespace DriveSync.WPF.Views
                 }
                 else
                 {
-                    if (definition.RequiresSignIn)
+                    var signingIn = definition.RequiresSignIn ||
+                                    (definition.OffersSignIn && _signInBox?.IsChecked == true);
+
+                    if (signingIn)
                     {
                         // The browser opens on the provider's page; whichever account is
                         // approved there is the one this remote will use.
                         StatusMessage = LocalizationManager.Instance["WaitingForSignIn"];
+
+                        // Against the user's own application registration where they gave one:
+                        // a token obtained against a different registration is refused by the
+                        // provider. The forms of this application's own kinds do not ask for
+                        // these, so for those both are empty and rclone uses its own.
+                        options.TryGetValue("client_id", out var clientId);
+                        options.TryGetValue("client_secret", out var clientSecret);
+
                         options["token"] = await _rcloneService.AuthorizeRemote(
-                            definition.Type, cancellationToken: CancellationToken.None);
+                            definition.Type, clientId, clientSecret, CancellationToken.None);
                     }
 
                     StatusMessage = LocalizationManager.Instance["CreatingRemote"];
@@ -711,7 +907,7 @@ namespace DriveSync.WPF.Views
                     // written: pointing the new location at the storage belonging to the
                     // account that just signed in.
                     await _rcloneService.CreateRemote(
-                        name, definition.Type, options, definition.RequiresSignIn, CancellationToken.None);
+                        name, definition.Type, options, signingIn, CancellationToken.None);
                 }
 
                 // Prove it actually works rather than just reporting that it was written.

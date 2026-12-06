@@ -204,6 +204,7 @@ namespace DriveSync.WPF.Services
             var state = new MenuItem { IsEnabled = false };
             var open = new MenuItem();
             var sync = new MenuItem();
+            var speed = new MenuItem();
             var quit = new MenuItem();
 
             open.Click += (_, _) => Show();
@@ -223,6 +224,14 @@ namespace DriveSync.WPF.Services
 
             quit.Click += (_, _) =>
             {
+                // A sync running out of sight is the usual reason for the icon to be there, so
+                // quitting asks before it stops one; without asking it simply carried on with
+                // no window left to show it or stop it.
+                if (!_viewModel.ConfirmStopBeforeExit())
+                {
+                    return;
+                }
+
                 // The only way out while the icon is there, so it really does end the
                 // application rather than putting the window away again.
                 _closingForGood = true;
@@ -233,6 +242,7 @@ namespace DriveSync.WPF.Services
             menu.Items.Add(new Separator());
             menu.Items.Add(open);
             menu.Items.Add(sync);
+            menu.Items.Add(speed);
             menu.Items.Add(new Separator());
             menu.Items.Add(quit);
 
@@ -253,6 +263,24 @@ namespace DriveSync.WPF.Services
                 {
                     sync.Header = LocalizationManager.Instance["SyncNow"];
                     sync.IsEnabled = !_viewModel.IsSyncing && _viewModel.IsValid;
+                }
+
+                // The speed of a sync running out of sight, changed without opening the window.
+                speed.Header = LocalizationManager.Instance["TraySyncSpeed"];
+                speed.Visibility = _viewModel.IsTransferring ? Visibility.Visible : Visibility.Collapsed;
+                speed.Items.Clear();
+
+                foreach (var choice in _viewModel.SpeedChoices)
+                {
+                    var item = new MenuItem
+                    {
+                        Header = choice.Label,
+                        IsCheckable = false,
+                        IsChecked = ReferenceEquals(choice, _viewModel.SelectedSpeed)
+                    };
+
+                    item.Click += (_, _) => _viewModel.SelectedSpeed = choice;
+                    speed.Items.Add(item);
                 }
             };
 

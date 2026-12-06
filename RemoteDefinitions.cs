@@ -97,6 +97,15 @@ namespace DriveSync.WPF.Services
         public bool RequiresSignIn { get; set; }
 
         /// <summary>
+        /// True for a kind built from rclone's description whose settings have the shape of one
+        /// that signs in through a browser: a token, and an application registration to get it
+        /// with. Such a kind is offered the sign in rather than put through it, because the shape
+        /// alone does not prove it: one or two providers keep a token but are given a user name
+        /// and a password instead. The choice is a tick box, and both ways work.
+        /// </summary>
+        public bool OffersSignIn { get; set; }
+
+        /// <summary>
         /// Settings written without asking. They answer the questions rclone would otherwise
         /// raise during setup, so the sign in is the only step the user sees.
         /// </summary>
@@ -155,9 +164,19 @@ namespace DriveSync.WPF.Services
         public static RemoteTypeDefinition FromBackend(
             string type,
             IReadOnlyList<Infrastructure.Services.BackendOption> options,
-            IReadOnlyDictionary<string, string> stored)
+            IReadOnlyDictionary<string, string> stored,
+            string? description = null)
         {
             var fields = new List<RemoteFieldDefinition>();
+
+            // Read before the settings are filtered: the token itself is never typed, so it is
+            // about to be left out of the form, and it is what says a browser is involved.
+            var names = new HashSet<string>(
+                options.Select(o => o.Name), System.StringComparer.OrdinalIgnoreCase);
+
+            var signsIn = names.Contains("token") &&
+                          names.Contains("client_id") &&
+                          names.Contains("client_secret");
 
             foreach (var option in options)
             {
@@ -238,8 +257,16 @@ namespace DriveSync.WPF.Services
             {
                 Type = type,
                 Key = "backend:" + type,
-                Label = string.Format(LocalizationManager.Instance["RemoteTypeGeneric"], type),
+
+                // rclone's own description where there is one, which reads as the name of the
+                // service rather than of its backend: "Microsoft Azure Blob Storage", not
+                // "azureblob". Its own name is kept alongside, since that is what a user who
+                // looked the storage up in rclone's documentation will be looking for.
+                Label = string.IsNullOrWhiteSpace(description)
+                    ? string.Format(LocalizationManager.Instance["RemoteTypeGeneric"], type)
+                    : $"{FirstSentence(description)} ({type})",
                 Description = LocalizationManager.Instance["RemoteTypeGenericDescription"],
+                OffersSignIn = signsIn,
                 Fields = fields.ToArray()
             };
         }

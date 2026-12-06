@@ -12,7 +12,8 @@
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="NoResize">
 
     <Grid Margin="13">
         <Grid.RowDefinitions>

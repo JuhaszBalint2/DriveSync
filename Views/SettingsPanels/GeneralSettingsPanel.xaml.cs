@@ -18,66 +18,467 @@ namespace DriveSync.WPF.Views.SettingsPanels
             InitializeComponent();
             _rcloneManager = App.ServiceProvider.GetService<RcloneManager>();
 
-            // Subscribe to RcloneManager path changes
+            // A newly downloaded rclone changes which one runs when the choice is left to
+            // DriveSync; the line saying so is brought up to date. The box itself is left alone:
+            // it holds the user's choice, which a download used to overwrite.
             if (_rcloneManager != null)
             {
                 _rcloneManager.RclonePathChanged += (sender, path) =>
                 {
-                    Dispatcher.Invoke(() =>
-                    {
-                        RclonePathTextBox.Text = path;
-                    });
+                    Dispatcher.Invoke(UpdateRcloneInUse);
                 };
+            }
+
+            // Asked each time the panel is shown: it can change outside this window, and the
+            // buttons offered depend on it.
+            Loaded += async (_, _) => await RefreshConfigPasswordAsync();
+        }
+
+        private DriveSync.WPF.Services.ConfigProtection _protection = DriveSync.WPF.Services.ConfigProtection.Unknown;
+
+        private static string Text(string key) => DriveSync.WPF.Localization.LocalizationManager.Instance[key];
+
+        private async System.Threading.Tasks.Task RefreshConfigPasswordAsync()
+        {
+            try
+            {
+                ConfigPasswordStatus.Text = Text("ConfigPasswordChecking");
+                SetConfigPasswordButton.IsEnabled = false;
+
+                _protection = await DriveSync.WPF.Services.ConfigPassword.StatusAsync();
+
+                ConfigPasswordStatus.Text = _protection switch
+                {
+                    DriveSync.WPF.Services.ConfigProtection.NotProtected => Text("ConfigNotProtected"),
+                    DriveSync.WPF.Services.ConfigProtection.Protected => Text("ConfigProtected"),
+                    DriveSync.WPF.Services.ConfigProtection.Locked => Text("ConfigLocked"),
+                    _ => Text("ConfigProtectionUnknown")
+                };
+
+                var isProtected = _protection == DriveSync.WPF.Services.ConfigProtection.Protected;
+                var isLocked = _protection == DriveSync.WPF.Services.ConfigProtection.Locked;
+
+                SetConfigPasswordButton.Content = Text(isProtected ? "ConfigPasswordChange" : "ConfigPasswordSet");
+                SetConfigPasswordButton.IsEnabled =
+                    isProtected || _protection == DriveSync.WPF.Services.ConfigProtection.NotProtected;
+                SetConfigPasswordButton.Visibility = isLocked ? Visibility.Collapsed : Visibility.Visible;
+                UnlockConfigButton.Visibility = isLocked ? Visibility.Visible : Visibility.Collapsed;
+                RemoveConfigPasswordButton.Visibility = isProtected ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Could not tell whether the rclone configuration is protected");
+                ConfigPasswordStatus.Text = Text("ConfigProtectionUnknown");
+            }
+        }
+
+        private async void SetConfigPassword_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var changing = _protection == DriveSync.WPF.Services.ConfigProtection.Protected;
+
+                var dialog = new PasswordPromptDialog(
+                    Text(changing ? "ConfigPasswordChangeTitle" : "ConfigPasswordSetTitle"),
+                    Text("ConfigPasswordSave"),
+                    Text("ConfigPasswordSetExplain"),
+                    confirm: true,
+                    check: password => DriveSync.WPF.Services.ConfigPassword.SetAsync(password))
+                {
+                    Owner = Window.GetWindow(this)
+                };
+
+                dialog.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Setting the rclone configuration password failed");
+            }
+
+            await RefreshConfigPasswordAsync();
+        }
+
+        private async void RemoveConfigPassword_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var answer = ThemedMessageBox.Show(
+                    Text("ConfigPasswordRemoveQuestion"),
+                    Text("ConfigPasswordTitle"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (answer != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
+                RemoveConfigPasswordButton.IsEnabled = false;
+                var reason = await DriveSync.WPF.Services.ConfigPassword.RemoveAsync();
+
+                if (reason != null)
+                {
+                    ThemedMessageBox.Show(
+                        string.Format(Text("ConfigPasswordRemoveFailed"), reason),
+                        Text("ConfigPasswordTitle"),
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Removing the rclone configuration password failed");
+            }
+            finally
+            {
+                RemoveConfigPasswordButton.IsEnabled = true;
+            }
+
+            await RefreshConfigPasswordAsync();
+        }
+
+        private async void UnlockConfig_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (ConfigUnlockPrompt.Ask(Window.GetWindow(this)))
+                {
+                    await RefreshConfigPasswordAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Unlocking the rclone configuration failed");
+            }
+        }
+
+        // ------------------------------------------------------------------ moving to another computer
+
+        private void SetTransferBusy(bool busy, string? status)
+        {
+            ExportButton.IsEnabled = !busy;
+            ImportButton.IsEnabled = !busy;
+            TransferStatus.Text = status ?? string.Empty;
+            TransferStatus.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private async void Export_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var owner = Window.GetWindow(this);
+
+                // A password of the user's own choosing: the file holds every sign in.
+                var prompt = new PasswordPromptDialog(
+                    Text("TransferExportTitle"),
+                    Text("TransferExportAction"),
+                    Text("TransferExportExplain"),
+                    confirm: true,
+                    check: password => System.Threading.Tasks.Task.FromResult<string?>(
+                        password.Length < 8 ? Text("TransferPasswordShort") : null))
+                {
+                    Owner = owner
+                };
+
+                if (prompt.ShowDialog() != true)
+                {
+                    return;
+                }
+
+                var dialog = new SaveFileDialog
+                {
+                    Title = Text("TransferExportTitle"),
+                    Filter = Text("TransferFileFilter") + " (*" + DriveSync.WPF.Services.SettingsTransfer.FileExtension + ")|*" +
+                             DriveSync.WPF.Services.SettingsTransfer.FileExtension,
+                    FileName = "DriveSync " + DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) +
+                               DriveSync.WPF.Services.SettingsTransfer.FileExtension,
+                    AddExtension = true,
+                    OverwritePrompt = true
+                };
+
+                if (dialog.ShowDialog(owner) != true)
+                {
+                    return;
+                }
+
+                SetTransferBusy(true, Text("TransferExporting"));
+
+                var problem = await DriveSync.WPF.Services.SettingsTransfer.ExportAsync(dialog.FileName, prompt.Password);
+
+                SetTransferBusy(false, problem == null
+                    ? string.Format(Text("TransferExported"), dialog.FileName)
+                    : string.Format(Text("TransferExportFailed"), problem));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Exporting failed");
+                SetTransferBusy(false, string.Format(Text("TransferExportFailed"), ex.Message));
+            }
+        }
+
+        private async void Import_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var owner = Window.GetWindow(this);
+
+                var dialog = new OpenFileDialog
+                {
+                    Title = Text("TransferImportTitle"),
+                    Filter = Text("TransferFileFilter") + " (*" + DriveSync.WPF.Services.SettingsTransfer.FileExtension + ")|*" +
+                             DriveSync.WPF.Services.SettingsTransfer.FileExtension
+                };
+
+                if (dialog.ShowDialog(owner) != true)
+                {
+                    return;
+                }
+
+                var path = dialog.FileName;
+
+                // The password is tried while the dialog is open, so a mistyped one is said there.
+                var prompt = new PasswordPromptDialog(
+                    Text("TransferImportTitle"),
+                    Text("TransferImportAction"),
+                    Text("TransferImportExplain"),
+                    confirm: false,
+                    check: password => System.Threading.Tasks.Task.Run<string?>(() =>
+                    {
+                        try
+                        {
+                            return DriveSync.WPF.Services.SettingsTransfer.PasswordOpens(path, password)
+                                ? null
+                                : Text("ImportWrongPassword");
+                        }
+                        catch (Exception ex)
+                        {
+                            return ex.Message;
+                        }
+                    }))
+                {
+                    Owner = owner
+                };
+
+                if (prompt.ShowDialog() != true)
+                {
+                    return;
+                }
+
+                if (ThemedMessageBox.Show(
+                        Text("TransferImportQuestion"),
+                        Text("TransferImportTitle"),
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    return;
+                }
+
+                SetTransferBusy(true, Text("TransferImporting"));
+
+                var rcloneService = App.ServiceProvider.GetService<IRcloneService>();
+                var remotes = rcloneService == null
+                    ? new System.Collections.Generic.List<string>()
+                    : (await rcloneService.ListRemotes()).Select(r => r.TrimEnd(':')).ToList();
+
+                var outcome = await DriveSync.WPF.Services.SettingsTransfer.ImportAsync(path, prompt.Password, remotes);
+
+                // What the imported settings switch on or off outside this window.
+                var imported = AppSettings.Load();
+                DriveSync.WPF.Services.StartupRegistration.Apply(imported.LaunchAtStartup, null);
+                DriveSync.WPF.Services.ExplorerMenu.Apply(imported.ExplorerMenu, null);
+
+                if (outcome.Language.HasValue)
+                {
+                    DriveSync.WPF.Localization.LocalizationManager.Instance.CurrentLanguage = outcome.Language.Value;
+                }
+
+                App.ServiceProvider.GetService<DriveSync.WPF.ViewModels.MainViewModel>()?.ReloadAfterImport();
+
+                var summary = string.Format(
+                    Text("TransferImported"),
+                    outcome.LocationsAdded.Count,
+                    outcome.JobsAdded,
+                    outcome.SchedulesAdded.Count);
+
+                if (outcome.LocationsKept.Count > 0 || outcome.SchedulesKept.Count > 0)
+                {
+                    summary += Environment.NewLine + Environment.NewLine + string.Format(
+                        Text("TransferKeptExisting"),
+                        string.Join(", ", outcome.LocationsKept.Concat(outcome.SchedulesKept).Take(8)));
+                }
+
+                if (outcome.Problems.Count > 0)
+                {
+                    summary += Environment.NewLine + Environment.NewLine + string.Format(
+                        Text("TransferProblems"), string.Join(Environment.NewLine, outcome.Problems.Take(5)));
+                }
+
+                SetTransferBusy(false, null);
+
+                ThemedMessageBox.Show(
+                    summary,
+                    Text("TransferImportTitle"),
+                    MessageBoxButton.OK,
+                    outcome.Problems.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+
+                // The settings on this page were read before the import, and saving them now would
+                // put back what the import replaced; the window closes without saving.
+                if (owner != null)
+                {
+                    try
+                    {
+                        owner.DialogResult = false;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Not opened as a dialog.
+                    }
+
+                    owner.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Importing failed");
+                SetTransferBusy(false, string.Format(Text("TransferImportFailed"), ex.Message));
+            }
+        }
+
+        // ------------------------------------------------------------------ which rclone runs
+
+        private int _inUseRequest;
+
+        private void RclonePathTextBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateRcloneInUse();
+
+        /// <summary>Says which rclone runs with what is in the box now, and which version it is.</summary>
+        private async void UpdateRcloneInUse()
+        {
+            if (RcloneInUseText == null || RclonePathTextBox == null)
+            {
+                return;
+            }
+
+            var typed = RclonePathTextBox.Text?.Trim() ?? string.Empty;
+            var used = AppSettings.ResolveRcloneExecutable(typed);
+            var request = ++_inUseRequest;
+
+            var version = await System.Threading.Tasks.Task.Run(() => VersionOf(used));
+            if (request != _inUseRequest)
+            {
+                // Something newer was typed meanwhile.
+                return;
+            }
+
+            var where = string.Equals(used, "rclone", StringComparison.OrdinalIgnoreCase)
+                ? Text("RcloneOnSystemPath")
+                : used;
+
+            var line = version == null
+                ? string.Format(Text("RcloneInUseNoVersion"), where)
+                : string.Format(Text("RcloneInUse"), where, version);
+
+            // A program chosen by its full path that is not there is not run; say what is instead.
+            if (!AppSettings.IsAutomaticRclone(typed) && Path.IsPathRooted(typed.Trim('"')) && !File.Exists(typed.Trim('"')))
+            {
+                line = Text("RcloneChosenMissing") + " " + line;
+            }
+
+            RcloneInUseText.Text = line;
+        }
+
+        /// <summary>The version of an rclone program, or null if it cannot be run.</summary>
+        private static string? VersionOf(string executable)
+        {
+            try
+            {
+                // DriveSync's own copies live in a folder named for their version.
+                var managed = AppSettings.ManagedRcloneExecutable();
+                if (managed != null && string.Equals(executable, managed, StringComparison.OrdinalIgnoreCase))
+                {
+                    var folder = Path.GetFileName(Path.GetDirectoryName(managed)) ?? string.Empty;
+                    if (folder.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return folder.Substring(1);
+                    }
+                }
+
+                if (Path.IsPathRooted(executable) && !File.Exists(executable))
+                {
+                    return null;
+                }
+
+                using var process = new System.Diagnostics.Process
+                {
+                    StartInfo = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = executable,
+                        Arguments = "version",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    }
+                };
+
+                process.Start();
+                var output = process.StandardOutput.ReadToEnd();
+                if (!process.WaitForExit(5000))
+                {
+                    try { process.Kill(); } catch { }
+                    return null;
+                }
+
+                var match = System.Text.RegularExpressions.Regex.Match(output, @"rclone\s+v(\S+)");
+                return match.Success ? match.Groups[1].Value : null;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
         public void LoadSettings(AppSettings settings)
         {
-            // Use the path from RcloneManager if available, otherwise fall back to settings
-            RclonePathTextBox.Text = _rcloneManager?.CurrentRclonePath ?? settings.RcloneExecutablePath;
+            // The choice itself: empty when it is left to DriveSync. The line below the box says
+            // which rclone that comes to.
+            RclonePathTextBox.Text = AppSettings.IsAutomaticRclone(settings.RcloneExecutablePath)
+                ? string.Empty
+                : settings.RcloneExecutablePath.Trim();
+            UpdateRcloneInUse();
 
             LaunchAtStartupCheckBox.IsChecked = settings.LaunchAtStartup;
             MinimizeToTrayCheckBox.IsChecked = settings.MinimizeToTray;
             ShowNotificationsCheckBox.IsChecked = settings.ShowNotifications;
+            ReopenLiveLocationsCheckBox.IsChecked = settings.ReopenLiveLocations;
+            ExplorerMenuCheckBox.IsChecked = settings.ExplorerMenu;
 
-            // These were named in XAML but never read or written, so they reset on every
-            // open and the stored value was ignored.
-            UseServerModTimeCheckBox.IsChecked = settings.UseServerModTime;
-            CreateEmptyDirsCheckBox.IsChecked = settings.CreateEmptyDirs;
 
-            // Map the saved DefaultSyncMode to the correct ComboBox index
-            DefaultSyncModeCombo.SelectedIndex = settings.DefaultSyncMode switch
-            {
-                "Mirror Sync" => 0,
-                "Tükrözéses szinkronizálás" => 0,
-                "Backup (Copy)" => 1,
-                "Biztonsági mentés (Másolás)" => 1,
-                "Move Files" => 2,
-                "Fájlok áthelyezése" => 2,
-                _ => 0
-            };
+            // The stored mode, whichever way it was written, picks the choice carrying it.
+            var stored = AppSettings.ParseSyncMode(settings.DefaultSyncMode).ToString();
+
+            DefaultSyncModeCombo.SelectedItem = DefaultSyncModeCombo.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, stored, StringComparison.Ordinal))
+                ?? DefaultSyncModeCombo.Items[0];
         }
 
         public void SaveSettings(AppSettings settings)
         {
-            settings.RcloneExecutablePath = RclonePathTextBox.Text;
+            // Empty leaves the choice to DriveSync, stored as rclone's bare name as before.
+            settings.RcloneExecutablePath = string.IsNullOrWhiteSpace(RclonePathTextBox.Text)
+                ? "rclone"
+                : RclonePathTextBox.Text.Trim();
             settings.LaunchAtStartup = LaunchAtStartupCheckBox.IsChecked.GetValueOrDefault();
             settings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked.GetValueOrDefault();
             settings.ShowNotifications = ShowNotificationsCheckBox.IsChecked.GetValueOrDefault(true);
-            settings.UseServerModTime = UseServerModTimeCheckBox.IsChecked.GetValueOrDefault();
-            settings.CreateEmptyDirs = CreateEmptyDirsCheckBox.IsChecked.GetValueOrDefault();
+            settings.ReopenLiveLocations = ReopenLiveLocationsCheckBox.IsChecked.GetValueOrDefault(true);
+            settings.ExplorerMenu = ExplorerMenuCheckBox.IsChecked.GetValueOrDefault();
 
-            // Save the non-localized version of the sync mode
-            settings.DefaultSyncMode = ((ComboBoxItem)DefaultSyncModeCombo.SelectedItem).Content.ToString() switch
-            {
-                "Tükrözéses szinkronizálás" => "Mirror Sync",
-                "Biztonsági mentés (Másolás)" => "Backup (Copy)",
-                "Fájlok áthelyezése" => "Move Files",
-                "Mirror Sync" => "Mirror Sync",
-                "Backup (Copy)" => "Backup (Copy)",
-                "Move Files" => "Move Files",
-                _ => "Mirror Sync"
-            };
+            // The mode itself, never its label: the label depends on the language and on its
+            // wording, and matching it is what used to save every choice as Mirror.
+            settings.DefaultSyncMode =
+                (DefaultSyncModeCombo.SelectedItem as ComboBoxItem)?.Tag as string
+                ?? nameof(SyncType.Backup);
         }
 
         private void BrowseRclone_Click(object sender, RoutedEventArgs e)
@@ -85,7 +486,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             var dialog = new OpenFileDialog
             {
                 Filter = "Executable files (*.exe)|*.exe|All files (*.*)|*.*",
-                Title = "Select Rclone Executable"
+                Title = DriveSync.WPF.Localization.LocalizationManager.Instance["SelectRcloneExecutable"]
             };
 
             // If the current path exists and is a valid file path, set it as the initial directory

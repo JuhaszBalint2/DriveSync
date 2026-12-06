@@ -141,6 +141,13 @@ namespace DriveSync.Infrastructure.Services
         /// </summary>
         Task<IReadOnlyList<BackendOption>?> GetBackendOptions(string type, CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Every kind of storage rclone can reach, in the order rclone lists them. Empty if
+        /// rclone could not be asked, which is not fatal: the kinds this application has its own
+        /// wording for are still offered.
+        /// </summary>
+        Task<IReadOnlyList<BackendKind>> ListBackends(CancellationToken cancellationToken = default);
+
         /// <summary>Gives an entry a new name, leaving it where it is.</summary>
         Task RenameEntry(string remote, string path, string newName, CancellationToken cancellationToken = default);
 
@@ -221,15 +228,65 @@ namespace DriveSync.Infrastructure.Services
         Task<RemoteSpace?> GetSpace(string remote, CancellationToken cancellationToken = default);
 
         /// <summary>Compares two places file by file without changing either of them.</summary>
+        /// <param name="download">
+        /// Reads every file from both places and compares the contents themselves, for places
+        /// that share no kind of checksum. Slow: everything is downloaded.
+        /// </param>
         Task<CheckOutcome> CompareDirectories(
             string sourceRemote,
             string sourcePath,
             string targetRemote,
             string targetPath,
+            CancellationToken cancellationToken = default,
+            bool download = false);
+
+        /// <summary>
+        /// A link anyone can open, for providers that offer them. With an expiry, such as "7d",
+        /// the link stops working after that long on providers that support it; providers that
+        /// do not ignore it, and their link does not expire.
+        /// </summary>
+        Task<string?> CreateShareLink(
+            string remote,
+            string path,
+            CancellationToken cancellationToken = default,
+            string? expire = null);
+
+        /// <summary>
+        /// Downloads what a web address points to straight into a folder of a location. With no
+        /// name given, the name is taken from the address, or failing that from what the web
+        /// server says it is; nothing already there is overwritten.
+        /// </summary>
+        Task<UrlCopyResult> CopyFromUrl(
+            string remote,
+            string folder,
+            string url,
+            string? fileName,
             CancellationToken cancellationToken = default);
 
-        /// <summary>A link anyone can open, for providers that offer them.</summary>
-        Task<string?> CreateShareLink(string remote, string path, CancellationToken cancellationToken = default);
+        /// <summary>Which of the provider's own records of earlier files a location offers.</summary>
+        Task<ProviderHistoryKind> GetProviderHistoryKind(string remote, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The files the provider still holds that are no longer in place: deleted files waiting
+        /// in its trash, or earlier versions of files, in and below a folder.
+        /// </summary>
+        Task<IReadOnlyList<ProviderHistoryItem>> ListProviderHistory(
+            string remote,
+            string folder,
+            ProviderHistoryKind kind,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Puts an item from the provider's history back in place, and returns the path it was
+        /// restored to. A deleted file never replaces one that is there now; it is restored under
+        /// a name of its own instead. An earlier version becomes the current one.
+        /// </summary>
+        Task<string> RestoreFromProviderHistory(
+            string remote,
+            string folder,
+            ProviderHistoryItem item,
+            ProviderHistoryKind kind,
+            CancellationToken cancellationToken = default);
 
         /// <summary>Empties the provider's own recycle bin, where it has one.</summary>
         Task EmptyTrash(string remote, CancellationToken cancellationToken = default);
@@ -237,6 +294,13 @@ namespace DriveSync.Infrastructure.Services
         /// <summary>Reports files stored under the same name, changing nothing.</summary>
         Task<IReadOnlyList<DuplicateSet>> FindDuplicates(
             string remote, string path, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Changes the speed of the sync running now, without stopping it: one rate such as "2M",
+        /// "1M:off" for upload and download apart, or "off" for full speed. False when nothing is
+        /// running or rclone did not take it.
+        /// </summary>
+        Task<bool> SetRunningBandwidthAsync(string rate, CancellationToken cancellationToken = default);
 
         /// <summary>What the folders directly under this path add up to, largest first.</summary>
         Task<IReadOnlyList<FolderUsage>> GetFolderUsage(

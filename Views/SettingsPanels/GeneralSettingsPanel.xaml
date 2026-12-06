@@ -25,18 +25,22 @@
                            FontWeight="SemiBold"
                            Margin="0,0,0,8"/>
 
-                <Grid Margin="0,0,0,16">
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
+                    <!-- What was chosen, not what DriveSync downloaded: empty leaves it to DriveSync.
+                         It used to show the downloaded copy, which then never ran, and saving the
+                         page quietly made that copy the chosen one. -->
                     <TextBox x:Name="RclonePathTextBox"
-         Height="36"
-         VerticalContentAlignment="Center" 
-         Width="Auto"
-         ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                    
+                             Height="36"
+                             VerticalContentAlignment="Center"
+                             Width="Auto"
+                             TextChanged="RclonePathTextBox_TextChanged"
+                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+
                     <Button Grid.Column="1"
                             Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[BrowseRclone]}"
                             Style="{DynamicResource ButtonBaseStyle}"
@@ -45,6 +49,15 @@
                             Margin="8,0,0,0"
                             Click="BrowseRclone_Click"/>
                 </Grid>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RclonePathHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,2"/>
+                <!-- The rclone that actually runs, and its version. -->
+                <TextBlock x:Name="RcloneInUseText"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,16"/>
 
                 <!-- Default Sync Mode -->
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DefaultSyncMode]}"
@@ -58,9 +71,14 @@
                           HorizontalAlignment="Left"
                           SelectedIndex="0"
                           Margin="0,0,0,16" FontSize="13">
-                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption1]}"/>
-                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption2]}"/>
-                    <ComboBoxItem Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption3]}"/>
+                    <!-- Each choice carries the mode itself, which is what gets stored. The label
+                         used to be stored and matched instead, and once the labels were reworded
+                         nothing matched and every choice was saved as Mirror. In the same order
+                         as the cards on the main screen. -->
+                    <ComboBoxItem Tag="Backup" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption2]}"/>
+                    <ComboBoxItem Tag="Mirror" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption1]}"/>
+                    <ComboBoxItem Tag="Move" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption3]}"/>
+                    <ComboBoxItem Tag="TwoWay" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeOption4]}"/>
                 </ComboBox>
             </StackPanel>
         </Border>
@@ -96,21 +114,113 @@
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShowNotifications]}"
                           Margin="0,0,0,12"/>
 
-                <CheckBox x:Name="UseServerModTimeCheckBox"
-                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseServerModTimeFlag]}"
-                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseServerModTimeTooltip]}"
-                          Margin="0,0,0,12"/>
+                <CheckBox x:Name="ReopenLiveLocationsCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ReopenLiveLocations]}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ReopenLiveLocationsHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
 
-                <CheckBox x:Name="CreateEmptyDirsCheckBox"
-                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateEmptyDirsFlag]}"
-                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateEmptyDirsTooltip]}"
-                          Margin="0,0,0,12"/>
+                <CheckBox x:Name="ExplorerMenuCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExplorerMenuSetting]}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExplorerMenuHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
 
-                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RestartRequired]}"
+                <!-- Two sync options used to sit here, under starting up, followed by a red
+                     "Restart required" that showed whatever was changed. Nothing on this page
+                     needs a restart: starting with Windows and the icon beside the clock take
+                     effect on saving, and the sync options, now with the others under Sync,
+                     at the next sync. -->
+            </StackPanel>
+        </Border>
+
+        <!-- A password on rclone's settings file, which holds every sign in. Acts at once
+             rather than on Save: it changes a file that is not part of these settings. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConfigPasswordTitle]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConfigPasswordExplain]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <TextBlock x:Name="ConfigPasswordStatus"
                            Style="{DynamicResource BodyTextStyle}"
-                           Foreground="{DynamicResource ErrorBrush}"
-                           FontStyle="Italic"
-                           Margin="0,8,0,0"/>
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="SetConfigPasswordButton"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Margin="0,0,8,0"
+                            IsEnabled="False"
+                            Click="SetConfigPassword_Click"/>
+                    <Button x:Name="UnlockConfigButton"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConfigPasswordUnlock]}"
+                            Style="{DynamicResource PrimaryActionStyle}"
+                            Padding="12,6"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            Click="UnlockConfig_Click"/>
+                    <Button x:Name="RemoveConfigPasswordButton"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConfigPasswordRemove]}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Visibility="Collapsed"
+                            Click="RemoveConfigPassword_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Everything in one file for another computer. Acts at once, like the password
+             above: it is not one of the settings on this page. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferTitle]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferExplain]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="ExportButton"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferExport]}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Margin="0,0,8,0"
+                            Click="Export_Click"/>
+                    <Button x:Name="ImportButton"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferImport]}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Click="Import_Click"/>
+                </StackPanel>
+
+                <TextBlock x:Name="TransferStatus"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,10,0,0"
+                           Visibility="Collapsed"/>
             </StackPanel>
         </Border>
     </StackPanel>

@@ -6,14 +6,15 @@
     xmlns:views="clr-namespace:DriveSync.WPF.Views"
     xmlns:converters="clr-namespace:DriveSync.WPF.Converters"
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ApplicationSettings]}"
-    Height="595"
-    Width="850"
+    Height="680"
+    Width="900"
     WindowStartupLocation="CenterOwner"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="NoResize">
     
     <views:ModernWindowBase.Resources>
         <Style x:Key="SettingsComboBoxStyle" TargetType="ComboBox">
@@ -59,6 +60,7 @@
                 <!-- Header -->
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ApplicationSettings]}"
                            DockPanel.Dock="Top"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            FontSize="17"
                            FontWeight="SemiBold"
@@ -174,13 +176,18 @@
                             Padding="8,4"
                             Margin="0,0,8,0"
                             Click="CancelButton_Click"/>
+                    <!-- Filled in the accent with the text colour made for it, and shaded on
+                         hover and press like every other main action. It used to take the plain
+                         button's dark text on the accent, and turn grey under the pointer. -->
                     <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SaveSettings]}"
-                            Style="{DynamicResource ButtonBaseStyle}"
+                            Style="{DynamicResource PrimaryActionStyle}"
                             MinWidth="102"
                             Height="28"
-                            Padding="8,4"
-                            Click="SaveButton_Click"
-                            Background="{DynamicResource AccentBrush}"/>
+                            Padding="12,0"
+                            FontSize="14"
+                            VerticalContentAlignment="Center"
+                            HorizontalContentAlignment="Center"
+                            Click="SaveButton_Click"/>
                 </StackPanel>
             </Grid>
         </Grid>

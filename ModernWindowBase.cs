@@ -1,7 +1,10 @@
-﻿using System.Linq;
+﻿using System;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using DriveSync.WPF.Localization;
 
 namespace DriveSync.WPF.Views
@@ -45,7 +48,160 @@ namespace DriveSync.WPF.Views
                 home.Visibility = ShowsHomeButton ? Visibility.Visible : Visibility.Collapsed;
                 home.ToolTip = LocalizationManager.Instance["BackToMainScreen"];
             }
+
+            if (GetTemplateChild("TitleDragArea") is FrameworkElement dragArea)
+            {
+                dragArea.MouseLeftButtonDown -= OnTitleMouseDown;
+                dragArea.MouseLeftButtonDown += OnTitleMouseDown;
+            }
         }
+
+        /// <summary>
+        /// Runs once the window's own size is known and before it is placed: a window, or a
+        /// smallest size, taller or wider than the screen's working area is brought within it, so
+        /// nothing opens with its title bar or its buttons off the screen. Matters on a small
+        /// laptop screen with the text enlarged, where 700 pixels can be most of the height.
+        /// </summary>
+        protected override void OnInitialized(EventArgs e)
+        {
+            base.OnInitialized(e);
+
+            var area = SystemParameters.WorkArea;
+            if (area.Width <= 0 || area.Height <= 0)
+            {
+                return;
+            }
+
+            MinWidth = Math.Min(MinWidth, area.Width);
+            MinHeight = Math.Min(MinHeight, area.Height);
+
+            if (!double.IsNaN(Width) && Width > area.Width)
+            {
+                Width = area.Width;
+            }
+
+            if (!double.IsNaN(Height) && Height > area.Height)
+            {
+                Height = area.Height;
+            }
+        }
+
+        /// <summary>Whether this window may be made larger or smaller at all.</summary>
+        private bool CanResize =>
+            ResizeMode == ResizeMode.CanResize || ResizeMode == ResizeMode.CanResizeWithGrip;
+
+        /// <summary>
+        /// A press on the title bar moves the window; a double click maximizes or restores it,
+        /// on a window that can be resized, which is what the title bar of any other window does.
+        /// </summary>
+        private void OnTitleMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ClickCount == 2)
+            {
+                if (CanResize)
+                {
+                    ToggleWindowState();
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            OnDragMove(sender, null);
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+
+            // A window drawing its own frame, maximized, otherwise covers the whole screen,
+            // the taskbar included. Windows asks every window how large "maximized" is; this
+            // answers with the work area of the monitor the window is on.
+            if (PresentationSource.FromVisual(this) is HwndSource source)
+            {
+                source.AddHook(WindowMessages);
+            }
+        }
+
+        private const int WmGetMinMaxInfo = 0x0024;
+        private const int MonitorDefaultToNearest = 0x00000002;
+
+        private IntPtr WindowMessages(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message == WmGetMinMaxInfo)
+            {
+                FitMaximizedToWorkArea(hwnd, lParam);
+            }
+
+            return IntPtr.Zero;
+        }
+
+        private static void FitMaximizedToWorkArea(IntPtr hwnd, IntPtr lParam)
+        {
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info))
+            {
+                return;
+            }
+
+            var limits = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+
+            // Measured from the monitor's own corner, as Windows expects for this message.
+            limits.MaxPosition.X = info.Work.Left - info.Monitor.Left;
+            limits.MaxPosition.Y = info.Work.Top - info.Monitor.Top;
+            limits.MaxSize.X = info.Work.Right - info.Work.Left;
+            limits.MaxSize.Y = info.Work.Bottom - info.Work.Top;
+
+            Marshal.StructureToPtr(limits, lParam, false);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public NativePoint Reserved;
+            public NativePoint MaxSize;
+            public NativePoint MaxPosition;
+            public NativePoint MinTrackSize;
+            public NativePoint MaxTrackSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MonitorInfo
+        {
+            public int Size;
+            public NativeRect Monitor;
+            public NativeRect Work;
+            public int Flags;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 
         /// <summary>
         /// Unwinds the whole stack of dialogs rather than just this one: closing a single
@@ -94,8 +250,14 @@ namespace DriveSync.WPF.Views
             main.Activate();
         }
 
-        private void OnDragMove(object sender, ExecutedRoutedEventArgs e)
+        private void OnDragMove(object sender, ExecutedRoutedEventArgs? e)
         {
+            if (Mouse.LeftButton != MouseButtonState.Pressed)
+            {
+                // DragMove throws unless the button is still down.
+                return;
+            }
+
             if (WindowState == WindowState.Maximized)
             {
                 // Calculate restore position when dragging a maximized window
@@ -128,6 +290,13 @@ namespace DriveSync.WPF.Views
 
         private void ToggleWindowState()
         {
+            // Only a window that can be resized can be maximized. The button is not shown on the
+            // others any more, and this refuses the command should it arrive some other way.
+            if (!CanResize && WindowState != WindowState.Maximized)
+            {
+                return;
+            }
+
             WindowState = WindowState == WindowState.Maximized
                 ? WindowState.Normal
                 : WindowState.Maximized;

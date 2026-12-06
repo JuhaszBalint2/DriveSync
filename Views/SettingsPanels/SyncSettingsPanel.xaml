@@ -19,6 +19,25 @@
                            Style="{DynamicResource SubheadingStyle}"
                            Margin="0,0,0,16"/>
 
+                <!-- One question with three answers. Size only used to be a checkbox of its own,
+                     and comparing by checksum was a saved setting with nothing to change it. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeDetectionLabel]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,0,0,6"/>
+                <ComboBox x:Name="ChangeDetectionCombo"
+                          Width="360"
+                          Height="32"
+                          HorizontalAlignment="Left"
+                          Margin="0,0,0,4">
+                    <ComboBoxItem Tag="time" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeBySizeAndTime]}"/>
+                    <ComboBoxItem Tag="checksum" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeByChecksum]}"/>
+                    <ComboBoxItem Tag="size" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeBySizeOnly]}"/>
+                </ComboBox>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeDetectionHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,16"/>
+
                 <CheckBox x:Name="DeleteEmptyDirsCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteEmptySourceDirsFlag]}"
                           ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteEmptySourceDirsTooltip]}"
@@ -29,21 +48,38 @@
                           ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IgnoreExistingTooltip]}"
                           Margin="0,0,0,12"/>
 
-                <CheckBox x:Name="CompareSizeCheckBox"
-                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CompareSizeOnlyFlag]}"
-                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CompareSizeOnlyTooltip]}"
-                          Margin="0,0,0,12"/>
-
                 <CheckBox x:Name="NeverOverwriteNewerCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NeverOverwriteNewer]}"
                           ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NeverOverwriteNewerHint]}"
                           Margin="0,0,0,12"/>
+
+                <!-- Moved here from General, where they sat under starting up. -->
+                <CheckBox x:Name="UseServerModTimeCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseServerModTimeFlag]}"
+                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseServerModTimeTooltip]}"
+                          Margin="0,0,0,12"/>
+
+                <CheckBox x:Name="CreateEmptyDirsCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateEmptyDirsFlag]}"
+                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateEmptyDirsTooltip]}"
+                          Margin="0,0,0,12"/>
+
+                <!-- Outlook's mailbox, a database in use: files a program holds open cannot be
+                     read in place, only from a snapshot of the drive. -->
+                <CheckBox x:Name="CopyFilesInUseCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CopyFilesInUse]}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CopyFilesInUseHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
 
                 <CheckBox x:Name="BackupReplacedCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFiles]}"
                           Margin="0,0,0,4"/>
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[KeepReplacedFilesHint]}"
                            Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
                            Margin="24,0,0,8"/>
 
                 <!-- How long kept files stay. Every sync that keeps files leaves a folder,
@@ -85,6 +121,43 @@
             </StackPanel>
         </Border>
 
+        <!-- Two way syncs: what happens to a file changed on both sides. Asking stays the
+             default; a rule is what lets a scheduled two way sync settle these unattended. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,0,0,24">
+            <StackPanel>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TwoWaySettingsTitle]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,16"/>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TwoWayConflictQuestion]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,0,0,6"/>
+                <ComboBox x:Name="ConflictRuleCombo"
+                          Width="300"
+                          Height="32"
+                          HorizontalAlignment="Left"
+                          SelectionChanged="ConflictRuleCombo_SelectionChanged">
+                    <ComboBoxItem Tag="none" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleAsk]}"/>
+                    <ComboBoxItem Tag="newer" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleNewer]}"/>
+                    <ComboBoxItem Tag="path1" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleSource]}"/>
+                    <ComboBoxItem Tag="path2" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictRuleDestination]}"/>
+                </ComboBox>
+
+                <CheckBox x:Name="KeepConflictLoserCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictKeepLoser]}"
+                          Margin="0,12,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConflictKeepLoserHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,0"/>
+            </StackPanel>
+        </Border>
+
         <!-- File Filtering Section -->
         <Border Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderDefaultBrush}"
@@ -118,6 +191,55 @@
                         <ComboBoxItem Tag="10240" Content="10 GB"/>
                     </ComboBox>
                 </StackPanel>
+
+                <!-- Age limits. Recent work only, for a quick backup of what changed; and a
+                     short wait, so a file still being written is not copied half finished. -->
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OnlyChangedWithin]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="MaxAgeCombo" Width="170">
+                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeAnyTime]}"/>
+                        <ComboBoxItem Tag="1" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLastDay]}"/>
+                        <ComboBoxItem Tag="7" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLast7Days]}"/>
+                        <ComboBoxItem Tag="30" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLast30Days]}"/>
+                        <ComboBoxItem Tag="90" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLast90Days]}"/>
+                        <ComboBoxItem Tag="365" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLastYear]}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SkipChangedWithin]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="MinAgeCombo" Width="170">
+                        <ComboBoxItem Tag="0" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeNoWait]}"/>
+                        <ComboBoxItem Tag="15" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Age15Minutes]}"/>
+                        <ComboBoxItem Tag="60" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Age1Hour]}"/>
+                        <ComboBoxItem Tag="1440" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Age1Day]}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AgeLimitsHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,16"/>
+
+                <!-- A folder can be marked to be left out by putting a file of this name in it. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludeIfPresentLabel]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBox x:Name="ExcludeIfPresentTextBox"
+                         Height="28"
+                         Width="200"
+                         HorizontalAlignment="Left"
+                         VerticalContentAlignment="Center"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludeIfPresentHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,16"/>
 
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExcludedPaths]}"
                            Style="{DynamicResource BodyTextStyle}"

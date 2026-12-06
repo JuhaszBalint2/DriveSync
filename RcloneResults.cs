@@ -40,6 +40,21 @@ namespace DriveSync.Infrastructure.Services
 
         public int Errors { get; set; }
 
+        /// <summary>
+        /// How many files only their sizes could be compared for, because the two places keep
+        /// no kind of checksum in common. rclone counts these among the matching files.
+        /// </summary>
+        public int Unhashed { get; set; }
+
+        /// <summary>rclone found no kind of checksum both places keep, and compared sizes alone.</summary>
+        public bool NoCommonHash { get; set; }
+
+        /// <summary>rclone reported counts at all, as against failing before it compared anything.</summary>
+        public bool Compared { get; set; }
+
+        /// <summary>The contents of every file were compared, not only their sizes.</summary>
+        public bool ContentCompared { get; set; }
+
         /// <summary>True when every file is present at both ends and identical.</summary>
         public bool Identical => Differences == 0 && Missing == 0 && Errors == 0;
 
@@ -154,6 +169,74 @@ namespace DriveSync.Infrastructure.Services
         public DateTimeOffset? SecondModified { get; set; }
     }
 
+    /// <summary>How a download from a web address went.</summary>
+    public sealed class UrlCopyResult
+    {
+        /// <summary>The name the file was saved under, when it was saved.</summary>
+        public string? FileName { get; set; }
+
+        /// <summary>Neither the address nor the web server gave the file a name to save it under.</summary>
+        public bool NeedsName { get; set; }
+
+        /// <summary>Something by that name is already there, and was left as it was.</summary>
+        public bool NameTaken { get; set; }
+
+        /// <summary>Why it failed otherwise, in rclone's words.</summary>
+        public string? Error { get; set; }
+
+        public bool Succeeded => !string.IsNullOrEmpty(FileName) && Error == null && !NeedsName && !NameTaken;
+    }
+
+    /// <summary>What a provider keeps of files that are no longer in place.</summary>
+    public enum ProviderHistoryKind
+    {
+        /// <summary>Nothing this application can read back.</summary>
+        None,
+
+        /// <summary>Deleted files wait in a trash until it is emptied (Google Drive).</summary>
+        Trash,
+
+        /// <summary>Earlier versions of files are kept beside the current one (B2, S3).</summary>
+        Versions
+    }
+
+    /// <summary>One deleted file, or one earlier version of a file, that the provider still holds.</summary>
+    public sealed class ProviderHistoryItem
+    {
+        /// <summary>Where rclone lists it, relative to the folder asked about.</summary>
+        public string ListedPath { get; set; } = string.Empty;
+
+        /// <summary>Where it belongs, relative to the same folder.</summary>
+        public string OriginalPath { get; set; } = string.Empty;
+
+        public long Size { get; set; }
+
+        /// <summary>When the file was last changed, as the provider reports it.</summary>
+        public DateTimeOffset? Modified { get; set; }
+
+        /// <summary>For an earlier version, when it was replaced by a newer one.</summary>
+        public DateTimeOffset? VersionTime { get; set; }
+    }
+
+    /// <summary>
+    /// One kind of storage rclone can reach, as rclone itself names and describes it.
+    ///
+    /// This is what fills the list of what can be added. rclone knows a great many more kinds
+    /// than this application has ever had wording of its own for, and there is no reason for
+    /// the ones it has not to be offered.
+    /// </summary>
+    public sealed class BackendKind
+    {
+        /// <summary>The name used in a config file, such as "azureblob".</summary>
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>rclone's own description, such as "Microsoft Azure Blob Storage".</summary>
+        public string Description { get; set; } = string.Empty;
+
+        /// <summary>True for kinds rclone keeps out of its own list, being superseded.</summary>
+        public bool Hidden { get; set; }
+    }
+
     /// <summary>One setting of an rclone storage type, as rclone itself describes it.</summary>
     public sealed class BackendOption
     {
@@ -184,5 +267,25 @@ namespace DriveSync.Infrastructure.Services
 
         /// <summary>True when only the suggested values are allowed.</summary>
         public bool Exclusive { get; set; }
+    }
+
+    /// <summary>
+    /// A run that stopped where the settings said it should: at the amount of data or the length
+    /// of time one run may take. What it did is done, and the next run carries on from there.
+    /// </summary>
+    public sealed class RunLimitReachedException : System.Exception
+    {
+        public RunLimitReachedException(bool byTime, string log)
+            : base(byTime ? "Stopped at the time limit set for a run." : "Stopped at the data limit set for a run.")
+        {
+            ByTime = byTime;
+            Log = log ?? string.Empty;
+        }
+
+        /// <summary>True for the time limit, false for the data limit.</summary>
+        public bool ByTime { get; }
+
+        /// <summary>What rclone said up to the moment it stopped.</summary>
+        public string Log { get; }
     }
 }

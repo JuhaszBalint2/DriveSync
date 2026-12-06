@@ -55,6 +55,12 @@ namespace DriveSync.WPF.Services
             Show(LocalizationManager.Instance["NotifySyncFailedTitle"], detail);
         }
 
+        /// <summary>Anything else worth a notification, with its own heading.</summary>
+        public void ShowNotice(string title, string message)
+        {
+            Show(title, message);
+        }
+
         /// <summary>
         /// Reports scheduled runs that failed since the last time this ran. The watermark
         /// is stored in settings so the same failure is not announced on every launch.
@@ -75,8 +81,12 @@ namespace DriveSync.WPF.Services
 
                 using (var service = new TaskService())
                 {
+                    // Sync schedules only. A helper task sharing the name, such as an older
+                    // version's wake-up task, was reported as a failed sync every time it ended
+                    // with a code of its own.
                     var ours = service.RootFolder.AllTasks
-                        .Where(t => t.Name.StartsWith(TaskNamePrefix, StringComparison.OrdinalIgnoreCase));
+                        .Where(t => t.Name.StartsWith(TaskNamePrefix, StringComparison.OrdinalIgnoreCase) &&
+                                    ScheduledRun.IsSyncSchedule(t));
 
                     foreach (var task in ours)
                     {

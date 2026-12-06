@@ -12,16 +12,21 @@
     mc:Ignorable="d"
     Title="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ApplicationTitle]}"
     SizeToContent="Manual"
-    Height="660"
-    Width="960"
-    MinHeight="560"
-    MinWidth="860"
+    Height="700"
+    Width="1000"
     WindowStartupLocation="CenterScreen"
     Background="{DynamicResource BackgroundBrush}"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True"
     TextOptions.TextFormattingMode="Display"
-    TextOptions.TextRenderingMode="ClearType">
+    TextOptions.TextRenderingMode="ClearType"
+    ResizeMode="CanMinimize">
+
+    <!-- A sync's progress on the taskbar button, where it can be followed with another window in front. -->
+    <views:ModernWindowBase.TaskbarItemInfo>
+        <TaskbarItemInfo ProgressState="{Binding TaskbarState}"
+                         ProgressValue="{Binding TaskbarProgress}"/>
+    </views:ModernWindowBase.TaskbarItemInfo>
 
     <views:ModernWindowBase.Resources>
         <!--
@@ -74,7 +79,7 @@
                                FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
-                               TextTrimming="CharacterEllipsis"/>
+                               TextWrapping="Wrap"/>
                     <!--
                         What kind of place it is and how full it is, on one line. These rows
                         sit in a popup that has to stay short enough to take in at a glance,
@@ -104,20 +109,16 @@
                                    Text="{Binding SpaceText}"
                                    FontSize="11.5"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
-                                   TextTrimming="CharacterEllipsis"/>
+                                   TextWrapping="Wrap"/>
                     </Grid>
                 </StackPanel>
             </Grid>
         </DataTemplate>
     </views:ModernWindowBase.Resources>
 
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
+    <!-- Docked rather than in a grid's rows: the footer grows when a run's progress appears,
+         and a grid kept its row at the old height, hiding the progress under the status bar. -->
+    <DockPanel LastChildFill="True">
         <!--=================================================== navigation -->
         <!--
             One quiet row instead of five buttons of equal weight. "Ütemezés" and
@@ -125,7 +126,7 @@
             to different screens; creating a schedule now lives on the card below, beside
             the source and target it would use.
         -->
-        <Border Grid.Row="0"
+        <Border DockPanel.Dock="Top"
                 Background="{DynamicResource BackgroundBrush}"
                 BorderBrush="{DynamicResource BorderDefaultBrush}"
                 BorderThickness="0,0,0,1">
@@ -176,9 +177,61 @@
             </Grid>
         </Border>
 
-        <!--===================================================== the job -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0">
-            <Grid Margin="20,18,20,20">
+        <!--================================================== status bar -->
+        <!-- The rclone version used to live here, where it meant nothing to most people.
+             It is now the tooltip, and the bar carries what the app is doing instead. -->
+        <Border DockPanel.Dock="Bottom"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="0,1,0,0"
+                ToolTip="{Binding RcloneVersion, StringFormat='Rclone v{0}'}">
+            <!-- What is happening now on the left, taking the room left over and whole on hover;
+                 when the last sync was on the right. That used to sit at the end of the row of
+                 buttons, where in Hungarian there was no room for it beside them. -->
+            <!-- One line as a rule; a longer message, such as why a sync failed, takes a second
+                 line rather than losing its end. -->
+            <Grid MinHeight="26" Margin="16,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Text="{Binding StatusMessage}"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Center"
+                           Margin="0,4"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                <TextBlock Grid.Column="1"
+                           Text="{Binding LastSyncSummary}"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                <TextBlock Grid.Column="2"
+                           Text="{Binding UpdateMessage}"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Visibility="{Binding UpdateMessage, Converter={StaticResource PresentToVisibilityConverter}}"/>
+            </Grid>
+        </Border>
+        <!--=============================================== the action, always in view -->
+        <!-- The buttons, and the progress of a run, kept below the part that scrolls. Inside
+             it they slid out of sight as soon as saved jobs or a warning took room above them:
+             at the window's first size "Sync now" was off the bottom, and so were a running
+             sync's progress and its Cancel. -->
+        <Border DockPanel.Dock="Bottom"
+                Background="{DynamicResource BackgroundBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="0,1,0,0">
+            <!-- The same width as the page above, so the buttons stay under what they act on. -->
+            <Grid Margin="20,12,20,14" MaxWidth="1100" HorizontalAlignment="Stretch">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -188,338 +241,9 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Margin="0,0,0,18">
-                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NavSync]}"
-                               Style="{DynamicResource SubheadingStyle}"
-                               FontSize="19"/>
-                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncLede]}"
-                               Style="{DynamicResource MutedTextStyle}"
-                               Margin="0,4,0,0"/>
-
-                    <!-- Nothing configured yet. This used to be a sentence in the status bar
-                         along the bottom of the window, which is the last place someone
-                         opening the application for the first time would think to look. -->
-                    <Border Style="{DynamicResource CardStyle}"
-                            Margin="0,16,0,0"
-                            Padding="20"
-                            Visibility="{Binding HasNoStorage, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetTitle]}"
-                                       Style="{DynamicResource SubheadingStyle}"/>
-                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetBody]}"
-                                       Style="{DynamicResource MutedTextStyle}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,6,0,14"/>
-                            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetAction]}"
-                                    Command="{Binding OpenRemoteManagerCommand}"
-                                    Style="{DynamicResource PrimaryActionStyle}"
-                                    HorizontalAlignment="Left"
-                                    Padding="16,8"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- Source and target: one control each, in place of a dropdown, a browse
-                     button and a path field per side. -->
-                <Grid Grid.Row="1" Margin="0,0,0,20">
+                <Grid Grid.Row="4">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Source]}"
-                                   Style="{DynamicResource CaptionLabelStyle}"/>
-                        <Button x:Name="SourceChooser"
-                                Command="{Binding OpenSourcePickerCommand}"
-                                Style="{DynamicResource ChooserButtonStyle}"
-                                AutomationProperties.Name="{Binding SourceTitle}"
-                                ContextMenuOpening="SourceChooser_ContextMenuOpening">
-                            <!-- A folder on this computer can also be opened where the user
-                                 normally works with it. On the right click menu rather than as
-                                 another button, so the tile goes on saying one thing; the menu
-                                 is held back entirely for a location that is not on this
-                                 computer, since it would be the only thing on it. -->
-                            <Button.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
-                                              Command="{Binding OpenSourceInExplorerCommand}"/>
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Style="{DynamicResource ProviderMarkStyle}"
-                                        Background="{Binding SourceLook.Tint}"
-                                        Margin="0,0,12,0">
-                                    <fas:IconBlock Icon="{Binding SourceLook.Icon}"
-                                                   Foreground="{Binding SourceLook.GlyphBrush}"
-                                                   FontSize="16"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding SourceTitle}"
-                                               FontSize="13.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"
-                                               TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding SourceSubtitle}"
-                                               ToolTip="{Binding SourcePath}"
-                                               FontSize="12"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                               TextTrimming="CharacterEllipsis"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                        <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           VerticalAlignment="Center"
-                                                           Visibility="{Binding IsSourceSpaceLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                                        <TextBlock Text="{Binding SourceSpaceSummary}"
-                                                   FontSize="11.5"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Visibility="{Binding SourceSpaceSummary, Converter={StaticResource PresentToVisibilityConverter}}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                                <TextBlock Grid.Column="2"
-                                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeChoice]}"
-                                           VerticalAlignment="Center"
-                                           Margin="10,0,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource AccentBrush}"/>
-                            </Grid>
-                        </Button>
-
-                        <Popup IsOpen="{Binding IsSourcePickerOpen, Mode=TwoWay}"
-                               PlacementTarget="{Binding ElementName=SourceChooser}"
-                               Placement="Bottom"
-                               StaysOpen="False"
-                               AllowsTransparency="True"
-                               PopupAnimation="Fade"
-                               HorizontalOffset="0"
-                               VerticalOffset="4">
-                            <Border Style="{DynamicResource CardStyle}"
-                                    MinWidth="300"
-                                    MaxWidth="440"
-                                    MaxHeight="330"
-                                    Padding="8">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PickStorage]}"
-                                               Style="{DynamicResource CaptionLabelStyle}"
-                                               Margin="6,4,6,8"/>
-                                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
-                                        <ItemsControl ItemsSource="{Binding RemoteChoices}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Command="{Binding DataContext.PickSourceCommand, RelativeSource={RelativeSource AncestorType=Popup}}"
-                                                            CommandParameter="{Binding}"
-                                                            Style="{DynamicResource NavLinkStyle}"
-                                                            HorizontalContentAlignment="Stretch"
-                                                            Padding="8,7"
-                                                            Margin="0,0,0,2"
-                                                            Content="{Binding}"
-                                                            ContentTemplate="{StaticResource StorageChoiceTemplate}"/>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </ScrollViewer>
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-                    </StackPanel>
-
-                    <fas:IconBlock Grid.Column="1"
-                                   Icon="ArrowRight"
-                                   FontSize="17"
-                                   Margin="14,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
-
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Target]}"
-                                   Style="{DynamicResource CaptionLabelStyle}"/>
-                        <Button x:Name="TargetChooser"
-                                Command="{Binding OpenTargetPickerCommand}"
-                                Style="{DynamicResource ChooserButtonStyle}"
-                                AutomationProperties.Name="{Binding TargetTitle}"
-                                ContextMenuOpening="TargetChooser_ContextMenuOpening">
-                            <!-- A folder on this computer can also be opened where the user
-                                 normally works with it. On the right click menu rather than as
-                                 another button, so the tile goes on saying one thing; the menu
-                                 is held back entirely for a location that is not on this
-                                 computer, since it would be the only thing on it. -->
-                            <Button.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
-                                              Command="{Binding OpenTargetInExplorerCommand}"/>
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Style="{DynamicResource ProviderMarkStyle}"
-                                        Background="{Binding TargetLook.Tint}"
-                                        Margin="0,0,12,0">
-                                    <fas:IconBlock Icon="{Binding TargetLook.Icon}"
-                                                   Foreground="{Binding TargetLook.GlyphBrush}"
-                                                   FontSize="16"
-                                                   HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding TargetTitle}"
-                                               FontSize="13.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"
-                                               TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding TargetSubtitle}"
-                                               ToolTip="{Binding TargetPath}"
-                                               FontSize="12"
-                                               Margin="0,2,0,0"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                               TextTrimming="CharacterEllipsis"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                        <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           VerticalAlignment="Center"
-                                                           Visibility="{Binding IsTargetSpaceLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                                        <TextBlock Text="{Binding TargetSpaceSummary}"
-                                                   FontSize="11.5"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Visibility="{Binding TargetSpaceSummary, Converter={StaticResource PresentToVisibilityConverter}}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                                <TextBlock Grid.Column="2"
-                                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeChoice]}"
-                                           VerticalAlignment="Center"
-                                           Margin="10,0,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource AccentBrush}"/>
-                            </Grid>
-                        </Button>
-
-                        <Popup IsOpen="{Binding IsTargetPickerOpen, Mode=TwoWay}"
-                               PlacementTarget="{Binding ElementName=TargetChooser}"
-                               Placement="Bottom"
-                               StaysOpen="False"
-                               AllowsTransparency="True"
-                               PopupAnimation="Fade"
-                               VerticalOffset="4">
-                            <Border Style="{DynamicResource CardStyle}"
-                                    MinWidth="300"
-                                    MaxWidth="440"
-                                    MaxHeight="330"
-                                    Padding="8">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PickStorage]}"
-                                               Style="{DynamicResource CaptionLabelStyle}"
-                                               Margin="6,4,6,8"/>
-                                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
-                                        <ItemsControl ItemsSource="{Binding RemoteChoices}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Command="{Binding DataContext.PickTargetCommand, RelativeSource={RelativeSource AncestorType=Popup}}"
-                                                            CommandParameter="{Binding}"
-                                                            Style="{DynamicResource NavLinkStyle}"
-                                                            HorizontalContentAlignment="Stretch"
-                                                            Padding="8,7"
-                                                            Margin="0,0,0,2"
-                                                            Content="{Binding}"
-                                                            ContentTemplate="{StaticResource StorageChoiceTemplate}"/>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </ScrollViewer>
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-                    </StackPanel>
-                </Grid>
-
-                <!-- Each mode states what it does to the files already at the destination. -->
-                <StackPanel Grid.Row="2" Margin="0,0,0,18">
-                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeQuestion]}"
-                               Style="{DynamicResource CaptionLabelStyle}"/>
-                    <ListBox ItemsSource="{Binding AvailableSyncModes}"
-                             SelectedItem="{Binding SelectedSyncMode, Mode=TwoWay}"
-                             ItemContainerStyle="{DynamicResource ChoiceCardStyle}"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             Padding="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Rows="1"/>
-                            </ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                        <Ellipse Style="{DynamicResource ChoiceDotStyle}" Margin="0,0,8,0"/>
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   FontSize="13"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding Description}"
-                                               FontSize="11.5"
-                                               TextWrapping="Wrap"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                    <Border Style="{DynamicResource WarningChipStyle}"
-                                            Margin="0,7,0,0"
-                                            Visibility="{Binding HasWarning, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <fas:IconBlock Icon="TriangleExclamation"
-                                                           FontSize="10"
-                                                           VerticalAlignment="Center"
-                                                           Margin="0,0,5,0"
-                                                           Foreground="{DynamicResource WarningBrush}"/>
-                                            <TextBlock Text="{Binding Warning}"
-                                                       FontSize="10.5"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource WarningBrush}"/>
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </StackPanel>
-
-                <!-- The whole operation in one sentence, in the user's own words. -->
-                <Border Grid.Row="3" Style="{DynamicResource SummaryStyle}" Margin="0,0,0,18">
-                    <StackPanel>
-                        <TextBlock Text="{Binding SyncSummary}"
-                                   FontSize="13"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock Text="{Binding SyncConsequence}"
-                                   FontSize="12.5"
-                                   Margin="0,5,0,0"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   Visibility="{Binding SyncConsequence, Converter={StaticResource PresentToVisibilityConverter}}"/>
-                        <TextBlock Text="{Binding TargetSpaceText}"
-                                   FontSize="12.5"
-                                   Margin="0,4,0,0"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"
-                                   Visibility="{Binding TargetSpaceText, Converter={StaticResource PresentToVisibilityConverter}}"/>
-                    </StackPanel>
-                </Border>
-
-                <Grid Grid.Row="4" Margin="0,0,0,18">
-                    <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
@@ -527,10 +251,12 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
+                    <!-- "Sync now", and "Cancel" while something runs. Enabled for either: a
+                         cancel must never wait on the choices being valid. -->
                     <Button Grid.Column="0"
                             Content="{Binding ButtonText}"
                             Command="{Binding SyncCommand}"
-                            IsEnabled="{Binding IsValid}"
+                            IsEnabled="{Binding CanUseSyncButton}"
                             Style="{DynamicResource PrimaryActionStyle}"
                             MinWidth="190"
                             Margin="0,0,10,0"/>
@@ -542,7 +268,7 @@
                             Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DryRunButton]}"
                             ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DryRunTooltip]}"
                             Command="{Binding DryRunCommand}"
-                            IsEnabled="{Binding IsValid}"
+                            IsEnabled="{Binding CanStartRun}"
                             Style="{DynamicResource QuietButtonStyle}"
                             Margin="0,0,10,0"/>
 
@@ -550,31 +276,33 @@
                             Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[VerifyButton]}"
                             ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[VerifyTooltip]}"
                             Command="{Binding VerifyCommand}"
-                            IsEnabled="{Binding IsValid}"
+                            IsEnabled="{Binding CanStartRun}"
                             Style="{DynamicResource QuietButtonStyle}"
                             Margin="0,0,10,0"/>
 
                     <Button Grid.Column="3"
                             Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CreateSchedule]}"
                             Command="{Binding ScheduleSyncCommand}"
-                            IsEnabled="{Binding IsValid}"
+                            IsEnabled="{Binding CanStartRun}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Margin="0,0,10,0"/>
+
+                    <Button Grid.Column="4"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SaveJobButton]}"
+                            ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SaveJobTooltip]}"
+                            Command="{Binding SaveJobCommand}"
+                            IsEnabled="{Binding CanStartRun}"
                             Style="{DynamicResource QuietButtonStyle}"/>
 
-                    <TextBlock Grid.Column="4"
-                               Text="{Binding LastSyncSummary}"
-                               HorizontalAlignment="Right"
-                               VerticalAlignment="Center"
-                               Margin="12,0,0,0"
-                               FontSize="12"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <!-- When the last sync was is now in the status bar below, where it has room. -->
                 </Grid>
 
                 <!-- Progress. Present only while something is running: the empty grey panel
                      that used to sit here said "waiting for sync" and did nothing else. -->
                 <Border Grid.Row="5"
                         Style="{DynamicResource CardStyle}"
-                        Padding="20"
+                        Padding="20,16"
+                        Margin="0,12,0,0"
                         Visibility="{Binding ShowsProgress, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -601,6 +329,19 @@
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextPrimaryBrush}"/>
 
+                                <!-- The speed of this run, changed while it runs: slower when the
+                                     connection is wanted for something else, full speed when not. -->
+                                <ComboBox ItemsSource="{Binding SpeedChoices}"
+                                          SelectedItem="{Binding SelectedSpeed}"
+                                          DisplayMemberPath="Label"
+                                          Width="185"
+                                          Height="28"
+                                          FontSize="11.5"
+                                          Margin="14,0,0,0"
+                                          VerticalAlignment="Center"
+                                          ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncSpeedTooltip]}"
+                                          Visibility="{Binding IsTransferring, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+
                                 <!-- Stopping a transfer half way is safe and picking it up again
                                      skips what already arrived, which is worth offering next to
                                      cancelling outright. Held back for a two way sync, which
@@ -623,12 +364,16 @@
                             </StackPanel>
                         </DockPanel>
 
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="32,0,0,14">
-                            <fas:IconBlock Icon="File" Style="{StaticResource SecondaryInfoIconStyle}"/>
+                        <!-- One line, since it changes several times a second, but within the card:
+                             in a row of its own a long path ran past the card's edge, and the
+                             shortening it was given never happened. The whole of it on hover. -->
+                        <DockPanel Grid.Row="1" Margin="32,0,0,14">
+                            <fas:IconBlock DockPanel.Dock="Left" Icon="File" Style="{StaticResource SecondaryInfoIconStyle}"/>
                             <TextBlock Text="{Binding CurrentFile, Converter={StaticResource JsonFilenameConverter}}"
+                                       ToolTip="{Binding CurrentFile, Converter={StaticResource JsonFilenameConverter}}"
                                        Style="{StaticResource SecondaryInfoTextStyle}"
                                        TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
+                        </DockPanel>
 
                         <Grid Grid.Row="2">
                             <Grid.RowDefinitions>
@@ -704,31 +449,511 @@
                     </Grid>
                 </Border>
             </Grid>
-        </ScrollViewer>
-
-        <!--================================================== status bar -->
-        <!-- The rclone version used to live here, where it meant nothing to most people.
-             It is now the tooltip, and the bar carries what the app is doing instead. -->
-        <Border Grid.Row="2"
-                Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource BorderDefaultBrush}"
-                BorderThickness="0,1,0,0"
-                ToolTip="{Binding RcloneVersion, StringFormat='Rclone v{0}'}">
-            <Grid Height="26" Margin="16,0">
-                <TextBlock Text="{Binding StatusMessage}"
-                           HorizontalAlignment="Left"
-                           VerticalAlignment="Center"
-                           FontSize="11"
-                           TextTrimming="CharacterEllipsis"
-                           MaxWidth="560"
-                           Foreground="{DynamicResource TextSecondaryBrush}"/>
-
-                <TextBlock Text="{Binding UpdateMessage}"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Center"
-                           FontSize="11"
-                           Foreground="{DynamicResource TextSecondaryBrush}"/>
-            </Grid>
         </Border>
-    </Grid>
+
+        <!--===================================================== the job -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0">
+            <!-- A column of readable width, centred once the window is wider than that. Maximized
+                 on a wide screen the cards used to stretch across all of it, with a sentence on
+                 one end of the screen and its button on the other. -->
+            <Grid Margin="20,18,20,20" MaxWidth="1100" HorizontalAlignment="Stretch">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,18">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NavSync]}"
+                               Style="{DynamicResource SubheadingStyle}"
+                               FontSize="19"/>
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncLede]}"
+                               Style="{DynamicResource MutedTextStyle}"
+                               Margin="0,4,0,0"/>
+
+                    <!-- Nothing configured yet. This used to be a sentence in the status bar
+                         along the bottom of the window, which is the last place someone
+                         opening the application for the first time would think to look. -->
+                    <Border Style="{DynamicResource CardStyle}"
+                            Margin="0,16,0,0"
+                            Padding="20"
+                            Visibility="{Binding HasNoStorage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetTitle]}"
+                                       Style="{DynamicResource SubheadingStyle}"/>
+                            <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetBody]}"
+                                       Style="{DynamicResource MutedTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,6,0,14"/>
+                            <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NoStorageYetAction]}"
+                                    Command="{Binding OpenRemoteManagerCommand}"
+                                    Style="{DynamicResource PrimaryActionStyle}"
+                                    HorizontalAlignment="Left"
+                                    Padding="16,8"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Schedules that have not completed a sync in far longer than they should.
+                         One failed run raises a notification; a schedule quietly not running at
+                         all, a computer always off at the time, an expired sign in, raised nothing. -->
+                    <Border Style="{DynamicResource CardStyle}"
+                            Margin="0,14,0,0"
+                            Padding="14,10"
+                            BorderBrush="{DynamicResource WarningBrush}"
+                            Visibility="{Binding HasOverdue, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <fas:IconBlock Icon="TriangleExclamation"
+                                           FontSize="15"
+                                           Foreground="{DynamicResource WarningBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0"/>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding OverdueText}"
+                                       TextWrapping="Wrap"
+                                       FontSize="12.5"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <Button Grid.Column="2"
+                                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OverdueOpenSchedules]}"
+                                    Command="{Binding OpenOverdueSchedulesCommand}"
+                                    Style="{DynamicResource QuietButtonStyle}"
+                                    Padding="10,5"
+                                    Margin="12,0,6,0"
+                                    VerticalAlignment="Center"/>
+                            <Button Grid.Column="3"
+                                    Command="{Binding DismissOverdueCommand}"
+                                    Style="{DynamicResource IconButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OverdueDismiss]}">
+                                <fas:IconBlock Icon="Xmark" FontSize="13"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Saved jobs: a sync named and kept, run again with one click. -->
+                    <StackPanel Margin="0,16,0,0"
+                                Visibility="{Binding HasSavedJobs, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <DockPanel Margin="0,0,0,6" LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SavedJobsTitle]}"
+                                       Style="{DynamicResource CaptionLabelStyle}"
+                                       VerticalAlignment="Center"/>
+                            <Button DockPanel.Dock="Right"
+                                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunAllJobs]}"
+                                    ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunAllJobsHint]}"
+                                    Command="{Binding RunAllJobsCommand}"
+                                    IsEnabled="{Binding IsIdle}"
+                                    Style="{DynamicResource QuietButtonStyle}"
+                                    FontSize="11.5"
+                                    Padding="10,4"/>
+                        </DockPanel>
+                        <ItemsControl x:Name="SavedJobsList" ItemsSource="{Binding SavedJobs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SurfaceBrush}"
+                                            BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Margin="0,0,8,8"
+                                            Padding="4">
+                                        <!-- The whole of what the tile has to shorten. -->
+                                        <Border.ToolTip>
+                                            <StackPanel MaxWidth="420">
+                                                <TextBlock Text="{Binding Route}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                        </Border.ToolTip>
+                                        <StackPanel Orientation="Horizontal">
+                                            <!-- The job itself: chosen, so it can be looked at,
+                                                 changed or run like any other. -->
+                                            <Button Command="{Binding DataContext.LoadJobCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding DataContext.IsIdle, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    Style="{DynamicResource IconButtonStyle}"
+                                                    Width="Auto"
+                                                    Height="Auto"
+                                                    HorizontalContentAlignment="Left"
+                                                    MaxWidth="300">
+                                                <StackPanel Margin="8,3">
+
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="12.5"
+                                                               FontWeight="SemiBold"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    <TextBlock Text="{Binding Detail}"
+                                                               FontSize="11"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Command="{Binding DataContext.RunJobCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding DataContext.IsIdle, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    Style="{DynamicResource IconButtonStyle}"
+                                                    VerticalAlignment="Center"
+                                                    ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RunJobNow]}">
+                                                <fas:IconBlock Icon="Play" FontSize="12"/>
+                                            </Button>
+                                            <Button Style="{DynamicResource IconButtonStyle}"
+                                                    VerticalAlignment="Center"
+                                                    Tag="{Binding}"
+                                                    Click="JobMenu_Click"
+                                                    ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[JobActions]}">
+                                                <fas:IconBlock Icon="Ellipsis" FontSize="13"/>
+                                                <Button.ContextMenu>
+                                                    <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[JobWatchMenu]}"
+                                                                  IsCheckable="False"
+                                                                  IsChecked="{Binding WatchForChanges, Mode=OneWay}"
+                                                                  Click="JobWatch_Click"/>
+                                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RenameJobMenu]}"
+                                                                  Click="JobRename_Click"/>
+                                                        <Separator/>
+                                                        <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteJobMenu]}"
+                                                                  Style="{DynamicResource DangerMenuItemStyle}"
+                                                                  Click="JobDelete_Click"/>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Source and target: one control each, in place of a dropdown, a browse
+                     button and a path field per side. -->
+                <Grid Grid.Row="1" Margin="0,0,0,20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Source]}"
+                                   Style="{DynamicResource CaptionLabelStyle}"/>
+                        <!-- Held while something runs, like the target and the mode: the run is
+                             about what these said when it started. -->
+                        <Button x:Name="SourceChooser"
+                                Command="{Binding OpenSourcePickerCommand}"
+                                IsEnabled="{Binding IsIdle}"
+                                Style="{DynamicResource ChooserButtonStyle}"
+                                AutomationProperties.Name="{Binding SourceTitle}"
+                                ContextMenuOpening="SourceChooser_ContextMenuOpening">
+                            <!-- A folder on this computer can also be opened where the user
+                                 normally works with it. On the right click menu rather than as
+                                 another button, so the tile goes on saying one thing; the menu
+                                 is held back entirely for a location that is not on this
+                                 computer, since it would be the only thing on it. -->
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
+                                              Command="{Binding OpenSourceInExplorerCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{DynamicResource ProviderMarkStyle}"
+                                        Background="{Binding SourceLook.Tint}"
+                                        Margin="0,0,12,0">
+                                    <fas:IconBlock Icon="{Binding SourceLook.Icon}"
+                                                   Foreground="{Binding SourceLook.GlyphBrush}"
+                                                   FontSize="16"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <!-- Wrapped rather than cut short: a deep folder's path is
+                                         the part that tells two choices apart. -->
+                                    <TextBlock Text="{Binding SourceTitle}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SourceSubtitle}"
+                                               ToolTip="{Binding SourcePath}"
+                                               FontSize="12"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="{Binding IsSourceSpaceLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <TextBlock Text="{Binding SourceSpaceSummary}"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding SourceSpaceSummary, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeChoice]}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Popup IsOpen="{Binding IsSourcePickerOpen, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=SourceChooser}"
+                               Placement="Bottom"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               HorizontalOffset="0"
+                               VerticalOffset="4">
+                            <Border Style="{DynamicResource CardStyle}"
+                                    MinWidth="300"
+                                    MaxWidth="440"
+                                    MaxHeight="330"
+                                    Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PickStorage]}"
+                                               Style="{DynamicResource CaptionLabelStyle}"
+                                               Margin="6,4,6,8"/>
+                                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding RemoteChoices}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding DataContext.PickSourceCommand, RelativeSource={RelativeSource AncestorType=Popup}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{DynamicResource NavLinkStyle}"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            Padding="8,7"
+                                                            Margin="0,0,0,2"
+                                                            Content="{Binding}"
+                                                            ContentTemplate="{StaticResource StorageChoiceTemplate}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+
+                    <fas:IconBlock Grid.Column="1"
+                                   Icon="ArrowRight"
+                                   FontSize="17"
+                                   Margin="14,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Target]}"
+                                   Style="{DynamicResource CaptionLabelStyle}"/>
+                        <Button x:Name="TargetChooser"
+                                Command="{Binding OpenTargetPickerCommand}"
+                                IsEnabled="{Binding IsIdle}"
+                                Style="{DynamicResource ChooserButtonStyle}"
+                                AutomationProperties.Name="{Binding TargetTitle}"
+                                ContextMenuOpening="TargetChooser_ContextMenuOpening">
+                            <!-- A folder on this computer can also be opened where the user
+                                 normally works with it. On the right click menu rather than as
+                                 another button, so the tile goes on saying one thing; the menu
+                                 is held back entirely for a location that is not on this
+                                 computer, since it would be the only thing on it. -->
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[OpenInExplorerAction]}"
+                                              Command="{Binding OpenTargetInExplorerCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{DynamicResource ProviderMarkStyle}"
+                                        Background="{Binding TargetLook.Tint}"
+                                        Margin="0,0,12,0">
+                                    <fas:IconBlock Icon="{Binding TargetLook.Icon}"
+                                                   Foreground="{Binding TargetLook.GlyphBrush}"
+                                                   FontSize="16"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding TargetTitle}"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding TargetSubtitle}"
+                                               ToolTip="{Binding TargetPath}"
+                                               FontSize="12"
+                                               Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                        <views:BusySpinner Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="{Binding IsTargetSpaceLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <TextBlock Text="{Binding TargetSpaceSummary}"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding TargetSpaceSummary, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ChangeChoice]}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Popup IsOpen="{Binding IsTargetPickerOpen, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=TargetChooser}"
+                               Placement="Bottom"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               VerticalOffset="4">
+                            <Border Style="{DynamicResource CardStyle}"
+                                    MinWidth="300"
+                                    MaxWidth="440"
+                                    MaxHeight="330"
+                                    Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PickStorage]}"
+                                               Style="{DynamicResource CaptionLabelStyle}"
+                                               Margin="6,4,6,8"/>
+                                    <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding RemoteChoices}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding DataContext.PickTargetCommand, RelativeSource={RelativeSource AncestorType=Popup}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{DynamicResource NavLinkStyle}"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            Padding="8,7"
+                                                            Margin="0,0,0,2"
+                                                            Content="{Binding}"
+                                                            ContentTemplate="{StaticResource StorageChoiceTemplate}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Each mode states what it does to the files already at the destination. -->
+                <StackPanel Grid.Row="2" Margin="0,0,0,18">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncModeQuestion]}"
+                               Style="{DynamicResource CaptionLabelStyle}"/>
+                    <ListBox ItemsSource="{Binding AvailableSyncModes}"
+                             SelectedItem="{Binding SelectedSyncMode, Mode=TwoWay}"
+                             IsEnabled="{Binding IsIdle}"
+                             ItemContainerStyle="{DynamicResource ChoiceCardStyle}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <!-- A dock rather than a row, so a long name wraps inside the
+                                         card instead of running off its edge in a narrow window. -->
+                                    <DockPanel Margin="0,0,0,5">
+                                        <Ellipse DockPanel.Dock="Left"
+                                                 Style="{DynamicResource ChoiceDotStyle}"
+                                                 VerticalAlignment="Top"
+                                                 Margin="0,3,8,0"/>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Description}"
+                                               FontSize="11.5"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <Border Style="{DynamicResource WarningChipStyle}"
+                                            Margin="0,7,0,0"
+                                            Visibility="{Binding HasWarning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <!-- Wraps inside the card in a narrow window instead of
+                                             being cut off at its edge. -->
+                                        <DockPanel>
+                                            <fas:IconBlock DockPanel.Dock="Left"
+                                                           Icon="TriangleExclamation"
+                                                           FontSize="10"
+                                                           VerticalAlignment="Top"
+                                                           Margin="0,2,5,0"
+                                                           Foreground="{DynamicResource WarningBrush}"/>
+                                            <TextBlock Text="{Binding Warning}"
+                                                       FontSize="10.5"
+                                                       TextWrapping="Wrap"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource WarningBrush}"/>
+                                        </DockPanel>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </StackPanel>
+
+                <!-- The whole operation in one sentence, in the user's own words. -->
+                <Border Grid.Row="3" Style="{DynamicResource SummaryStyle}" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="{Binding SyncSummary}"
+                                   FontSize="13"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding SyncConsequence}"
+                                   FontSize="12.5"
+                                   Margin="0,5,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding SyncConsequence, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                        <TextBlock Text="{Binding TargetSpaceText}"
+                                   FontSize="12.5"
+                                   Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding TargetSpaceText, Converter={StaticResource PresentToVisibilityConverter}}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
 </views:ModernWindowBase>

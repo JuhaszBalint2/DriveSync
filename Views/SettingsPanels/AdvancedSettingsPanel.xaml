@@ -140,6 +140,11 @@
                     <ComboBoxItem Content="25"/>
                     <ComboBoxItem Content="30"/>
                 </ComboBox>
+                <!-- rclone counts attempts, not retries: 1 runs once. Said where it can be read. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RetryCountTooltip]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ConnectionTimeout]}"
                            Style="{DynamicResource BodyTextStyle}"
                            Margin="0,16,0,8"/>
@@ -160,6 +165,35 @@
                     <ComboBoxItem Content="1800"/>
                     <ComboBoxItem Content="3600"/>
                 </ComboBox>
+
+                <!-- One failed request, such as a single upload, tried again before the file
+                     counts as failed. The setting above is about whole runs. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LowLevelRetries]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,16,0,8"/>
+                <ComboBox x:Name="LowLevelRetriesCombo"
+                          Height="28"
+                          Width="200"
+                          HorizontalAlignment="Left"
+                          Style="{StaticResource CenteredComboBoxStyle}"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LowLevelRetriesHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
+
+                <!-- A transfer that stalls part way, as opposed to one that cannot connect. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IdleTimeout]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           Margin="0,16,0,8"/>
+                <ComboBox x:Name="IdleTimeoutCombo"
+                          Height="28"
+                          Width="200"
+                          HorizontalAlignment="Left"
+                          Style="{StaticResource CenteredComboBoxStyle}"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[IdleTimeoutHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"/>
             </StackPanel>
         </Border>
         <!-- Advanced Transfer Options -->
@@ -201,6 +235,7 @@
                 </ComboBox>
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ModifyWindowHint]}"
                            Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
                            Margin="0,0,0,4"/>
 
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PerformanceWarning]}"

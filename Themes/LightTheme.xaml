@@ -6,28 +6,41 @@
     <!--============-->
     <!-- LIGHT COLORS -->
     <!--============-->
-    <Color x:Key="PrimaryColor">#0078D4</Color>
+    <!-- Neutral greys as in Windows 11's own light theme, so the accent the user chose is the
+         only colour on the window. The accent, title bar and selection colours below are the
+         defaults, for Windows' own blue: SystemAppearance replaces them with the ones Windows
+         is set to. -->
+    <Color x:Key="PrimaryColor">#F3F3F3</Color>
     <Color x:Key="AccentColor">#0078D4</Color>
-    <Color x:Key="AccentHoverColor">#006CBE</Color>
-    <Color x:Key="AccentPressedColor">#005A9E</Color>
-    <Color x:Key="ListItemHoverColor">#F0F2F5</Color>
-    <Color x:Key="ListItemSelectedColor">#E7EBF0</Color>
-    <Color x:Key="ErrorColor">#C9453A</Color>
-    <Color x:Key="BackgroundColor">#F4F5F7</Color>
+    <Color x:Key="AccentHoverColor">#006CBF</Color>
+    <Color x:Key="AccentPressedColor">#0060AA</Color>
+    <Color x:Key="ListItemHoverColor">#EDEDED</Color>
+    <Color x:Key="ListItemSelectedColor">#DBECF9</Color>
+    <Color x:Key="ErrorColor">#C42B1C</Color>
+    <Color x:Key="BackgroundColor">#F3F3F3</Color>
     <Color x:Key="SurfaceColor">#FFFFFF</Color>
-    <Color x:Key="TextPrimaryColor">#171A1D</Color>
-    <Color x:Key="TextSecondaryColor">#5A6069</Color>
-    <Color x:Key="BorderColor">#DCE0E6</Color>
+    <Color x:Key="TextPrimaryColor">#1B1B1B</Color>
+    <Color x:Key="TextSecondaryColor">#5F5F5F</Color>
+    <Color x:Key="BorderColor">#DADADA</Color>
     <!-- See DarkTheme.xaml: the same four roles, in light values. -->
-    <Color x:Key="RaisedColor">#EDEFF2</Color>
+    <Color x:Key="RaisedColor">#EBEBEB</Color>
     <Color x:Key="AccentOnColor">#FFFFFF</Color>
-    <Color x:Key="WarningColor">#9C5A14</Color>
-    <Color x:Key="SuccessColor">#2C7A57</Color>
+    <Color x:Key="WarningColor">#9D5D00</Color>
+    <Color x:Key="SuccessColor">#0F7B0F</Color>
+    <!-- The accent for text, such as links: always at least 4.5:1 against the window. -->
+    <Color x:Key="AccentTextColor">#005FB8</Color>
     <Color x:Key="IconColor">#0078D4</Color>
 
-    <Color x:Key="HeaderButtonColor">#40E0D0</Color>
-    <Color x:Key="HeaderButtonHoverColor">#38C0B0</Color>
-    <Color x:Key="HeaderButtonPressedColor">#30A0A0</Color>
+    <!-- The title bar: the window's own grey with dark text, or the accent with whichever of
+         white or black reads on it when Windows shows the accent on title bars. -->
+    <Color x:Key="TitleBarTextColor">#1B1B1B</Color>
+    <Color x:Key="TitleBarHoverColor">#1A1B1B1B</Color>
+    <Color x:Key="TitleBarPressedColor">#301B1B1B</Color>
+    <Color x:Key="WindowBorderColor">#C8C8C8</Color>
+    <!-- A window in the background: a plain title bar, dimmed text, a grey border. -->
+    <Color x:Key="TitleBarInactiveColor">#F3F3F3</Color>
+    <Color x:Key="TitleBarInactiveTextColor">#707070</Color>
+    <Color x:Key="WindowInactiveBorderColor">#C8C8C8</Color>
 
     <!--==========-->
     <!-- BRUSHES -->
@@ -48,10 +61,15 @@
     <SolidColorBrush x:Key="AccentOnBrush" Color="{DynamicResource AccentOnColor}"/>
     <SolidColorBrush x:Key="WarningBrush" Color="{DynamicResource WarningColor}"/>
     <SolidColorBrush x:Key="SuccessBrush" Color="{DynamicResource SuccessColor}"/>
+    <SolidColorBrush x:Key="AccentTextBrush" Color="{DynamicResource AccentTextColor}"/>
     <SolidColorBrush x:Key="IconBrush" Color="{DynamicResource IconColor}"/>
-    <SolidColorBrush x:Key="HeaderButtonBrush" Color="{DynamicResource HeaderButtonColor}"/>
-    <SolidColorBrush x:Key="HeaderButtonHoverBrush" Color="{DynamicResource HeaderButtonHoverColor}"/>
-    <SolidColorBrush x:Key="HeaderButtonPressedBrush" Color="{DynamicResource HeaderButtonPressedColor}"/>
+    <SolidColorBrush x:Key="TitleBarTextBrush" Color="{DynamicResource TitleBarTextColor}"/>
+    <SolidColorBrush x:Key="TitleBarHoverBrush" Color="{DynamicResource TitleBarHoverColor}"/>
+    <SolidColorBrush x:Key="TitleBarPressedBrush" Color="{DynamicResource TitleBarPressedColor}"/>
+    <SolidColorBrush x:Key="WindowBorderBrush" Color="{DynamicResource WindowBorderColor}"/>
+    <SolidColorBrush x:Key="TitleBarInactiveBrush" Color="{DynamicResource TitleBarInactiveColor}"/>
+    <SolidColorBrush x:Key="TitleBarInactiveTextBrush" Color="{DynamicResource TitleBarInactiveTextColor}"/>
+    <SolidColorBrush x:Key="WindowInactiveBorderBrush" Color="{DynamicResource WindowInactiveBorderColor}"/>
 
     <!--================-->
     <!-- TEXT STYLES -->
@@ -299,26 +317,10 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="border" Property="Background" Value="{DynamicResource ListItemHoverBrush}"/>
-                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
                         </Trigger>
-                        <MultiTrigger>
-                            <MultiTrigger.Conditions>
-                                <Condition Property="IsMouseOver" Value="True"/>
-                                <Condition Property="Content" Value="Cancel"/>
-                            </MultiTrigger.Conditions>
-                            <Setter TargetName="border" Property="Background" Value="#E6E6E6"/>
-                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                        </MultiTrigger>
-                        <MultiTrigger>
-                            <MultiTrigger.Conditions>
-                                <Condition Property="IsMouseOver" Value="True"/>
-                                <Condition Property="Content" Value="Save"/>
-                            </MultiTrigger.Conditions>
-                            <Setter TargetName="border" Property="Background" Value="#006CBE"/>
-                            <Setter Property="BorderBrush" Value="#006CBE"/>
-                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ListItemSelectedBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="border" Property="Opacity" Value="0.5"/>
@@ -474,10 +476,13 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Background" Value="{DynamicResource ListItemHoverBrush}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
                         </Trigger>
+                        <!-- As in the dark theme: a tint of the accent behind dark text. A full
+                             accent fill left the dark header text hard to read. -->
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
-                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            <Setter Property="Background" Value="{DynamicResource ListItemSelectedBrush}"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
                             <Setter Property="Panel.ZIndex" Value="1"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
