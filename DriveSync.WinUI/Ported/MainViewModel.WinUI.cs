@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.Services;
@@ -14,6 +15,29 @@ namespace DriveSync.WPF.ViewModels
     /// </summary>
     public partial class MainViewModel
     {
+        /// <summary>
+        /// The look-only mode, which draws the pages as pictures: nothing is followed, nothing
+        /// is told, and no sync can start. Set before the model is made.
+        /// </summary>
+        public static bool LookOnly { get; set; }
+
+        /// <summary>
+        /// Every notice on the window's thread, whichever thread changed the value. WPF's bindings
+        /// moved them there themselves; WinUI's compiled bindings update the screen on the thread
+        /// that raised the notice, which for rclone's progress is not the window's.
+        /// </summary>
+        protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+        {
+            if (DriveSync.WinUI.Views.Ui.Dispatcher.CheckAccess())
+            {
+                base.OnPropertyChanged(e);
+            }
+            else
+            {
+                DriveSync.WinUI.Views.Ui.Dispatcher.BeginInvoke(() => base.OnPropertyChanged(e));
+            }
+        }
+
         public const string PageHome = "Home";
         public const string PageSync = "Sync";
         public const string PageStatistics = "Statistics";
@@ -118,6 +142,25 @@ namespace DriveSync.WPF.ViewModels
                 await WeeklyReport.SendIfDueAsync(_notificationService, _logger);
             };
             first.Start();
+        }
+    }
+}
+
+namespace DriveSync.WPF.Services
+{
+    /// <summary>A location's tile and its figures, told on the window's thread.</summary>
+    public partial class RemotePresentation
+    {
+        protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (DriveSync.WinUI.Views.Ui.Dispatcher.CheckAccess())
+            {
+                base.OnPropertyChanged(e);
+            }
+            else
+            {
+                DriveSync.WinUI.Views.Ui.Dispatcher.BeginInvoke(() => base.OnPropertyChanged(e));
+            }
         }
     }
 }

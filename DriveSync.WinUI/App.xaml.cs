@@ -147,10 +147,16 @@ namespace DriveSync.WinUI
             if (snapshot != null)
             {
                 RunLedger.PathOverride = ledger ?? Path.Combine(snapshot, "runs.jsonl");
+
+                // And the sync screen only reads: nothing followed, nothing told, nothing started.
+                MainViewModel.LookOnly = true;
             }
 
             Views.Ui.Queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             Window = new MainWindow();
+
+            // The sync screen's model, made on the window's thread as WinUI needs.
+            _ = Main;
 
             // Windows' own questions about the Recycle Bin sit in front of this window.
             RecycleBin.OwnerWindowProvider = () => WinRT.Interop.WindowNative.GetWindowHandle(Window);

@@ -1,0 +1,372 @@
+<Page x:Class="DriveSync.WinUI.Pages.SyncPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:h="using:DriveSync.WinUI.Helpers"
+      xmlns:root="using:DriveSync.WinUI"
+      xmlns:vm="using:DriveSync.WPF.ViewModels"
+      xmlns:svc="using:DriveSync.WPF.Services"
+      Background="Transparent">
+    <!-- The sync screen: what is copied where and how, the saved jobs, and the action with its
+         progress, always in view below the part that scrolls. -->
+    <Page.Resources>
+        <!-- One storage location as offered in a chooser. -->
+        <DataTemplate x:Key="StorageChoice" x:DataType="svc:RemotePresentation">
+            <Grid ColumnSpacing="11" Padding="2,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="30" Height="30" CornerRadius="6" Background="{x:Bind h:Fn.Paint(Tint)}" VerticalAlignment="Center">
+                    <FontIcon Glyph="{x:Bind Icon}" FontSize="14" Foreground="{x:Bind h:Fn.Paint(GlyphColor)}"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{x:Bind KindLabel}" Style="{StaticResource SecondaryTextStyle}"/>
+                        <TextBlock Text="·" Style="{StaticResource SecondaryTextStyle}" Visibility="{x:Bind h:Fn.Present(SpaceText), Mode=OneWay}"/>
+                        <ProgressRing Width="12" Height="12" IsActive="{x:Bind IsLoadingSpace, Mode=OneWay}"
+                                      Visibility="{x:Bind h:Fn.Show(IsLoadingSpace), Mode=OneWay}"/>
+                        <TextBlock Text="{x:Bind SpaceText, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}" TextTrimming="None" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <Grid MaxWidth="1100" Padding="28,20,28,20" RowSpacing="20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Spacing="14">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Bind h:L.T('NavSync')}" Style="{StaticResource TitleTextBlockStyle}"/>
+                        <TextBlock Text="{x:Bind h:L.T('SyncLede')}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <!-- Nothing configured yet: said here, where someone opening DriveSync first looks. -->
+                    <Border Style="{StaticResource CardStyle}" Padding="20" Visibility="{x:Bind h:Fn.Show(VM.HasNoStorage), Mode=OneWay}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{x:Bind h:L.T('NoStorageYetTitle')}" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                            <TextBlock Text="{x:Bind h:L.T('NoStorageYetBody')}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Button Content="{x:Bind h:L.T('NoStorageYetAction')}" Style="{StaticResource AccentButtonStyle}" Margin="0,6,0,0"
+                                    Tag="OpenRemoteManager" Click="Command_Click"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Schedules that have not completed a sync in far longer than they should. -->
+                    <InfoBar Severity="Warning" IsOpen="{x:Bind VM.HasOverdue, Mode=OneWay}" IsClosable="True"
+                             Message="{x:Bind VM.OverdueText, Mode=OneWay}" CloseButtonClick="Overdue_CloseButtonClick">
+                        <InfoBar.ActionButton>
+                            <Button Content="{x:Bind h:L.T('OverdueOpenSchedules')}" Tag="OpenOverdueSchedules" Click="Command_Click"/>
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <!-- Saved jobs: a sync named and kept, run again with one click. -->
+                    <StackPanel Spacing="8" Visibility="{x:Bind h:Fn.Show(VM.HasSavedJobs), Mode=OneWay}">
+                        <Grid>
+                            <TextBlock Text="{x:Bind h:L.T('SavedJobsTitle')}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
+                            <Button HorizontalAlignment="Right" Tag="RunAllJobs" Click="Command_Click" IsEnabled="{x:Bind VM.IsIdle, Mode=OneWay}"
+                                    ToolTipService.ToolTip="{x:Bind h:L.T('RunAllJobsHint')}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE895;" FontSize="13"/>
+                                    <TextBlock Text="{x:Bind h:L.T('RunAllJobs')}"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <ItemsRepeater ItemsSource="{x:Bind VM.SavedJobs}">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout MinItemWidth="300" MinColumnSpacing="8" MinRowSpacing="8" ItemsStretch="Fill"/>
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate x:DataType="svc:SavedJob">
+                                    <Border Style="{StaticResource CardStyle}" Padding="4">
+                                        <ToolTipService.ToolTip>
+                                            <StackPanel MaxWidth="420" Spacing="3">
+                                                <TextBlock Text="{x:Bind Route}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{x:Bind Detail, Mode=OneWay}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </ToolTipService.ToolTip>
+                                        <Grid ColumnSpacing="2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <!-- The job itself: chosen, so it can be looked at, changed or run. -->
+                                            <Button Tag="{x:Bind}" Click="LoadJob_Click" Background="Transparent" BorderThickness="0"
+                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,6"
+                                                    IsEnabled="{x:Bind root:App.Main.IsIdle, Mode=OneWay}">
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock Text="{x:Bind Name, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{x:Bind Detail, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Grid.Column="1" Style="{StaticResource IconButtonStyle}" Tag="{x:Bind}" Click="RunJob_Click"
+                                                    VerticalAlignment="Center" IsEnabled="{x:Bind root:App.Main.IsIdle, Mode=OneWay}"
+                                                    ToolTipService.ToolTip="{x:Bind h:L.T('RunJobNow')}">
+                                                <FontIcon Glyph="&#xF5B0;" FontSize="13"/>
+                                            </Button>
+                                            <Button Grid.Column="2" Style="{StaticResource IconButtonStyle}" Tag="{x:Bind}" Click="JobMenu_Click"
+                                                    VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind h:L.T('JobActions')}">
+                                                <FontIcon Glyph="&#xE712;" FontSize="14"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Source and target: one control each. -->
+                <Grid Grid.Row="1" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="{x:Bind h:L.T('Source')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <Button x:Name="SourceChooser" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12"
+                                IsEnabled="{x:Bind VM.IsIdle, Mode=OneWay}" Tag="OpenSourcePicker" Click="Command_Click"
+                                RightTapped="SourceChooser_RightTapped" AutomationProperties.Name="{x:Bind VM.SourceTitle, Mode=OneWay}">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout x:Name="SourceFlyout" Placement="BottomEdgeAlignedLeft" Closed="SourceFlyout_Closed">
+                                    <StackPanel MinWidth="320" MaxWidth="440" Spacing="6">
+                                        <TextBlock Text="{x:Bind h:L.T('PickStorage')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                        <ListView ItemsSource="{x:Bind VM.RemoteChoices}" ItemTemplate="{StaticResource StorageChoice}"
+                                                  SelectionMode="None" IsItemClickEnabled="True" ItemClick="SourceChoice_ItemClick" MaxHeight="300"/>
+                                    </StackPanel>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="40" Height="40" CornerRadius="8" VerticalAlignment="Center"
+                                        Background="{x:Bind h:Fn.Paint(VM.SourceLook.Tint), Mode=OneWay}">
+                                    <FontIcon Glyph="{x:Bind VM.SourceLook.Icon, Mode=OneWay}" FontSize="17"
+                                              Foreground="{x:Bind h:Fn.Paint(VM.SourceLook.GlyphColor), Mode=OneWay}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{x:Bind VM.SourceTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{x:Bind VM.SourceSubtitle, Mode=OneWay}" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               ToolTipService.ToolTip="{x:Bind VM.SourcePath, Mode=OneWay}"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <ProgressRing Width="12" Height="12" IsActive="{x:Bind VM.IsSourceSpaceLoading, Mode=OneWay}"
+                                                      Visibility="{x:Bind h:Fn.Show(VM.IsSourceSpaceLoading), Mode=OneWay}"/>
+                                        <TextBlock Text="{x:Bind VM.SourceSpaceSummary, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}"
+                                                   Visibility="{x:Bind h:Fn.Present(VM.SourceSpaceSummary), Mode=OneWay}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{x:Bind h:L.T('ChangeChoice')}" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+
+                    <FontIcon Grid.Column="1" Glyph="&#xE72A;" FontSize="18" VerticalAlignment="Center" Margin="0,26,0,0"
+                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+
+                    <StackPanel Grid.Column="2" Spacing="6">
+                        <TextBlock Text="{x:Bind h:L.T('Target')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <Button x:Name="TargetChooser" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12"
+                                IsEnabled="{x:Bind VM.IsIdle, Mode=OneWay}" Tag="OpenTargetPicker" Click="Command_Click"
+                                RightTapped="TargetChooser_RightTapped" AutomationProperties.Name="{x:Bind VM.TargetTitle, Mode=OneWay}">
+                            <FlyoutBase.AttachedFlyout>
+                                <Flyout x:Name="TargetFlyout" Placement="BottomEdgeAlignedLeft" Closed="TargetFlyout_Closed">
+                                    <StackPanel MinWidth="320" MaxWidth="440" Spacing="6">
+                                        <TextBlock Text="{x:Bind h:L.T('PickStorage')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                        <ListView ItemsSource="{x:Bind VM.RemoteChoices}" ItemTemplate="{StaticResource StorageChoice}"
+                                                  SelectionMode="None" IsItemClickEnabled="True" ItemClick="TargetChoice_ItemClick" MaxHeight="300"/>
+                                    </StackPanel>
+                                </Flyout>
+                            </FlyoutBase.AttachedFlyout>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="40" Height="40" CornerRadius="8" VerticalAlignment="Center"
+                                        Background="{x:Bind h:Fn.Paint(VM.TargetLook.Tint), Mode=OneWay}">
+                                    <FontIcon Glyph="{x:Bind VM.TargetLook.Icon, Mode=OneWay}" FontSize="17"
+                                              Foreground="{x:Bind h:Fn.Paint(VM.TargetLook.GlyphColor), Mode=OneWay}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{x:Bind VM.TargetTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{x:Bind VM.TargetSubtitle, Mode=OneWay}" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               ToolTipService.ToolTip="{x:Bind VM.TargetPath, Mode=OneWay}"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <ProgressRing Width="12" Height="12" IsActive="{x:Bind VM.IsTargetSpaceLoading, Mode=OneWay}"
+                                                      Visibility="{x:Bind h:Fn.Show(VM.IsTargetSpaceLoading), Mode=OneWay}"/>
+                                        <TextBlock Text="{x:Bind VM.TargetSpaceSummary, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}"
+                                                   Visibility="{x:Bind h:Fn.Present(VM.TargetSpaceSummary), Mode=OneWay}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{x:Bind h:L.T('ChangeChoice')}" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Each mode says what it does to the files already at the destination. -->
+                <StackPanel Grid.Row="2" Spacing="8">
+                    <TextBlock Text="{x:Bind h:L.T('SyncModeQuestion')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                    <!-- One card each, side by side, each as tall as its own words: the warning on the
+                         modes that delete is the part that must never be cut off. -->
+                    <Grid x:Name="ModeGrid" ColumnSpacing="10"/>
+
+                    <!-- rsync, where it can reach both places. -->
+                    <StackPanel Visibility="{x:Bind h:Fn.Show(VM.ShowEngineChoice), Mode=OneWay}">
+                        <CheckBox Content="{x:Bind h:L.T('RsyncUseChoice')}" IsChecked="{x:Bind VM.UseRsync, Mode=TwoWay}"
+                                  IsEnabled="{x:Bind VM.IsIdle, Mode=OneWay}"/>
+                        <TextBlock Text="{x:Bind h:L.T('RsyncUseHint')}" Margin="28,0,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind h:L.T('RsyncRequiredNote')}" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="{x:Bind h:Fn.Show(VM.RsyncRequired), Mode=OneWay}"/>
+                    <StackPanel Visibility="{x:Bind h:Fn.Show(VM.ShowSnapshotChoice), Mode=OneWay}">
+                        <CheckBox Content="{x:Bind VM.SnapshotChoiceText, Mode=OneWay}" IsChecked="{x:Bind VM.MakeSnapshots, Mode=TwoWay}"
+                                  IsEnabled="{x:Bind VM.IsIdle, Mode=OneWay}"/>
+                        <TextBlock Text="{x:Bind VM.SnapshotChoiceHint, Mode=OneWay}" Margin="28,0,0,0" TextWrapping="Wrap"
+                                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- The whole operation in one sentence, in the user's own words. -->
+                <Border Grid.Row="3" Style="{StaticResource CardStyle}" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}">
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="{x:Bind VM.SyncSummary, Mode=OneWay}" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                        <TextBlock Text="{x:Bind VM.SyncConsequence, Mode=OneWay}" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Visibility="{x:Bind h:Fn.Present(VM.SyncConsequence), Mode=OneWay}"/>
+                        <TextBlock Text="{x:Bind VM.TargetSpaceText, Mode=OneWay}" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Visibility="{x:Bind h:Fn.Present(VM.TargetSpaceText), Mode=OneWay}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- The action and the progress of a run, kept below the part that scrolls. -->
+        <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid MaxWidth="1100" Padding="28,12,28,14" RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <!-- "Sync now", and "Cancel" while something runs: a cancel never waits on the choices. -->
+                    <Button Content="{x:Bind VM.ButtonText, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" MinWidth="190"
+                            Tag="Sync" Click="Command_Click" IsEnabled="{x:Bind VM.CanUseSyncButton, Mode=OneWay}"/>
+                    <Button Content="{x:Bind h:L.T('DryRunButton')}" ToolTipService.ToolTip="{x:Bind h:L.T('DryRunTooltip')}"
+                            Tag="DryRun" Click="Command_Click" IsEnabled="{x:Bind VM.CanStartRun, Mode=OneWay}"/>
+                    <Button Content="{x:Bind h:L.T('VerifyButton')}" ToolTipService.ToolTip="{x:Bind h:L.T('VerifyTooltip')}"
+                            Tag="Verify" Click="Command_Click" IsEnabled="{x:Bind VM.CanStartRun, Mode=OneWay}"/>
+                    <Button Content="{x:Bind h:L.T('CreateSchedule')}" Tag="ScheduleSync" Click="Command_Click"
+                            IsEnabled="{x:Bind VM.CanStartRun, Mode=OneWay}"/>
+                    <Button Content="{x:Bind h:L.T('SaveJobButton')}" ToolTipService.ToolTip="{x:Bind h:L.T('SaveJobTooltip')}"
+                            Tag="SaveJob" Click="Command_Click" IsEnabled="{x:Bind VM.CanStartRun, Mode=OneWay}"/>
+                </StackPanel>
+
+                <!-- Progress, only while something runs. -->
+                <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="20,16" Visibility="{x:Bind h:Fn.Show(VM.ShowsProgress), Mode=OneWay}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="{x:Bind h:ProgressText.Glyph(VM.CurrentFile), Mode=OneWay}" FontSize="20" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{x:Bind h:ProgressText.Operation(VM.CurrentFile), Mode=OneWay}"
+                                       Style="{StaticResource SubtitleTextBlockStyle}" FontSize="16" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind VM.ProgressPercentage, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
+                                <!-- The speed of this run, changed while it runs. -->
+                                <ComboBox x:Name="SpeedBox" ItemsSource="{x:Bind VM.SpeedChoices}" MinWidth="185"
+                                          ToolTipService.ToolTip="{x:Bind h:L.T('SyncSpeedTooltip')}"
+                                          Visibility="{x:Bind h:Fn.Show(VM.IsTransferring), Mode=OneWay}"
+                                          SelectionChanged="SpeedBox_SelectionChanged"/>
+                                <Button Content="{x:Bind h:L.T('PauseSync')}" Tag="PauseSync" Click="Command_Click"
+                                        Visibility="{x:Bind h:Fn.Show(VM.CanPause), Mode=OneWay}"/>
+                                <Button Content="{x:Bind h:L.T('ResumeSync')}" Style="{StaticResource AccentButtonStyle}" Tag="ResumeSync" Click="Command_Click"
+                                        Visibility="{x:Bind h:Fn.Show(VM.IsPaused), Mode=OneWay}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnSpacing="8" Margin="32,0,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE8A5;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Grid.Column="1" Text="{x:Bind h:ProgressText.FileName(VM.CurrentFile), Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind h:ProgressText.FileName(VM.CurrentFile), Mode=OneWay}"/>
+                        </Grid>
+
+                        <ProgressBar Value="{x:Bind VM.ProgressValue, Mode=OneWay}" Maximum="100" Height="6" CornerRadius="3"/>
+
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
+                                <FontIcon Glyph="&#xE945;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{x:Bind VM.CurrentSpeed, Mode=OneWay}"/>
+                                <TextBlock Text="{x:Bind VM.SpeedLimitNow, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"
+                                           Visibility="{x:Bind h:Fn.Present(VM.SpeedLimitNow), Mode=OneWay}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                <FontIcon Glyph="&#xE787;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{x:Bind h:ProgressText.Timestamp(VM.CurrentFile), Mode=OneWay}"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                <FontIcon Glyph="&#xE916;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{x:Bind VM.RemainingTime, Mode=OneWay}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- What the app is doing now, and when the last sync was. -->
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                ToolTipService.ToolTip="{x:Bind h:Fn.Rclone(VM.RcloneVersion), Mode=OneWay}">
+            <Grid MinHeight="28" Padding="16,4" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind VM.StatusMessage, Mode=OneWay}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind VM.LastSyncSummary, Mode=OneWay}" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Grid.Column="2" Text="{x:Bind VM.UpdateMessage, Mode=OneWay}" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Visibility="{x:Bind h:Fn.Present(VM.UpdateMessage), Mode=OneWay}"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

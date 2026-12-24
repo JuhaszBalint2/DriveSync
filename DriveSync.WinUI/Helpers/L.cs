@@ -37,6 +37,12 @@ namespace DriveSync.WinUI.Helpers
 
         public static bool Not(bool value) => !value;
 
+        /// <summary>"Rclone v1.68.2", or nothing before the version is known.</summary>
+        public static string Rclone(string? version) => string.IsNullOrWhiteSpace(version) ? string.Empty : "Rclone v" + version;
+
+        /// <summary>A colour as a brush, for a provider's mark.</summary>
+        public static Microsoft.UI.Xaml.Media.Brush Paint(Windows.UI.Color color) => new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
+
         /// <summary>Whether a check box is ticked, for "enabled while that box is ticked".</summary>
         public static bool Ticked(bool? value) => value == true;
 

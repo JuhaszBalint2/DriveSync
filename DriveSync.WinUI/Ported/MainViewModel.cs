@@ -119,8 +119,9 @@ namespace DriveSync.WPF.ViewModels
         }
     }
 
-    [ObservableObject]
-    public partial class MainViewModel
+    // A base class rather than the generated [ObservableObject], so the WinUI partial can raise
+    // its notices on the window's thread: WinUI's compiled bindings do not move them there.
+    public partial class MainViewModel : ObservableObject
     {
         // Dependency and core service fields
         private readonly IRcloneService _rcloneService;
@@ -1033,6 +1034,12 @@ namespace DriveSync.WPF.ViewModels
 
         private void SaveRememberedSpace()
         {
+            // The look-only mode writes nothing down.
+            if (LookOnly)
+            {
+                return;
+            }
+
             try
             {
                 var directory = Path.GetDirectoryName(SpaceFilePath);
@@ -1442,7 +1449,10 @@ namespace DriveSync.WPF.ViewModels
 
             // A schedule that failed overnight is the thing a backup tool must not stay
             // quiet about, and nothing can report it at the time because the app is closed.
-            Task.Run(() => _notificationService.ReportScheduledFailures());
+            if (!LookOnly)
+            {
+                Task.Run(() => _notificationService.ReportScheduledFailures());
+            }
 
             // Subscribe to RcloneManager events
             _rcloneManager.DownloadProgress += (sender, progress) =>
@@ -1864,6 +1874,12 @@ namespace DriveSync.WPF.ViewModels
 
         private void SaveHistory()
         {
+            // The look-only mode writes nothing down.
+            if (LookOnly)
+            {
+                return;
+            }
+
             try
             {
                 string filePath = GetHistoryFilePath();
@@ -3194,6 +3210,12 @@ namespace DriveSync.WPF.ViewModels
         /// </summary>
         private void RememberJob()
         {
+            // The look-only mode writes nothing down.
+            if (LookOnly)
+            {
+                return;
+            }
+
             try
             {
                 var directory = Path.GetDirectoryName(LastJobFilePath);

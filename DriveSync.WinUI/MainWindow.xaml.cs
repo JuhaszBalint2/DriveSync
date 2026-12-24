@@ -152,6 +152,9 @@ namespace DriveSync.WinUI
                 case "Statistics":
                     ContentFrame.Navigate(typeof(StatisticsPage));
                     break;
+                case "Sync":
+                    ContentFrame.Navigate(typeof(SyncPage));
+                    break;
                 case null:
                     break;
                 default:

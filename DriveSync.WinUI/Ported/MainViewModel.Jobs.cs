@@ -73,9 +73,13 @@ namespace DriveSync.WPF.ViewModels
                 }
             };
 
-            _jobWatcher = new JobWatcher(_rcloneService, _logger);
-            _jobWatcher.JobRan += (id, succeeded, problem) =>
-                Ui.Dispatcher.InvokeAsync(() => OnWatchedRun(id, succeeded, problem));
+            // Not in the look-only mode, which must never start a sync.
+            if (!LookOnly)
+            {
+                _jobWatcher = new JobWatcher(_rcloneService, _logger);
+                _jobWatcher.JobRan += (id, succeeded, problem) =>
+                    Ui.Dispatcher.InvokeAsync(() => OnWatchedRun(id, succeeded, problem));
+            }
 
             LocalizationManager.Instance.PropertyChanged += (_, e) =>
             {
@@ -110,6 +114,12 @@ namespace DriveSync.WPF.ViewModels
                 // failed schedule or a check's differences only when next started.
                 _ = Task.Run(() => _notificationService.ReportScheduledFailures());
             };
+            if (LookOnly)
+            {
+                _ = CheckOverdueAsync(notify: false);
+                return;
+            }
+
             _overdueTimer.Start();
             _ = CheckOverdueAsync(notify: true);
         }
