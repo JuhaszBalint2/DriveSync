@@ -83,5 +83,6 @@
     <Compile Include="..\TaskRights.cs" Link="TaskRights.cs" />
     <Compile Include="..\RemotePreviewCache.cs" Link="RemotePreviewCache.cs" />
     <Compile Include="..\LiveLocations.cs" Link="LiveLocations.cs" />
+    <Compile Include="..\UninstallCleanup.cs" Link="UninstallCleanup.cs" />
   </ItemGroup>
 </Project>

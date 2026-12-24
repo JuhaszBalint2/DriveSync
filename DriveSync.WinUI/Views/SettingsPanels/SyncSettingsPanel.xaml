@@ -1,0 +1,259 @@
+<UserControl x:Class="DriveSync.WinUI.Views.SettingsPanels.SyncSettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers">
+    <StackPanel>
+        <!-- Sync Behavior Section -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,0,0,24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('SyncBehavior')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+
+                <!-- One question with three answers. Size only used to be a checkbox of its own,
+                     and comparing by checksum was a saved setting with nothing to change it. -->
+                <TextBlock Text="{x:Bind h:L.T('ChangeDetectionLabel')}"
+                           Margin="0,0,0,6"/>
+                <ComboBox x:Name="ChangeDetectionCombo"
+                          Width="360"
+                          HorizontalAlignment="Left"
+                          Margin="0,0,0,4">
+                    <ComboBoxItem Tag="time" Content="{x:Bind h:L.T('ChangeBySizeAndTime')}"/>
+                    <ComboBoxItem Tag="checksum" Content="{x:Bind h:L.T('ChangeByChecksum')}"/>
+                    <ComboBoxItem Tag="size" Content="{x:Bind h:L.T('ChangeBySizeOnly')}"/>
+                </ComboBox>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('ChangeDetectionHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,16"/>
+
+                <CheckBox x:Name="DeleteEmptyDirsCheckBox"
+                          Content="{x:Bind h:L.T('DeleteEmptySourceDirsFlag')}"
+                          ToolTipService.ToolTip="{x:Bind h:L.T('DeleteEmptySourceDirsTooltip')}"
+                          Margin="0,0,0,12"/>
+
+                <CheckBox x:Name="IgnoreExistingCheckBox"
+                          Content="{x:Bind h:L.T('IgnoreExistingFlag')}"
+                          ToolTipService.ToolTip="{x:Bind h:L.T('IgnoreExistingTooltip')}"
+                          Margin="0,0,0,12"/>
+
+                <CheckBox x:Name="NeverOverwriteNewerCheckBox"
+                          Content="{x:Bind h:L.T('NeverOverwriteNewer')}"
+                          ToolTipService.ToolTip="{x:Bind h:L.T('NeverOverwriteNewerHint')}"
+                          Margin="0,0,0,12"/>
+
+                <!-- Moved here from General, where they sat under starting up. -->
+                <CheckBox x:Name="UseServerModTimeCheckBox"
+                          Content="{x:Bind h:L.T('UseServerModTimeFlag')}"
+                          ToolTipService.ToolTip="{x:Bind h:L.T('UseServerModTimeTooltip')}"
+                          Margin="0,0,0,12"/>
+
+                <CheckBox x:Name="CreateEmptyDirsCheckBox"
+                          Content="{x:Bind h:L.T('CreateEmptyDirsFlag')}"
+                          ToolTipService.ToolTip="{x:Bind h:L.T('CreateEmptyDirsTooltip')}"
+                          Margin="0,0,0,12"/>
+
+                <!-- Outlook's mailbox, a database in use: files a program holds open cannot be
+                     read in place, only from a snapshot of the drive. -->
+                <CheckBox x:Name="CopyFilesInUseCheckBox"
+                          Content="{x:Bind h:L.T('CopyFilesInUse')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('CopyFilesInUseHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="BackupReplacedCheckBox"
+                          Content="{x:Bind h:L.T('KeepReplacedFiles')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('KeepReplacedFilesHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,8"/>
+
+                <!-- How long kept files stay. Every sync that keeps files leaves a folder,
+                     and on a cloud account those count against the same space as the rest. -->
+                <StackPanel Orientation="Horizontal" Margin="24,0,0,14">
+                    <TextBlock Text="{x:Bind h:L.T('KeepReplacedFor')}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="KeepReplacedDaysCombo"
+                              Width="150"
+                              IsEnabled="{x:Bind h:Fn.Ticked(BackupReplacedCheckBox.IsChecked), Mode=OneWay}">
+                        <ComboBoxItem Tag="7" Content="{x:Bind h:L.T('KeepFor7Days')}"/>
+                        <ComboBoxItem Tag="30" Content="{x:Bind h:L.T('KeepFor30Days')}"/>
+                        <ComboBoxItem Tag="90" Content="{x:Bind h:L.T('KeepFor90Days')}"/>
+                        <ComboBoxItem Tag="365" Content="{x:Bind h:L.T('KeepFor365Days')}"/>
+                        <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('KeepForever')}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <!-- The question before a mirror deletes, which costs a second listing of both places. -->
+                <CheckBox x:Name="AskBeforeMirrorCheckBox"
+                          Content="{x:Bind h:L.T('AskBeforeMirror')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('AskBeforeMirrorHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,14"/>
+
+                <TextBlock Text="{x:Bind h:L.T('MaxDeleteLimit')}"
+                           Margin="0,0,0,6"/>
+                <ComboBox x:Name="MaxDeleteCombo"
+                          Width="200"
+                          HorizontalAlignment="Left"
+                          Margin="0,0,0,4">
+                    <ComboBoxItem Content="0"/>
+                    <ComboBoxItem Content="25"/>
+                    <ComboBoxItem Content="50"/>
+                    <ComboBoxItem Content="100"/>
+                    <ComboBoxItem Content="250"/>
+                    <ComboBoxItem Content="1000"/>
+                </ComboBox>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('MaxDeleteLimitHint')}"
+                          
+                           Margin="0,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Two way syncs: what happens to a file changed on both sides. Asking stays the
+             default; a rule is what lets a scheduled two way sync settle these unattended. -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,0,0,24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('TwoWaySettingsTitle')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+
+                <TextBlock Text="{x:Bind h:L.T('TwoWayConflictQuestion')}"
+                           Margin="0,0,0,6"/>
+                <ComboBox x:Name="ConflictRuleCombo"
+                          Width="300"
+                          HorizontalAlignment="Left"
+                          SelectionChanged="ConflictRuleCombo_SelectionChanged">
+                    <ComboBoxItem Tag="none" Content="{x:Bind h:L.T('ConflictRuleAsk')}"/>
+                    <ComboBoxItem Tag="newer" Content="{x:Bind h:L.T('ConflictRuleNewer')}"/>
+                    <ComboBoxItem Tag="path1" Content="{x:Bind h:L.T('ConflictRuleSource')}"/>
+                    <ComboBoxItem Tag="path2" Content="{x:Bind h:L.T('ConflictRuleDestination')}"/>
+                </ComboBox>
+
+                <CheckBox x:Name="KeepConflictLoserCheckBox"
+                          Content="{x:Bind h:L.T('ConflictKeepLoser')}"
+                          Margin="0,12,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('ConflictKeepLoserHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- File Filtering Section -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('FileFiltering')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+
+                <!-- The common exclusions as plain choices, so nobody has to know that
+                     Windows scatters Thumbs.db through photo folders to leave it out. -->
+                <CheckBox x:Name="ExcludeSystemFilesCheckBox"
+                          Content="{x:Bind h:L.T('ExcludeSystemFiles')}"
+                          Margin="0,0,0,4"/>
+                <CheckBox x:Name="ExcludeTemporaryFilesCheckBox"
+                          Content="{x:Bind h:L.T('ExcludeTemporaryFiles')}"
+                          Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <TextBlock Text="{x:Bind h:L.T('MaxFileSize')}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="MaxFileSizeCombo" Width="150">
+                        <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('MaxFileSizeNone')}"/>
+                        <ComboBoxItem Tag="100" Content="100 MB"/>
+                        <ComboBoxItem Tag="1024" Content="1 GB"/>
+                        <ComboBoxItem Tag="4096" Content="4 GB"/>
+                        <ComboBoxItem Tag="10240" Content="10 GB"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <!-- Age limits. Recent work only, for a quick backup of what changed; and a
+                     short wait, so a file still being written is not copied half finished. -->
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <TextBlock Text="{x:Bind h:L.T('OnlyChangedWithin')}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="MaxAgeCombo" Width="170">
+                        <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('AgeAnyTime')}"/>
+                        <ComboBoxItem Tag="1" Content="{x:Bind h:L.T('AgeLastDay')}"/>
+                        <ComboBoxItem Tag="7" Content="{x:Bind h:L.T('AgeLast7Days')}"/>
+                        <ComboBoxItem Tag="30" Content="{x:Bind h:L.T('AgeLast30Days')}"/>
+                        <ComboBoxItem Tag="90" Content="{x:Bind h:L.T('AgeLast90Days')}"/>
+                        <ComboBoxItem Tag="365" Content="{x:Bind h:L.T('AgeLastYear')}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <TextBlock Text="{x:Bind h:L.T('SkipChangedWithin')}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="MinAgeCombo" Width="170">
+                        <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('AgeNoWait')}"/>
+                        <ComboBoxItem Tag="15" Content="{x:Bind h:L.T('Age15Minutes')}"/>
+                        <ComboBoxItem Tag="60" Content="{x:Bind h:L.T('Age1Hour')}"/>
+                        <ComboBoxItem Tag="1440" Content="{x:Bind h:L.T('Age1Day')}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('AgeLimitsHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,16"/>
+
+                <!-- A folder can be marked to be left out by putting a file of this name in it. -->
+                <TextBlock Text="{x:Bind h:L.T('ExcludeIfPresentLabel')}"
+                           Margin="0,0,0,8"/>
+                <TextBox x:Name="ExcludeIfPresentTextBox"
+                         Width="200"
+                         HorizontalAlignment="Left"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('ExcludeIfPresentHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,16"/>
+
+                <TextBlock Text="{x:Bind h:L.T('ExcludedPaths')}"
+                           Margin="0,0,0,8"/>
+
+                <TextBox x:Name="ExcludedPathsTextBox"
+                         Width="400"
+                         HorizontalAlignment="Left"
+                         ToolTipService.ToolTip="{x:Bind h:L.T('ExcludedPathsTooltip')}"/>
+
+                <TextBlock Text="{x:Bind h:L.T('AllowedPaths')}"
+                           Margin="0,16,0,8"/>
+
+                <TextBox x:Name="IncludedPathsTextBox"
+                         Width="400"
+                         HorizontalAlignment="Left"
+                         ToolTipService.ToolTip="{x:Bind h:L.T('AllowedPathsTooltip')}"/>
+
+                <TextBlock Text="{x:Bind h:L.T('FilterSyntaxNote')}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,16,0,0"/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

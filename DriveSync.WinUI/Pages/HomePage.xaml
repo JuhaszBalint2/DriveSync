@@ -65,7 +65,16 @@
                 <!-- Saved jobs. -->
                 <Border Style="{StaticResource CardStyle}" VerticalAlignment="Top">
                     <StackPanel Spacing="4">
-                        <TextBlock Text="{x:Bind h:L.T('HomeSavedJobs')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="{x:Bind h:L.T('HomeSavedJobs')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center"/>
+                            <Button HorizontalAlignment="Right" Click="RunAll_Click" ToolTipService.ToolTip="{x:Bind h:L.T('RunAllJobsHint')}"
+                                    Visibility="{x:Bind h:Fn.Any(Model.Jobs.Count), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE895;" FontSize="13"/>
+                                    <TextBlock Text="{x:Bind h:L.T('RunAllJobs')}"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
                         <TextBlock Text="{x:Bind h:L.T('HomeNoJobs')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
                                    Visibility="{x:Bind h:Fn.None(Model.Jobs.Count), Mode=OneWay}"/>
                         <ItemsControl ItemsSource="{x:Bind Model.Jobs}">
@@ -75,9 +84,22 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition/>
+                                            <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0"
                                                   Foreground="{x:Bind pages:HomePage.JobBrush(Succeeded)}"/>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource IconButtonStyle}" Tag="{x:Bind Id}" Click="OpenJob_Click"
+                                                    ToolTipService.ToolTip="{x:Bind h:L.T('HomeOpenJob')}">
+                                                <FontIcon Glyph="&#xE8A7;" FontSize="14"/>
+                                            </Button>
+                                            <Button Tag="{x:Bind Id}" Click="RunJob_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xF5B0;" FontSize="12"/>
+                                                    <TextBlock Text="{x:Bind h:L.T('HomeRun')}"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{x:Bind Route}" Style="{StaticResource SecondaryTextStyle}" ToolTipService.ToolTip="{x:Bind FullRoute}"/>
@@ -94,7 +116,10 @@
                     <!-- Schedules. -->
                     <Border Style="{StaticResource CardStyle}">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="{x:Bind h:L.T('HomeSchedules')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,6">
+                                <TextBlock Text="{x:Bind h:L.T('HomeSchedules')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center"/>
+                                <HyperlinkButton HorizontalAlignment="Right" Content="{x:Bind h:L.T('HomeManageSchedules')}" Click="Schedules_Click"/>
+                            </Grid>
                             <TextBlock Text="{x:Bind h:L.T('HomeNoSchedulesDetail')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
                                        Visibility="{x:Bind h:Fn.None(Model.Schedules.Count), Mode=OneWay}"/>
                             <ItemsControl ItemsSource="{x:Bind Model.Schedules}">
@@ -126,7 +151,10 @@
                     <!-- Recent activity. -->
                     <Border Style="{StaticResource CardStyle}">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="{x:Bind h:L.T('HomeRecent')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,6">
+                                <TextBlock Text="{x:Bind h:L.T('HomeRecent')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center"/>
+                                <HyperlinkButton HorizontalAlignment="Right" Content="{x:Bind h:L.T('HomeSeeStatistics')}" Click="Statistics_Click"/>
+                            </Grid>
                             <TextBlock Text="{x:Bind h:L.T('HomeNoRecent')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
                                        Visibility="{x:Bind h:Fn.None(Model.RecentRuns.Count), Mode=OneWay}"/>
                             <ItemsControl ItemsSource="{x:Bind Model.RecentRuns}">

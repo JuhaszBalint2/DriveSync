@@ -1,41 +1,47 @@
 <Page x:Class="DriveSync.WinUI.Pages.SettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:h="using:DriveSync.WinUI.Helpers">
-    <ScrollViewer>
-        <StackPanel Padding="36,24,36,32" MaxWidth="900" Spacing="12">
-            <TextBlock Text="{x:Bind h:L.T('Settings')}" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8"/>
+      xmlns:h="using:DriveSync.WinUI.Helpers"
+      Background="Transparent">
+    <!-- DriveSync's settings, the same ones the WPF app keeps, on five pages of their own. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
 
-            <Border Style="{StaticResource CardStyle}">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="{x:Bind h:L.T('WinUISettingsTheme')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                    <RadioButtons x:Name="ThemeChoice" SelectionChanged="Theme_SelectionChanged">
-                        <RadioButton Content="{x:Bind h:L.T('WinUIThemeSystem')}" Tag="System"/>
-                        <RadioButton Content="{x:Bind h:L.T('WinUIThemeLight')}" Tag="Light"/>
-                        <RadioButton Content="{x:Bind h:L.T('WinUIThemeDark')}" Tag="Dark"/>
-                    </RadioButtons>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardStyle}">
-                <Grid>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{x:Bind h:L.T('WinUISettingsLanguage')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                    </StackPanel>
-                    <ComboBox x:Name="LanguageChoice" HorizontalAlignment="Right" MinWidth="200" SelectionChanged="Language_SelectionChanged">
-                        <ComboBoxItem Content="English" Tag="English"/>
-                        <ComboBoxItem Content="Magyar" Tag="Hungarian"/>
-                    </ComboBox>
-                </Grid>
-            </Border>
-
-            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
-                     Title="{x:Bind h:L.T('WinUIMoreSettingsTitle')}"
-                     Message="{x:Bind h:L.T('WinUIMoreSettings')}">
-                <InfoBar.ActionButton>
-                    <Button Content="{x:Bind h:L.T('WinUIOpenClassic')}" Click="OpenClassic_Click"/>
-                </InfoBar.ActionButton>
-            </InfoBar>
+        <StackPanel MaxWidth="1000" Padding="28,20,28,6" Spacing="10">
+            <TextBlock Text="{x:Bind h:L.T('ApplicationSettings')}" Style="{StaticResource TitleTextBlockStyle}"/>
+            <SelectorBar x:Name="Sections" SelectionChanged="Sections_SelectionChanged">
+                <SelectorBarItem Text="{x:Bind h:L.T('PanelGeneral')}" IsSelected="True"/>
+                <SelectorBarItem Text="{x:Bind h:L.T('PanelInterface')}"/>
+                <SelectorBarItem Text="{x:Bind h:L.T('PanelSync')}"/>
+                <SelectorBarItem Text="{x:Bind h:L.T('PanelPerformance')}"/>
+                <SelectorBarItem Text="{x:Bind h:L.T('PanelAdvanced')}"/>
+            </SelectorBar>
         </StackPanel>
-    </ScrollViewer>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ContentControl x:Name="PanelHost" MaxWidth="1000" Padding="28,8,28,20"
+                            HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch"/>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid MaxWidth="1000" Padding="28,12,28,14" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button Content="{x:Bind h:L.T('Reset')}" Click="ResetButton_Click"/>
+                <TextBlock x:Name="SavedText" Grid.Column="1" VerticalAlignment="Center" Margin="12,0"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <Button Grid.Column="2" Content="{x:Bind h:L.T('Cancel')}" MinWidth="110" Click="CancelButton_Click"/>
+                <Button Grid.Column="3" Content="{x:Bind h:L.T('SaveSettings')}" Style="{StaticResource AccentButtonStyle}" MinWidth="140"
+                        Click="SaveButton_Click"/>
+            </Grid>
+        </Border>
+    </Grid>
 </Page>

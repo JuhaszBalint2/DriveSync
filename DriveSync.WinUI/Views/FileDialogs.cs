@@ -19,6 +19,9 @@ namespace DriveSync.WinUI.Views
 
         public string DefaultExt { get; set; } = string.Empty;
 
+        /// <summary>As in WPF: the filter's extension is added to a name typed without one. Always so here.</summary>
+        public bool AddExtension { get; set; } = true;
+
         public string InitialDirectory { get; set; } = string.Empty;
 
         /// <summary>The window the dialog sits in front of; the one in front when not given.</summary>

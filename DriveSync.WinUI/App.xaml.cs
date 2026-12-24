@@ -153,47 +153,37 @@ namespace DriveSync.WinUI
             }
 
             Views.Ui.Queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-            Window = new MainWindow();
 
-            // The sync screen's model, made on the window's thread as WinUI needs.
-            _ = Main;
-
-            // Windows' own questions about the Recycle Bin sit in front of this window.
-            RecycleBin.OwnerWindowProvider = () => WinRT.Interop.WindowNative.GetWindowHandle(Window);
-
-            Window.Activate();
-
-            if (snapshot != null)
+            if (snapshot == null)
             {
-                try
-                {
-                    var pages = Value(arguments, "--pages");
-                    Window.Pages = pages?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                    await Window.SnapshotAsync(snapshot);
-                    Log.Information("Look-only pictures written to {Folder}", snapshot);
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "Look-only pictures failed");
-                }
-                finally
-                {
-                    Log.Information("Look-only mode ending");
-                    Log.CloseAndFlush();
-                    Environment.Exit(0);
-                }
+                // Everything the WPF app's start does: schedules, the one-window rule, rclone, the window.
+                await StartAsync(arguments.Skip(1).ToArray());
+                return;
             }
-        }
 
-        /// <summary>Makes the window again on the given page, as after the language changes.</summary>
-        public static void Reopen(string page)
-        {
-            var old = Window;
-            Views.Ui.Queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            // The look-only mode: the window, off screen, drawn page by page into pictures.
             Window = new MainWindow();
+            _ = Main;
+            RecycleBin.OwnerWindowProvider = () => WinRT.Interop.WindowNative.GetWindowHandle(Window);
             Window.Activate();
-            Window.Go(page);
-            old?.Close();
+
+            try
+            {
+                var pages = Value(arguments, "--pages");
+                Window.Pages = pages?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                await Window.SnapshotAsync(snapshot);
+                Log.Information("Look-only pictures written to {Folder}", snapshot);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Look-only pictures failed");
+            }
+            finally
+            {
+                Log.Information("Look-only mode ending");
+                Log.CloseAndFlush();
+                Environment.Exit(0);
+            }
         }
 
         private static string? Value(string[] arguments, string name)

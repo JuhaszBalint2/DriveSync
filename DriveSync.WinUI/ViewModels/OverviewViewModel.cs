@@ -36,6 +36,7 @@ namespace DriveSync.WinUI.ViewModels
     /// <summary>One saved job as the home page shows it.</summary>
     public sealed class JobRow
     {
+        public string Id { get; init; } = string.Empty;
         public string Name { get; init; } = string.Empty;
         public string Route { get; init; } = string.Empty;
         public string FullRoute { get; init; } = string.Empty;
@@ -123,6 +124,7 @@ namespace DriveSync.WinUI.ViewModels
             {
                 Jobs.Add(new JobRow
                 {
+                    Id = job.Id,
                     Name = job.Name,
                     Route = job.ShortRoute,
                     FullRoute = job.Route,

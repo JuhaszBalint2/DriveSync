@@ -1,0 +1,351 @@
+<UserControl x:Class="DriveSync.WinUI.Views.SettingsPanels.GeneralSettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers">
+    <StackPanel>
+        <!-- Rclone Configuration Section -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,0,0,24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('RcloneConfiguration')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+
+                <!-- Rclone Path -->
+                <TextBlock Text="{x:Bind h:L.T('RcloneExecutablePath')}"
+                           FontWeight="SemiBold"
+                           Margin="0,0,0,8"/>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- What was chosen, not what DriveSync downloaded: empty leaves it to DriveSync.
+                         It used to show the downloaded copy, which then never ran, and saving the
+                         page quietly made that copy the chosen one. -->
+                    <TextBox x:Name="RclonePathTextBox"
+                             Width="Auto"
+                             TextChanged="RclonePathTextBox_TextChanged"/>
+
+                    <Button Grid.Column="1"
+                            Content="{x:Bind h:L.T('BrowseRclone')}"
+                            MinWidth="100"
+                            Margin="8,0,0,0"
+                            Click="BrowseRclone_Click"/>
+                </Grid>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('RclonePathHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,2"/>
+                <!-- The rclone that actually runs, and its version. -->
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Name="RcloneInUseText"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,16"/>
+
+                <!-- Default Sync Mode -->
+                <TextBlock Text="{x:Bind h:L.T('DefaultSyncMode')}"
+                           FontWeight="SemiBold"
+                           Margin="0,0,0,8"/>
+
+                <ComboBox x:Name="DefaultSyncModeCombo"
+                          Width="240"
+                          HorizontalAlignment="Left"
+                          SelectedIndex="0"
+                          Margin="0,0,0,16" FontSize="13">
+                    <!-- Each choice carries the mode itself, which is what gets stored. The label
+                         used to be stored and matched instead, and once the labels were reworded
+                         nothing matched and every choice was saved as Mirror. In the same order
+                         as the cards on the main screen. -->
+                    <ComboBoxItem Tag="Backup" Content="{x:Bind h:L.T('SyncModeOption2')}"/>
+                    <ComboBoxItem Tag="Mirror" Content="{x:Bind h:L.T('SyncModeOption1')}"/>
+                    <ComboBoxItem Tag="Move" Content="{x:Bind h:L.T('SyncModeOption3')}"/>
+                    <ComboBoxItem Tag="TwoWay" Content="{x:Bind h:L.T('SyncModeOption4')}"/>
+                </ComboBox>
+            </StackPanel>
+        </Border>
+
+        <!-- Operation Behavior Section -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('StartupBehavior')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+
+                <CheckBox x:Name="LaunchAtStartupCheckBox"
+                          Content="{x:Bind h:L.T('LaunchAtStartup')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('LaunchAtStartupHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="MinimizeToTrayCheckBox"
+                          Content="{x:Bind h:L.T('MinimizeToTray')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('MinimizeToTrayHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="ShowNotificationsCheckBox"
+                          Content="{x:Bind h:L.T('ShowNotifications')}"
+                          Margin="0,0,0,12"/>
+
+                <CheckBox x:Name="ReopenLiveLocationsCheckBox"
+                          Content="{x:Bind h:L.T('ReopenLiveLocations')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('ReopenLiveLocationsHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="ExplorerMenuCheckBox"
+                          Content="{x:Bind h:L.T('ExplorerMenuSetting')}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('ExplorerMenuHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,12"/>
+
+                <!-- Two sync options used to sit here, under starting up, followed by a red
+                     "Restart required" that showed whatever was changed. Nothing on this page
+                     needs a restart: starting with Windows and the icon beside the clock take
+                     effect on saving, and the sync options, now with the others under Sync,
+                     at the next sync. -->
+            </StackPanel>
+        </Border>
+
+        <!-- Alerts when away: runs nobody started by hand, reported by email or to a phone. -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('AlertsTitle')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('AlertsExplain')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                    <TextBlock Text="{x:Bind h:L.T('AlertsWhen')}"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="AlertWhenCombo" MinWidth="220">
+                        <ComboBoxItem Tag="" Content="{x:Bind h:L.T('AlertsWhenNever')}"/>
+                        <ComboBoxItem Tag="failures" Content="{x:Bind h:L.T('AlertsWhenFailures')}"/>
+                        <ComboBoxItem Tag="always" Content="{x:Bind h:L.T('AlertsWhenAlways')}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <!-- To a phone or a chat -->
+                <TextBlock Text="{x:Bind h:L.T('AlertsWebhook')}"
+                           FontWeight="SemiBold"/>
+                <TextBox x:Name="AlertWebhookBox" Margin="0,4,0,4"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('AlertsWebhookHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,14"/>
+
+                <!-- By email -->
+                <TextBlock Text="{x:Bind h:L.T('AlertsEmail')}"
+                           FontWeight="SemiBold"/>
+                <TextBox x:Name="AlertEmailToBox" Margin="0,4,0,8"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('AlertsSmtpHost')}"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpHostBox" Margin="0,3,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{x:Bind h:L.T('AlertsSmtpPort')}"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpPortBox" Margin="0,3,0,0"/>
+                    </StackPanel>
+                    <CheckBox x:Name="SmtpSslCheck"
+                              Grid.Column="4"
+                              VerticalAlignment="Bottom"
+                              Margin="0,0,0,8"
+                              Content="{x:Bind h:L.T('AlertsSmtpSsl')}"/>
+                </Grid>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('AlertsSmtpUser')}"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpUserBox" Margin="0,3,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{x:Bind h:L.T('AlertsSmtpPassword')}"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <PasswordBox x:Name="SmtpPasswordBox" Margin="0,3,0,0"
+                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="{x:Bind h:L.T('AlertsSmtpFrom')}"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpFromBox" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('AlertsEmailHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,12"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AlertTestButton"
+                            Content="{x:Bind h:L.T('AlertsTest')}"
+                            Padding="12,6"
+                            Click="AlertTest_Click"/>
+                </StackPanel>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Name="AlertTestResult"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- The weekly report: what ran, what failed, what has fallen behind, once a week. -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <CheckBox x:Name="WeeklyReportCheck"
+                          Content="{x:Bind h:L.T('WeeklyReportSetting')}"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('WeeklyReportSettingHint')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="28,2,0,8"/>
+                <CheckBox x:Name="WeeklyReportByAlertCheck"
+                          Margin="0,2,0,0"
+                          IsEnabled="{x:Bind h:Fn.Ticked(WeeklyReportCheck.IsChecked), Mode=OneWay}"
+                          Content="{x:Bind h:L.T('WeeklyReportByAlert')}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <Button x:Name="WeeklyReportNowButton"
+                            Content="{x:Bind h:L.T('WeeklyReportSendNow')}"
+                            Padding="12,6"
+                            Click="WeeklyReportNow_Click"/>
+                </StackPanel>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Name="WeeklyReportResult"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- A password on rclone's settings file, which holds every sign in. Acts at once
+             rather than on Save: it changes a file that is not part of these settings. -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('ConfigPasswordTitle')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('ConfigPasswordExplain')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <TextBlock x:Name="ConfigPasswordStatus"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="SetConfigPasswordButton"
+                            Padding="12,6"
+                            Margin="0,0,8,0"
+                            IsEnabled="False"
+                            Click="SetConfigPassword_Click"/>
+                    <Button x:Name="UnlockConfigButton"
+                            Content="{x:Bind h:L.T('ConfigPasswordUnlock')}"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Padding="12,6"
+                            Margin="0,0,8,0"
+                            Visibility="Collapsed"
+                            Click="UnlockConfig_Click"/>
+                    <Button x:Name="RemoveConfigPasswordButton"
+                            Content="{x:Bind h:L.T('ConfigPasswordRemove')}"
+                            Padding="12,6"
+                            Visibility="Collapsed"
+                            Click="RemoveConfigPassword_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Everything in one file for another computer. Acts at once, like the password
+             above: it is not one of the settings on this page. -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('TransferTitle')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind h:L.T('TransferExplain')}"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="ExportButton"
+                            Content="{x:Bind h:L.T('TransferExport')}"
+                            Padding="12,6"
+                            Margin="0,0,8,0"
+                            Click="Export_Click"/>
+                    <Button x:Name="ImportButton"
+                            Content="{x:Bind h:L.T('TransferImport')}"
+                            Padding="12,6"
+                            Click="Import_Click"/>
+                </StackPanel>
+
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Name="TransferStatus"
+                          
+                           TextWrapping="Wrap"
+                           Margin="0,10,0,0"
+                           Visibility="Collapsed"/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

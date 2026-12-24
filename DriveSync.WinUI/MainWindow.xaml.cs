@@ -17,7 +17,12 @@ namespace DriveSync.WinUI
     {
         public string Title { get; init; } = string.Empty;
         public string Kind { get; init; } = string.Empty;
-        public string Tag { get; init; } = string.Empty;
+        public string Glyph { get; init; } = "\uE8A7";
+        public Action Run { get; init; } = () => { };
+
+        /// <summary>The words it is found by, without accents and in lower case.</summary>
+        public string Words { get; init; } = string.Empty;
+
         public override string ToString() => Title;
     }
 
@@ -43,6 +48,7 @@ namespace DriveSync.WinUI
             }
 
             AppWindow.Resize(new SizeInt32(Scale(1240), Scale(800)));
+            ReturnToPlace();
             ApplyTheme();
 
             // Ctrl+K to the search box, Ctrl+1, 2, 3 to the pages, as WinUI apps number them.
@@ -50,6 +56,7 @@ namespace DriveSync.WinUI
             AddKey(VirtualKey.Number1, () => Go("Home"));
             AddKey(VirtualKey.Number2, () => Go("Sync"));
             AddKey(VirtualKey.Number3, () => Go("Statistics"));
+            AddKey((VirtualKey)188 /* comma */, () => Go("Settings"));
 
             // WinUI words its own Settings entry in Windows' language; DriveSync's own is used.
             Nav.Loaded += (_, _) =>
@@ -78,6 +85,86 @@ namespace DriveSync.WinUI
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        /// <summary>
+        /// Where the window's place is kept between starts. A file of its own: the WPF app keeps
+        /// its place in its own units, and the two read each other's wrongly on a scaled screen.
+        /// </summary>
+        private static string PlaceFile => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "window-winui.json");
+
+        private sealed class SavedPlace
+        {
+            public int X { get; set; }
+            public int Y { get; set; }
+            public int Width { get; set; }
+            public int Height { get; set; }
+        }
+
+        /// <summary>
+        /// Opens the window where it was left, at the size it was left, if all of it is still on a
+        /// screen: a monitor unplugged since would otherwise open it where nobody can see it.
+        /// </summary>
+        private void ReturnToPlace()
+        {
+            try
+            {
+                if (!File.Exists(PlaceFile))
+                {
+                    return;
+                }
+
+                var saved = System.Text.Json.JsonSerializer.Deserialize<SavedPlace>(File.ReadAllText(PlaceFile));
+                if (saved == null || saved.Width < 400 || saved.Height < 300)
+                {
+                    return;
+                }
+
+                var area = DisplayArea.GetFromRect(new RectInt32(saved.X, saved.Y, saved.Width, saved.Height), DisplayAreaFallback.None);
+                if (area == null)
+                {
+                    return;
+                }
+
+                var work = area.WorkArea;
+                if (saved.X < work.X || saved.Y < work.Y ||
+                    saved.X + saved.Width > work.X + work.Width || saved.Y + saved.Height > work.Y + work.Height)
+                {
+                    return;
+                }
+
+                AppWindow.MoveAndResize(new RectInt32(saved.X, saved.Y, saved.Width, saved.Height));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Could not open the window where it was left");
+            }
+        }
+
+        /// <summary>Keeps the window's place for next time, unless it is minimised or full screen.</summary>
+        public void KeepPlace()
+        {
+            try
+            {
+                if (AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Restored } || !AppWindow.IsVisible)
+                {
+                    return;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(PlaceFile)!);
+                File.WriteAllText(PlaceFile, System.Text.Json.JsonSerializer.Serialize(new SavedPlace
+                {
+                    X = AppWindow.Position.X,
+                    Y = AppWindow.Position.Y,
+                    Width = AppWindow.Size.Width,
+                    Height = AppWindow.Size.Height
+                }));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Could not keep the window's place for next time");
+            }
+        }
 
         private void AddKey(VirtualKey key, Action act)
         {
@@ -180,22 +267,64 @@ namespace DriveSync.WinUI
 
         // ----------------------------------------------------------- search as command palette
 
+        /// <summary>
+        /// Everything the search box can take you to or do, as the WPF app's command palette had
+        /// it: the pages, the actions on the job on screen, each saved job, and each location.
+        /// </summary>
         private List<SearchItem> Everything()
         {
+            var items = new List<SearchItem>();
             var page = L.T("PaletteKindPage");
             var window = L.T("PaletteKindWindow");
-            return new List<SearchItem>
+            var action = L.T("PaletteKindAction");
+
+            void Add(string title, string kind, string glyph, Action run, bool can = true)
             {
-                new() { Title = L.T("NavHome"), Kind = page, Tag = "Home" },
-                new() { Title = L.T("NavSync"), Kind = page, Tag = "Sync" },
-                new() { Title = L.T("NavStatistics"), Kind = page, Tag = "Statistics" },
-                new() { Title = L.T("ManageSchedules"), Kind = window, Tag = "Schedules" },
-                new() { Title = L.T("ManageRemotes"), Kind = window, Tag = "Storage" },
-                new() { Title = L.T("NavHistory"), Kind = window, Tag = "History" },
-                new() { Title = L.T("NavRestore"), Kind = window, Tag = "Restore" },
-                new() { Title = L.T("NavDeletions"), Kind = window, Tag = "Deletions" },
-                new() { Title = L.T("Settings"), Kind = window, Tag = "Settings" },
-            };
+                if (can)
+                {
+                    items.Add(new SearchItem { Title = title, Kind = kind, Glyph = glyph, Run = run, Words = Fold(title + " " + kind) });
+                }
+            }
+
+            Add(L.T("NavHome"), page, "\uE80F", () => Go("Home"));
+            Add(L.T("NavSync"), page, "\uE895", () => Go("Sync"));
+            Add(L.T("NavStatistics"), page, "\uE9D2", () => Go("Statistics"));
+
+            var main = App.Main;
+            var free = !main.IsSyncing && main.IsValid;
+            void OnSync(string command, object? parameter = null)
+            {
+                Go("Sync");
+                Commands.Run(main, command, parameter);
+            }
+
+            Add(L.T("SyncNow"), action, "\uF5B0", () => OnSync("Sync"), free);
+            Add(L.T("PaletteDryRun"), action, "\uE7B3", () => OnSync("DryRun"), free);
+            Add(L.T("PaletteVerify"), action, "\uE9D5", () => OnSync("Verify"), free);
+            Add(L.T("PaletteSaveJob"), action, "\uE710", () => Commands.Run(main, "SaveJob"), main.IsValid);
+            Add(L.T("PaletteSchedule"), action, "\uE787", () => Commands.Run(main, "ScheduleSync"), main.IsValid);
+            Add(L.T("PaletteRunAll"), action, "\uE895", () => OnSync("RunAllJobs"), main.SavedJobs.Count > 1 && !main.IsSyncing);
+
+            foreach (var job in main.SavedJobs.ToList())
+            {
+                var route = job.Route;
+                Add(string.Format(L.T("PaletteRunJob"), job.Name), route, "\uF5B0", () => OnSync("RunJob", job), !main.IsSyncing);
+                Add(string.Format(L.T("PaletteOpenJob"), job.Name), route, "\uE8A7", () => main.OpenJob(job));
+            }
+
+            foreach (var choice in main.RemoteChoices.ToList())
+            {
+                Add(string.Format(L.T("PaletteCopyFrom"), choice.Name), L.T("PaletteKindLocation"), "\uE898", () => OnSync("PickSource", choice), !main.IsSyncing);
+                Add(string.Format(L.T("PaletteCopyTo"), choice.Name), L.T("PaletteKindLocation"), "\uE896", () => OnSync("PickTarget", choice), !main.IsSyncing);
+            }
+
+            Add(L.T("ManageSchedules"), window, "\uE787", () => Go("Schedules"));
+            Add(L.T("ManageRemotes"), window, "\uEDA2", () => Go("Storage"));
+            Add(L.T("NavHistory"), window, "\uE81C", () => Go("History"));
+            Add(L.T("NavRestore"), window, "\uE777", () => Go("Restore"));
+            Add(L.T("NavDeletions"), window, "\uE74D", () => Go("Deletions"));
+            Add(L.T("Settings"), window, "\uE713", () => Go("Settings"));
+            return items;
         }
 
         private static string Fold(string text)
@@ -213,26 +342,37 @@ namespace DriveSync.WinUI
 
             var words = Fold(sender.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             sender.ItemsSource = Everything()
-                .Where(i => words.All(w => Fold(i.Title + " " + i.Kind).Contains(w, StringComparison.Ordinal)))
+                .Where(i => words.All(w => i.Words.Contains(w, StringComparison.Ordinal)))
+                .Take(40)
                 .ToList();
         }
 
+        /// <summary>
+        /// Highlighting a suggestion with the arrow keys only shows it in the box: nothing is done
+        /// until Enter or a click, or browsing the list would start a sync.
+        /// </summary>
         private void Search_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
         {
-            if (args.SelectedItem is SearchItem item)
-            {
-                Go(item.Tag);
-                sender.Text = string.Empty;
-            }
         }
 
         private void Search_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
         {
             var item = args.ChosenSuggestion as SearchItem ?? (sender.ItemsSource as IEnumerable<SearchItem>)?.FirstOrDefault();
-            if (item != null)
+            if (item == null)
             {
-                Go(item.Tag);
-                sender.Text = string.Empty;
+                return;
+            }
+
+            sender.Text = string.Empty;
+            sender.ItemsSource = null;
+
+            try
+            {
+                item.Run();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "The search box could not do {Title}", item.Title);
             }
         }
 

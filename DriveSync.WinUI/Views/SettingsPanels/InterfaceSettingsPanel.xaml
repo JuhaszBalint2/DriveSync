@@ -1,0 +1,84 @@
+<UserControl x:Class="DriveSync.WinUI.Views.SettingsPanels.InterfaceSettingsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers">
+    <StackPanel>
+        <!-- Theme Settings Section -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,0,0,24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('AppearanceHeader')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+
+                <!-- Theme Mode -->
+                <TextBlock Text="{x:Bind h:L.T('ThemeMode')}"
+                           FontWeight="SemiBold"
+                           Margin="0,0,0,8"/>
+                <!-- The order is the one Windows' own apps use: following Windows first,
+                     then the two fixed choices. The code reads the selection by position. -->
+                <ComboBox x:Name="ThemeCombo"
+                          Width="240"
+                          HorizontalAlignment="Left">
+                    <ComboBoxItem Content="{x:Bind h:L.T('ThemeSystemSetting')}"/>
+                    <ComboBoxItem Content="{x:Bind h:L.T('Light')}"/>
+                    <ComboBoxItem Content="{x:Bind h:L.T('Dark')}"/>
+                </ComboBox>
+
+                <!-- What the system choice follows, and where the accent comes from. A
+                     "Font Settings" heading stood here with nothing under it. -->
+                <TextBlock Text="{x:Bind h:L.T('ThemeFollowsWindowsHint')}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,12,0,0"/>
+
+                <!-- The accent as DriveSync received it from Windows, so what Windows reports
+                     can be seen, and compared with what Windows' own settings show. -->
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <TextBlock Text="{x:Bind h:L.T('AccentFromWindows')}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <Border x:Name="AccentSwatch"
+                            Width="20"
+                            Height="20"
+                            CornerRadius="4"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            VerticalAlignment="Center"/>
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Name="AccentValueText"
+                              
+                               VerticalAlignment="Center"
+                               Margin="8,0,0,0"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Language Settings Section -->
+        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24">
+            <StackPanel>
+                <TextBlock Text="{x:Bind h:L.T('Language')}"
+                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Margin="0,0,0,16"/>
+                <ComboBox x:Name="LanguageCombo"
+                          Width="240"
+                          HorizontalAlignment="Left">
+                    <ComboBoxItem Content="{x:Bind h:L.T('English')}"/>
+                    <ComboBoxItem Content="{x:Bind h:L.T('Hungarian')}"/>
+                </ComboBox>
+
+                <TextBlock Text="{x:Bind h:L.T('LanguageNoteRestart')}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,16,0,0"/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
