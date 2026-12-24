@@ -1,0 +1,90 @@
+<Page x:Class="DriveSync.WinUI.Pages.SchedulesPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:h="using:DriveSync.WinUI.Helpers"
+      xmlns:pages="using:DriveSync.WinUI.Pages"
+      xmlns:vm="using:DriveSync.WPF.ViewModels"
+      Background="Transparent">
+    <!-- The schedules DriveSync made, to run, pause, change or remove without Windows' Task Scheduler. -->
+    <Grid MaxWidth="1100" Padding="28,20,28,20" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <TextBlock Text="{x:Bind h:L.T('ScheduledTasksTitle')}" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock x:Name="CountText_" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </Grid>
+
+        <!-- What the buttons do, to the schedule highlighted. -->
+        <CommandBar Grid.Row="1" DefaultLabelPosition="Right" HorizontalAlignment="Left" Background="Transparent" IsDynamicOverflowEnabled="True">
+            <AppBarButton Label="{x:Bind h:L.T('TaskRefresh')}" Click="RefreshButton_Click">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE72C;"/></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarSeparator/>
+            <AppBarButton x:Name="RunNowButton" Label="{x:Bind h:L.T('TaskRunNow')}" Click="RunNowButton_Click" IsEnabled="False">
+                <AppBarButton.Icon><FontIcon Glyph="&#xF5B0;"/></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton x:Name="ToggleEnabledButton" Click="ToggleEnabledButton_Click" IsEnabled="False">
+                <AppBarButton.Icon><FontIcon x:Name="ToggleIcon" Glyph="&#xE769;"/></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton x:Name="EditButton" Label="{x:Bind h:L.T('TaskEdit')}" Click="EditButton_Click" IsEnabled="False">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE70F;"/></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarButton x:Name="DeleteButton" Label="{x:Bind h:L.T('TaskDelete')}" Click="DeleteButton_Click" IsEnabled="False">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE74D;"/></AppBarButton.Icon>
+            </AppBarButton>
+            <AppBarSeparator/>
+            <AppBarButton Label="{x:Bind h:L.T('TaskOpenLog')}" Click="OpenLogButton_Click">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE8A5;"/></AppBarButton.Icon>
+            </AppBarButton>
+        </CommandBar>
+
+        <Grid Grid.Row="2">
+            <ListView x:Name="TaskList" SelectionMode="Single" SelectionChanged="TaskList_SelectionChanged" DoubleTapped="TaskList_DoubleTapped">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="Margin" Value="0,0,0,4"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ScheduledTaskItem">
+                        <Grid Padding="4,10" ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Ellipse Width="10" Height="10" VerticalAlignment="Top" Margin="0,6,0,0"
+                                     Fill="{x:Bind pages:SchedulesPage.Mark(LastRunFailed, IsEnabled)}"/>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Text="{x:Bind Description}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           ToolTipService.ToolTip="{x:Bind Description}"/>
+                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource SecondaryTextStyle}"/>
+                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                                    <TextBlock Text="{x:Bind h:L.T('TaskNextRun')}" Style="{StaticResource SecondaryTextStyle}"/>
+                                    <TextBlock Text="{x:Bind NextRunText}" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,0,12,0"/>
+                                    <TextBlock Text="{x:Bind h:L.T('TaskLastRun')}" Style="{StaticResource SecondaryTextStyle}"/>
+                                    <TextBlock Text="{x:Bind LastRunText}" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,0,12,0"/>
+                                    <TextBlock Text="{x:Bind h:L.T('TaskStatus')}" Style="{StaticResource SecondaryTextStyle}"/>
+                                    <TextBlock Text="{x:Bind StateText}" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,0,12,0"/>
+                                    <TextBlock Text="{x:Bind h:L.T('TaskLastResult')}" Style="{StaticResource SecondaryTextStyle}"/>
+                                    <TextBlock Text="{x:Bind LastResultText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{x:Bind pages:SchedulesPage.ResultInk(LastRunFailed)}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <TextBlock x:Name="EmptyText" Text="{x:Bind h:L.T('NoScheduledTasks')}" Visibility="Collapsed" TextWrapping="Wrap"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </Grid>
+
+        <TextBlock x:Name="StatusText_" Grid.Row="3" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+    </Grid>
+</Page>

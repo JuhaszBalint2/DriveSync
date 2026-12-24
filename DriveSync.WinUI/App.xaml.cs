@@ -167,6 +167,8 @@ namespace DriveSync.WinUI
             {
                 try
                 {
+                    var pages = Value(arguments, "--pages");
+                    Window.Pages = pages?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                     await Window.SnapshotAsync(snapshot);
                     Log.Information("Look-only pictures written to {Folder}", snapshot);
                 }

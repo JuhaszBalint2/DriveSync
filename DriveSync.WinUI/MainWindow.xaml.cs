@@ -155,6 +155,15 @@ namespace DriveSync.WinUI
                 case "Sync":
                     ContentFrame.Navigate(typeof(SyncPage));
                     break;
+                case "Schedules":
+                    ContentFrame.Navigate(typeof(SchedulesPage));
+                    break;
+                case "History":
+                    ContentFrame.Navigate(typeof(HistoryPage));
+                    break;
+                case "Deletions":
+                    ContentFrame.Navigate(typeof(DeletionsPage));
+                    break;
                 case null:
                     break;
                 default:
@@ -227,6 +236,9 @@ namespace DriveSync.WinUI
         /// Each page in each theme as a picture, for looking at the interface without using it,
         /// and then the end. Reads only; the record of runs it shows is the one it was given.
         /// </summary>
+        /// <summary>Which pages the look-only mode draws; all of them when not given.</summary>
+        public string[]? Pages { get; set; }
+
         public async Task SnapshotAsync(string folder)
         {
             Directory.CreateDirectory(folder);
@@ -236,7 +248,7 @@ namespace DriveSync.WinUI
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             {
                 Root.RequestedTheme = theme;
-                foreach (var tag in new[] { "Home", "Statistics", "Sync", "Settings" })
+                foreach (var tag in Pages ?? new[] { "Home", "Statistics", "Sync", "Schedules", "History", "Deletions", "Settings" })
                 {
                     Go(tag);
                     await Task.Delay(2500);

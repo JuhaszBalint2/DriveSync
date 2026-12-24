@@ -399,6 +399,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "WinUIMoreSettings", "The other settings are still being moved to this version. Until then they are in the current DriveSync, and they apply to both.");
             SafeAddTranslation(englishTranslations, "WinUIOpenClassic", "Open in the current DriveSync");
             SafeAddTranslation(englishTranslations, "WinUIPortingText", "This part of DriveSync is still being moved to the new Windows 11 interface. Until then it works in the current DriveSync, which uses the same settings, locations and schedules.");
+            SafeAddTranslation(englishTranslations, "HistoryLede", "The last syncs started here, newest first. Open one to see what it changed.");
             SafeAddTranslation(englishTranslations, "WinUIClassicNotFound", "The current DriveSync could not be found on this computer.");
             SafeAddTranslation(englishTranslations, "DownloadSameName", "Nothing was downloaded: {0} of these have the same name once on this computer, since Windows does not tell capital letters apart, and only one of each would have been kept. Download them into different folders.");
             SafeAddTranslation(englishTranslations, "DownloadNameOutside", "Nothing was downloaded: the name \"{0}\" would not have stayed inside {1}.");
@@ -2172,6 +2173,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "WinUIMoreSettings", "A többi beállítás átköltöztetése még folyamatban van. Addig a jelenlegi DriveSyncben érhetők el, és mindkettőre érvényesek.");
             SafeAddTranslation(hungarianTranslations, "WinUIOpenClassic", "Megnyitás a jelenlegi DriveSyncben");
             SafeAddTranslation(hungarianTranslations, "WinUIPortingText", "A DriveSync ezen része még átköltözik az új Windows 11-es felületre. Addig a jelenlegi DriveSyncben működik, amely ugyanazokat a beállításokat, helyeket és ütemezéseket használja.");
+            SafeAddTranslation(hungarianTranslations, "HistoryLede", "Az innen indított legutóbbi szinkronizálások, a legújabb elöl. Nyisson meg egyet, hogy lássa, mit változtatott.");
             SafeAddTranslation(hungarianTranslations, "WinUIClassicNotFound", "A jelenlegi DriveSync nem található ezen a számítógépen.");
             SafeAddTranslation(hungarianTranslations, "DownloadSameName", "Nem töltődött le semmi: ezek közül {0} elemnek ugyanaz lenne a neve ezen a számítógépen, mert a Windows nem különbözteti meg a kis- és nagybetűket, így mindegyikből csak egy maradt volna meg. Töltse le őket különböző mappákba.");
             SafeAddTranslation(hungarianTranslations, "DownloadNameOutside", "Nem töltődött le semmi: a(z) \"{0}\" név nem maradt volna a(z) {1} mappán belül.");
