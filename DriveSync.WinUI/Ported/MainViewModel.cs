@@ -2992,11 +2992,23 @@ namespace DriveSync.WPF.ViewModels
             return friendlyLog;
         }
 
+        /// <summary>
+        /// Counts the reloads of the locations. Several can overlap (each visit to the storage
+        /// page ends in one); only the newest fills the lists, so a location is never listed twice.
+        /// </summary>
+        private int _remotesRound;
+
         private async void LoadRemotesAsync()
         {
+            var round = ++_remotesRound;
             try
             {
                 var remotes = await _rcloneService.ListRemotes();
+                if (round != _remotesRound)
+                {
+                    return;
+                }
+
                 AvailableRemotes.Clear();
                 RemoteChoices.Clear();
                 _remoteTypes.Clear();
@@ -3007,12 +3019,24 @@ namespace DriveSync.WPF.ViewModels
                 // place it is rather than only its name.
                 try
                 {
-                    foreach (var detail in await _rcloneService.ListRemoteDetails())
+                    var details = await _rcloneService.ListRemoteDetails();
+                    if (round != _remotesRound)
+                    {
+                        return;
+                    }
+
+                    foreach (var detail in details)
                     {
                         _remoteTypes[detail.Name] = detail.Type;
                     }
 
-                    foreach (var stored in await _rcloneService.GetAllRemoteConfigs())
+                    var configs = await _rcloneService.GetAllRemoteConfigs();
+                    if (round != _remotesRound)
+                    {
+                        return;
+                    }
+
+                    foreach (var stored in configs)
                     {
                         if (RemoteDefinitions.IsLocalFolder(TypeOf(stored.Key), stored.Value))
                         {

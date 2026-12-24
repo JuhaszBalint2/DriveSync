@@ -35,7 +35,7 @@
 
         <Border x:Name="ChangesPanel" Grid.Row="2" Style="{StaticResource CardStyle}" Padding="4">
             <Grid>
-                <ListView x:Name="ChangeList" ItemsSource="{x:Bind Groups.View}" SelectionMode="None" IsItemClickEnabled="False">
+                <ListView x:Name="ChangeList" SelectionMode="None" IsItemClickEnabled="False">
                     <ListView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>

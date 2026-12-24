@@ -34,7 +34,7 @@
 
         <Grid Grid.Row="2">
             <Button x:Name="LanguageSwitchButton" Click="LanguageSwitchButton_Click"/>
-            <Button HorizontalAlignment="Right" Click="CloseButton_Click">
+            <Button HorizontalAlignment="Right" Click="CloseButton_Click" AutomationProperties.Name="Close / Bezárás">
                 <FontIcon Glyph="&#xE711;" FontSize="12"/>
             </Button>
         </Grid>

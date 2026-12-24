@@ -78,7 +78,7 @@
                         <Grid>
                             <TextBlock Text="{x:Bind h:L.T('SavedJobsTitle')}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
                             <Button HorizontalAlignment="Right" Tag="RunAllJobs" Click="Command_Click" IsEnabled="{x:Bind VM.IsIdle, Mode=OneWay}"
-                                    ToolTipService.ToolTip="{x:Bind h:L.T('RunAllJobsHint')}">
+                                    AutomationProperties.Name="{x:Bind h:L.T('RunAllJobs')}" ToolTipService.ToolTip="{x:Bind h:L.T('RunAllJobsHint')}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE895;" FontSize="13"/>
                                     <TextBlock Text="{x:Bind h:L.T('RunAllJobs')}"/>
@@ -116,11 +116,11 @@
                                             </Button>
                                             <Button Grid.Column="1" Style="{StaticResource IconButtonStyle}" Tag="{x:Bind}" Click="RunJob_Click"
                                                     VerticalAlignment="Center" IsEnabled="{x:Bind root:App.Main.IsIdle, Mode=OneWay}"
-                                                    ToolTipService.ToolTip="{x:Bind h:L.T('RunJobNow')}">
+                                                    AutomationProperties.Name="{x:Bind h:L.T('RunJobNow')}" ToolTipService.ToolTip="{x:Bind h:L.T('RunJobNow')}">
                                                 <FontIcon Glyph="&#xF5B0;" FontSize="13"/>
                                             </Button>
                                             <Button Grid.Column="2" Style="{StaticResource IconButtonStyle}" Tag="{x:Bind}" Click="JobMenu_Click"
-                                                    VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind h:L.T('JobActions')}">
+                                                    VerticalAlignment="Center" AutomationProperties.Name="{x:Bind h:L.T('JobActions')}" ToolTipService.ToolTip="{x:Bind h:L.T('JobActions')}">
                                                 <FontIcon Glyph="&#xE712;" FontSize="14"/>
                                             </Button>
                                         </Grid>

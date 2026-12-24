@@ -469,6 +469,9 @@ namespace DriveSync.WPF.ViewModels
         {
             try
             {
+                // The one listening on the window being replaced lets go of it first: that window
+                // stays open a moment longer, and calling a let-go listener ends the program.
+                _driveArrival?.Dispose();
                 _driveArrival = new DriveArrival();
                 _driveArrival.Arrived += letters =>
                     Ui.Dispatcher.InvokeAsync(() => _ = OnDrivesArrivedAsync(letters));

@@ -96,7 +96,7 @@
                                         Click="RowRepair_Click" VerticalAlignment="Center"
                                         Visibility="{x:Bind h:Fn.Show(HasMissingMembers), Mode=OneWay}"/>
                                 <Button Grid.Column="4" Style="{StaticResource IconButtonStyle}" Tag="{x:Bind}" Click="RowMenu_Click"
-                                        VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind h:L.T('RemoteRowActions')}">
+                                        VerticalAlignment="Center" AutomationProperties.Name="{x:Bind h:L.T('RemoteRowActions')}" ToolTipService.ToolTip="{x:Bind h:L.T('RemoteRowActions')}">
                                     <FontIcon Glyph="&#xE712;" FontSize="14"/>
                                 </Button>
                             </Grid>

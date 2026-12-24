@@ -29,6 +29,10 @@ namespace DriveSync.WinUI.Pages
         {
             VM.PropertyChanged -= ModelChanged;
             VM.PropertyChanged += ModelChanged;
+
+            // The lists of a page just put on screen are closed, whatever the model last heard.
+            VM.IsSourcePickerOpen = SourceFlyout.IsOpen;
+            VM.IsTargetPickerOpen = TargetFlyout.IsOpen;
             BuildModes();
             ShowSpeed();
         }
@@ -58,8 +62,24 @@ namespace DriveSync.WinUI.Pages
             }
         }
 
-        private void Command_Click(object sender, RoutedEventArgs e) =>
-            Commands.Run(VM, (sender as FrameworkElement)?.Tag as string);
+        private void Command_Click(object sender, RoutedEventArgs e)
+        {
+            var command = (sender as FrameworkElement)?.Tag as string;
+
+            // The choosers toggle. The model's idea of whether a list is open is set right
+            // first, so a list that closed without telling it (or never got on screen) opens
+            // on this click rather than only having the model's flag turned off.
+            if (command == "OpenSourcePicker" && VM.IsSourcePickerOpen != SourceFlyout.IsOpen)
+            {
+                VM.IsSourcePickerOpen = SourceFlyout.IsOpen;
+            }
+            else if (command == "OpenTargetPicker" && VM.IsTargetPickerOpen != TargetFlyout.IsOpen)
+            {
+                VM.IsTargetPickerOpen = TargetFlyout.IsOpen;
+            }
+
+            Commands.Run(VM, command);
+        }
 
         // ---------- the choosers ----------
 

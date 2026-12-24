@@ -30,7 +30,15 @@ namespace DriveSync.WPF.Services
         private static readonly int TaskbarCreated = (int)RegisterWindowMessage("TaskbarCreated");
         private static readonly string ClassName = "DriveSyncTrayIcon." + Environment.ProcessId;
 
-        private readonly WndProc _proc;
+        // One window procedure for the whole program, kept for its whole life. The window class
+        // is registered once per program, with the procedure it is first given, and every later
+        // icon's window uses that one. It used to be the first icon's own, which was collected
+        // once that icon was replaced (as when the language changes), and the next message to
+        // a window of the class ended the program. Each message is handed to its own icon.
+        private static readonly WndProc Procedure = Dispatch;
+        private static readonly Dictionary<IntPtr, TrayIcon> Icons = new();
+        private static bool _registered;
+
         private readonly IntPtr _window;
         private readonly uint _id;
         private IntPtr _icon;
@@ -51,18 +59,29 @@ namespace DriveSync.WPF.Services
             // window never made visible, so it is never on screen, in the task bar or in Alt+Tab.
             // Not a message-only window: those do not hear that the notification area was made
             // again after Explorer restarted, and the icon would then be gone for good.
-            _proc = OnMessage;
-            var wc = new WNDCLASSEX
+            var module = GetModuleHandle(null);
+            if (!_registered)
             {
-                cbSize = Marshal.SizeOf<WNDCLASSEX>(),
-                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_proc),
-                hInstance = GetModuleHandle(null),
-                lpszClassName = ClassName
-            };
-            RegisterClassEx(ref wc);
+                var wc = new WNDCLASSEX
+                {
+                    cbSize = Marshal.SizeOf<WNDCLASSEX>(),
+                    lpfnWndProc = Marshal.GetFunctionPointerForDelegate(Procedure),
+                    hInstance = module,
+                    lpszClassName = ClassName
+                };
+                _registered = RegisterClassEx(ref wc) != 0;
+            }
 
             _window = CreateWindowEx(WS_EX_TOOLWINDOW, ClassName, "DriveSyncTrayIcon", WS_POPUP,
-                0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+                0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, module, IntPtr.Zero);
+
+            if (_window != IntPtr.Zero)
+            {
+                lock (Icons)
+                {
+                    Icons[_window] = this;
+                }
+            }
 
             // Windows keeps messages from Explorer away from a program started as administrator
             // unless each one is let through.
@@ -162,6 +181,21 @@ namespace DriveSync.WPF.Services
             return IntPtr.Zero;
         }
 
+        private static IntPtr Dispatch(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
+        {
+            TrayIcon? icon;
+            lock (Icons)
+            {
+                Icons.TryGetValue(hwnd, out icon);
+            }
+
+            // Messages that come while the window is being made, or after its icon has gone,
+            // are Windows' own to answer.
+            return icon != null
+                ? icon.OnMessage(hwnd, message, wParam, lParam)
+                : DefWindowProc(hwnd, message, wParam, lParam);
+        }
+
         private IntPtr OnMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam)
         {
             if (message == TaskbarCreated && TaskbarCreated != 0)
@@ -219,6 +253,11 @@ namespace DriveSync.WPF.Services
 
             if (_window != IntPtr.Zero)
             {
+                lock (Icons)
+                {
+                    Icons.Remove(_window);
+                }
+
                 DestroyWindow(_window);
             }
         }

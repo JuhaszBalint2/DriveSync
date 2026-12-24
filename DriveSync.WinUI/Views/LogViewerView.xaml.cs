@@ -49,6 +49,10 @@ namespace DriveSync.WinUI.Views
             SyncChangeKind.Moved => "AccentTextFillColorPrimaryBrush",
             _ => "TextFillColorSecondaryBrush"
         }];
+
+        /// <summary>What a screen reader says for the row: what happens, and to which file. A list
+        /// row is named after its item, which was otherwise this class's own name.</summary>
+        public override string ToString() => $"{KindLabel}: {Path}";
     }
 
     /// <summary>The changes of one kind, under a heading saying how many.</summary>
@@ -132,6 +136,11 @@ namespace DriveSync.WinUI.Views
 
             // Grouped by what happened, in the order the kinds are declared.
             Groups.Source = _rows.GroupBy(r => r.KindLabel).Select(g => new ChangeGroup(g.Key, g)).ToList();
+
+            // Given to the list here, now that there is something in it. The binding in the
+            // markup is made once, while the window is built, before any of this was known,
+            // and left the list empty under a summary that counted what was in it.
+            ChangeList.ItemsSource = Groups.View;
 
             var counts = SyncChanges.Summarise(changes.Where(c => c.Label == null || c.Kind != SyncChangeKind.KeptNewer).ToList());
             SummaryText.Text = _rows.Count == 0
