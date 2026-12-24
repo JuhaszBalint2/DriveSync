@@ -64,6 +64,7 @@ namespace DriveSync.WinUI
                 if (Nav.SettingsItem is NavigationViewItem settings)
                 {
                     settings.Content = L.T("Settings");
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(settings, L.T("Settings"));
                 }
             };
 
@@ -91,7 +92,7 @@ namespace DriveSync.WinUI
         /// its place in its own units, and the two read each other's wrongly on a scaled screen.
         /// </summary>
         private static string PlaceFile => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "window-winui.json");
+            DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", "window-winui.json");
 
         private sealed class SavedPlace
         {

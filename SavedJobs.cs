@@ -164,7 +164,7 @@ namespace DriveSync.WPF.Services
     public static class SavedJobStore
     {
         public static string FilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "jobs.json");
 

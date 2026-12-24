@@ -44,7 +44,7 @@ namespace DriveSync.WPF.Services
     public static class ConfigPassword
     {
         private static string StoredPasswordFile => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "config-password.bin");
 

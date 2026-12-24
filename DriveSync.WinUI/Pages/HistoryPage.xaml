@@ -15,16 +15,17 @@
             <TextBlock Text="{x:Bind h:L.T('HistoryLede')}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </StackPanel>
         <Grid Grid.Row="1">
-            <ListView x:Name="Runs" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Runs_ItemClick">
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
-                        <Setter Property="Margin" Value="0,0,0,6"/>
-                        <Setter Property="Padding" Value="0"/>
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.ItemTemplate>
+            <!-- Each run a button, opened alike with the mouse, the keyboard or a screen reader. -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsRepeater x:Name="Runs">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="6"/>
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
                     <DataTemplate x:DataType="pages:HistoryRow">
+                        <Button Tag="{x:Bind}" Click="Run_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Padding="0" Background="Transparent" BorderThickness="0"
+                                AutomationProperties.Name="{x:Bind Description}" AutomationProperties.AutomationId="HistoryRun">
                         <Border Style="{StaticResource CardStyle}" Padding="16,12">
                             <Grid ColumnSpacing="14">
                                 <Grid.ColumnDefinitions>
@@ -42,9 +43,11 @@
                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             </Grid>
                         </Border>
+                        </Button>
                     </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+            </ScrollViewer>
             <TextBlock x:Name="EmptyText" Text="{x:Bind h:L.T('NoSyncHistoryAvailable')}" Visibility="Collapsed" TextWrapping="Wrap"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         </Grid>

@@ -68,7 +68,7 @@ namespace DriveSync.Infrastructure.Services
         /// an administrator may write, which DriveSync no longer runs as.
         /// </summary>
         private static readonly string VersionHistoryFile = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             VERSION_HISTORY_FILE);
 
@@ -123,7 +123,7 @@ namespace DriveSync.Infrastructure.Services
 
                 // Add additional checks to verify if versions exist locally
                 string baseDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    DriveSync.WPF.AppFolders.LocalAppData,
                     "DriveSync",
                     "RcloneVersions"
                 );
@@ -171,7 +171,7 @@ namespace DriveSync.Infrastructure.Services
 
                     // Add additional checks to verify if latest version is already installed
                     string baseDirectory = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        DriveSync.WPF.AppFolders.LocalAppData,
                         "DriveSync",
                         "RcloneVersions"
                     );

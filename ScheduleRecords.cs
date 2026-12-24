@@ -85,7 +85,7 @@ namespace DriveSync.WPF.Services
         public const string SkippedMetered = "metered";
 
         private static string FilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "schedule-runs.json");
 

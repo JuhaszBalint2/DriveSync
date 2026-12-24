@@ -114,8 +114,12 @@ namespace DriveSync.WinUI.Pages
                 _settings.SaveChosen();
 
                 // The settings only mean something once Windows has been told.
-                DriveSync.WPF.Services.StartupRegistration.Apply(_settings.LaunchAtStartup, null);
-                DriveSync.WPF.Services.ExplorerMenu.Apply(_settings.ExplorerMenu, null);
+                // Not from a test profile, which leaves Windows alone.
+                if (!AppFolders.IsTestProfile)
+                {
+                    DriveSync.WPF.Services.StartupRegistration.Apply(_settings.LaunchAtStartup, null);
+                    DriveSync.WPF.Services.ExplorerMenu.Apply(_settings.ExplorerMenu, null);
+                }
 
                 // The icon beside the clock shows or goes at once, not at the next start.
                 App.Tray?.Reconsider();

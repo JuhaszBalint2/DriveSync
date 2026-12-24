@@ -148,8 +148,21 @@
                                 <Flyout x:Name="SourceFlyout" Placement="BottomEdgeAlignedLeft" Closed="SourceFlyout_Closed">
                                     <StackPanel MinWidth="320" MaxWidth="440" Spacing="6">
                                         <TextBlock Text="{x:Bind h:L.T('PickStorage')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                        <ListView ItemsSource="{x:Bind VM.RemoteChoices}" ItemTemplate="{StaticResource StorageChoice}"
-                                                  SelectionMode="None" IsItemClickEnabled="True" ItemClick="SourceChoice_ItemClick" MaxHeight="300"/>
+                                        <!-- Buttons, so a location is chosen alike with the mouse, the keyboard or a screen reader. -->
+                                        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                                            <ItemsRepeater ItemsSource="{x:Bind VM.RemoteChoices}">
+                                                <ItemsRepeater.ItemTemplate>
+                                                    <DataTemplate x:DataType="svc:RemotePresentation">
+                                                        <Button Tag="{x:Bind}" Click="SourceChoice_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                                Background="Transparent" BorderThickness="0" Padding="8,7" Margin="0,0,0,2"
+                                                                AutomationProperties.Name="{x:Bind Name}">
+                                                            <ContentControl Content="{x:Bind}" ContentTemplate="{StaticResource StorageChoice}"
+                                                                            HorizontalContentAlignment="Stretch" IsTabStop="False"/>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsRepeater.ItemTemplate>
+                                            </ItemsRepeater>
+                                        </ScrollViewer>
                                     </StackPanel>
                                 </Flyout>
                             </FlyoutBase.AttachedFlyout>
@@ -194,8 +207,21 @@
                                 <Flyout x:Name="TargetFlyout" Placement="BottomEdgeAlignedLeft" Closed="TargetFlyout_Closed">
                                     <StackPanel MinWidth="320" MaxWidth="440" Spacing="6">
                                         <TextBlock Text="{x:Bind h:L.T('PickStorage')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                                        <ListView ItemsSource="{x:Bind VM.RemoteChoices}" ItemTemplate="{StaticResource StorageChoice}"
-                                                  SelectionMode="None" IsItemClickEnabled="True" ItemClick="TargetChoice_ItemClick" MaxHeight="300"/>
+                                        <!-- Buttons, so a location is chosen alike with the mouse, the keyboard or a screen reader. -->
+                                        <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                                            <ItemsRepeater ItemsSource="{x:Bind VM.RemoteChoices}">
+                                                <ItemsRepeater.ItemTemplate>
+                                                    <DataTemplate x:DataType="svc:RemotePresentation">
+                                                        <Button Tag="{x:Bind}" Click="TargetChoice_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                                Background="Transparent" BorderThickness="0" Padding="8,7" Margin="0,0,0,2"
+                                                                AutomationProperties.Name="{x:Bind Name}">
+                                                            <ContentControl Content="{x:Bind}" ContentTemplate="{StaticResource StorageChoice}"
+                                                                            HorizontalContentAlignment="Stretch" IsTabStop="False"/>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsRepeater.ItemTemplate>
+                                            </ItemsRepeater>
+                                        </ScrollViewer>
                                     </StackPanel>
                                 </Flyout>
                             </FlyoutBase.AttachedFlyout>

@@ -44,7 +44,7 @@ namespace DriveSync.Infrastructure.Services
             _logger = logger;
             _versionService = versionService;
             _baseDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                DriveSync.WPF.AppFolders.LocalAppData,
                 "DriveSync",
                 "RcloneVersions"
             );

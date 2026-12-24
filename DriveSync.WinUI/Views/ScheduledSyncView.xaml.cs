@@ -597,6 +597,16 @@ namespace DriveSync.WinUI.Views
 
         private async void CreateTaskButton_Click(object sender, RoutedEventArgs e)
         {
+            if (DriveSync.WPF.AppFolders.IsTestProfile)
+            {
+                await ThemedMessageBox.ShowAsync(
+                    LocalizationManager.Instance["TestProfileNoSchedules"],
+                    LocalizationManager.Instance["ScheduledTasksTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
             try
             {
                 // Input validation

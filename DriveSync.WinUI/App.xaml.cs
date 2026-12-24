@@ -57,7 +57,7 @@ namespace DriveSync.WinUI
 
         /// <summary>Where the rolling log files live: the same folder as the WPF app's.</summary>
         private static string LogDirectory => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "Logs");
 

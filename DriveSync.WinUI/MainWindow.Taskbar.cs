@@ -34,6 +34,13 @@ namespace DriveSync.WinUI
             // session either way, so it is stopped now, cleanly, rather than cut off.
             _sessionProc = (hwnd, message, wParam, lParam, _, _) =>
             {
+                // Which way a close arrives, for telling a person's click from a message sent from outside.
+                if (message == 0x0010 /* WM_CLOSE */ ||
+                    (message == 0x0112 /* WM_SYSCOMMAND */ && ((long)wParam & 0xFFF0) == 0xF060 /* SC_CLOSE */))
+                {
+                    Serilog.Log.Information("Close asked for by {Message}, lParam {LParam}", message == 0x0010 ? "WM_CLOSE" : "SC_CLOSE (title bar, Alt+F4 or the taskbar)", lParam);
+                }
+
                 if (message == WmQueryEndSession)
                 {
                     try

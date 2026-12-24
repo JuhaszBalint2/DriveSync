@@ -18,9 +18,11 @@ namespace DriveSync.WinUI
     {
         // One window's worth of DriveSync per signed in user, whichever of the two apps it is: the
         // same names as the WPF app's, so starting either brings forward the one already open.
-        private const string InstanceMutexName = @"Local\DriveSync.Window";
-        private const string ShowSignalName = @"Local\DriveSync.Window.Show";
-        private const string ShownSignalName = @"Local\DriveSync.Window.Shown";
+        // A test profile has signals of its own, so a test never brings forward, or is handed
+        // over to, the DriveSync the person is using.
+        private static readonly string InstanceMutexName = @"Local\DriveSync.Window" + AppFolders.SignalSuffix;
+        private static readonly string ShowSignalName = @"Local\DriveSync.Window.Show" + AppFolders.SignalSuffix;
+        private static readonly string ShownSignalName = @"Local\DriveSync.Window.Shown" + AppFolders.SignalSuffix;
 
         private static Mutex? _instanceMutex;
         private static EventWaitHandle? _showSignal;
@@ -127,7 +129,16 @@ namespace DriveSync.WinUI
                 return;
             }
 
+            // A test profile leaves Windows alone: the schedules, the start at sign in and Explorer's
+            // menu are the person's, not the test's.
+            var testProfile = AppFolders.IsTestProfile;
+            if (testProfile)
+            {
+                logger.LogInformation("Running with the test profile; Windows' schedules, start and menu are left alone");
+            }
+
             // Old schedules that started a shell command are rewritten to start DriveSync.
+            if (!testProfile)
             try
             {
                 var moved = ScheduledTaskMigration.Run(ServiceProvider.GetRequiredService<IRcloneService>(), logger);
@@ -142,7 +153,7 @@ namespace DriveSync.WinUI
             }
 
             // Tasks an older version made still start DriveSync as an administrator.
-            var stillRaised = TaskRights.Lower(logger);
+            var stillRaised = testProfile ? new List<string>() : TaskRights.Lower(logger);
 
             // rclone's settings protected by a password DriveSync does not hold: asked for now.
             try
@@ -162,8 +173,11 @@ namespace DriveSync.WinUI
 
             // Kept in step with the settings at every start, which also repairs them when the
             // application has been moved since they were switched on.
-            StartupRegistration.Apply(settings.LaunchAtStartup, logger);
-            ExplorerMenu.Apply(settings.ExplorerMenu, logger);
+            if (!testProfile)
+            {
+                StartupRegistration.Apply(settings.LaunchAtStartup, logger);
+                ExplorerMenu.Apply(settings.ExplorerMenu, logger);
+            }
             _ = LocalSnapshot.CleanUpLeftoversAsync();
 
             // The questions the engine asks while it works.
@@ -230,6 +244,7 @@ namespace DriveSync.WinUI
         /// </summary>
         private async void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
         {
+            Log.Information("The window is being closed");
             Window?.KeepPlace();
 
             if (Tray?.PutAwayInsteadOfClosing() == true)
@@ -253,6 +268,7 @@ namespace DriveSync.WinUI
 
         private void OnWindowClosed(object sender, Microsoft.UI.Xaml.WindowEventArgs args)
         {
+            Log.Information("The window closed (reopening: {Reopening})", _reopening);
             if (!_reopening)
             {
                 EndOfApplication();
@@ -371,7 +387,7 @@ namespace DriveSync.WinUI
                 }
 
                 var baseDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "RcloneVersions");
+                    DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", "RcloneVersions");
 
                 var currentVersionExists = !string.IsNullOrEmpty(currentVersion) &&
                                            File.Exists(Path.Combine(baseDirectory, $"v{currentVersion}", "rclone.exe"));

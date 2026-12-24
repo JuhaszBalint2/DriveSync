@@ -218,7 +218,7 @@ namespace DriveSync.WPF.Services
         }
 
         public static string ScheduledLogPath(string taskName) => System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "Logs",
             "ScheduledSync-" + taskName + ".log");

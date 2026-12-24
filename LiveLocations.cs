@@ -729,7 +729,7 @@ namespace DriveSync.WPF.Services
         private static readonly object RememberedGate = new object();
 
         private static string RememberedFile => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "live-locations.json");
 

@@ -489,7 +489,7 @@ namespace DriveSync.WPF.Services
         private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
         public static string FilePath => PathOverride ?? System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", FileName);
+            DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", FileName);
 
         public static void Append(DeletionRecord record) => Append(new[] { record });
 

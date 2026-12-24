@@ -103,7 +103,7 @@ namespace DriveSync.WPF.Services
 
         /// <summary>Where the DriveSync processes say how many transfers each has moving.</summary>
         internal static string SharePath { get; set; } = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "bandwidth-share.json");
+            DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", "bandwidth-share.json");
 
         private const string ShareMutexName = @"Local\DriveSync.BandwidthShare";
 

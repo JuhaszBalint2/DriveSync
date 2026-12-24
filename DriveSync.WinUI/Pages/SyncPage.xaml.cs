@@ -79,11 +79,11 @@ namespace DriveSync.WinUI.Pages
 
         private void TargetFlyout_Closed(object? sender, object e) => VM.IsTargetPickerOpen = false;
 
-        private void SourceChoice_ItemClick(object sender, ItemClickEventArgs e) =>
-            Commands.Run(VM, "PickSource", e.ClickedItem as RemotePresentation);
+        private void SourceChoice_Click(object sender, RoutedEventArgs e) =>
+            Commands.Run(VM, "PickSource", (sender as FrameworkElement)?.Tag as RemotePresentation);
 
-        private void TargetChoice_ItemClick(object sender, ItemClickEventArgs e) =>
-            Commands.Run(VM, "PickTarget", e.ClickedItem as RemotePresentation);
+        private void TargetChoice_Click(object sender, RoutedEventArgs e) =>
+            Commands.Run(VM, "PickTarget", (sender as FrameworkElement)?.Tag as RemotePresentation);
 
         /// <summary>
         /// A folder on this computer can also be opened in Explorer, from the right click menu.

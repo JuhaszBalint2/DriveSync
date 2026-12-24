@@ -149,7 +149,7 @@ namespace DriveSync.WPF.Services
         /// folder is left here first and the signal sent after.
         /// </summary>
         private static string HandoverDirectory => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "Handover");
 

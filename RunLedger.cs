@@ -258,7 +258,7 @@ namespace DriveSync.WPF.Services
         internal static string? PathOverride;
 
         public static string FilePath => PathOverride ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "runs.jsonl");
 

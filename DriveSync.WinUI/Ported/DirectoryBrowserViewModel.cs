@@ -106,6 +106,9 @@ namespace DriveSync.WPF.ViewModels
         public string Label { get; }
         public string Path { get; }
         public bool IsCurrent { get; }
+
+        /// <summary>What the path bar shows for it.</summary>
+        public override string ToString() => Label;
     }
 
     public partial class DirectoryBrowserViewModel : ObservableObject

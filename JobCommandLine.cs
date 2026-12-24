@@ -65,7 +65,7 @@ namespace DriveSync.WPF.Services
                     who = Environment.UserName;
                 }
 
-                return "DriveSync.RunJob." + who;
+                return "DriveSync.RunJob." + who + DriveSync.WPF.AppFolders.SignalSuffix;
             }
         }
 

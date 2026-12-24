@@ -65,7 +65,7 @@ namespace DriveSync.WPF.Localization
             // only an administrator may write, and DriveSync no longer runs as one: the choice
             // of language would have been forgotten at every start.
             settingsPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                DriveSync.WPF.AppFolders.LocalAppData,
                 "DriveSync",
                 "localization.json");
             LoadSettings();
@@ -399,6 +399,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(englishTranslations, "WinUIMoreSettings", "The other settings are still being moved to this version. Until then they are in the current DriveSync, and they apply to both.");
             SafeAddTranslation(englishTranslations, "WinUIOpenClassic", "Open in the current DriveSync");
             SafeAddTranslation(englishTranslations, "WinUIPortingText", "This part of DriveSync is still being moved to the new Windows 11 interface. Until then it works in the current DriveSync, which uses the same settings, locations and schedules.");
+            SafeAddTranslation(englishTranslations, "TestProfileNoSchedules", "DriveSync is running with a test profile, which does not make or change schedules: they belong to Windows, not to the profile.");
             SafeAddTranslation(englishTranslations, "HomeOpenJob", "Open on the sync screen, to look at or change");
             SafeAddTranslation(englishTranslations, "SettingsSaved", "Settings saved.");
             SafeAddTranslation(englishTranslations, "HistoryLede", "The last syncs started here, newest first. Open one to see what it changed.");
@@ -2175,6 +2176,7 @@ namespace DriveSync.WPF.Localization
             SafeAddTranslation(hungarianTranslations, "WinUIMoreSettings", "A többi beállítás átköltöztetése még folyamatban van. Addig a jelenlegi DriveSyncben érhetők el, és mindkettőre érvényesek.");
             SafeAddTranslation(hungarianTranslations, "WinUIOpenClassic", "Megnyitás a jelenlegi DriveSyncben");
             SafeAddTranslation(hungarianTranslations, "WinUIPortingText", "A DriveSync ezen része még átköltözik az új Windows 11-es felületre. Addig a jelenlegi DriveSyncben működik, amely ugyanazokat a beállításokat, helyeket és ütemezéseket használja.");
+            SafeAddTranslation(hungarianTranslations, "TestProfileNoSchedules", "A DriveSync tesztprofillal fut, amely nem hoz létre és nem módosít ütemezéseket: ezek a Windowshoz tartoznak, nem a profilhoz.");
             SafeAddTranslation(hungarianTranslations, "HomeOpenJob", "Megnyitás a szinkronizálás oldalon, megtekintésre vagy módosításra");
             SafeAddTranslation(hungarianTranslations, "SettingsSaved", "Beállítások mentve.");
             SafeAddTranslation(hungarianTranslations, "HistoryLede", "Az innen indított legutóbbi szinkronizálások, a legújabb elöl. Nyisson meg egyet, hogy lássa, mit változtatott.");

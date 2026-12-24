@@ -400,7 +400,7 @@ namespace DriveSync.WPF.Services
         }
 
         private static string LogPathFor(SavedJob job) => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "Logs",
             "Watched-" + job.Id + ".log");

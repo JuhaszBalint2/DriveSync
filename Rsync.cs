@@ -36,7 +36,7 @@ namespace DriveSync.WPF.Services
         internal static string? FolderOverride;
 
         public static string Folder => FolderOverride ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "Rsync");
+            DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", "Rsync");
 
         public static string ManagedFolder => Path.Combine(Folder, Version);
 
@@ -232,7 +232,7 @@ namespace DriveSync.WPF.Services
         private static readonly object Gate = new();
 
         public static string FilePath => PathOverride ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "rsync-servers.json");
+            DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", "rsync-servers.json");
 
         public static bool IsServerName(string? name) =>
             !string.IsNullOrWhiteSpace(name) && name.Trim().StartsWith(Prefix, StringComparison.OrdinalIgnoreCase);

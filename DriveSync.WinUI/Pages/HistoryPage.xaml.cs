@@ -48,9 +48,9 @@ namespace DriveSync.WinUI.Pages
             EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private async void Runs_ItemClick(object sender, ItemClickEventArgs e)
+        private async void Run_Click(object sender, RoutedEventArgs e)
         {
-            if (e.ClickedItem is not HistoryRow { Item: var item })
+            if ((sender as FrameworkElement)?.Tag is not HistoryRow { Item: var item })
             {
                 return;
             }

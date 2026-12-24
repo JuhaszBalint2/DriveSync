@@ -85,5 +85,6 @@
     <Compile Include="..\RemotePreviewCache.cs" Link="RemotePreviewCache.cs" />
     <Compile Include="..\LiveLocations.cs" Link="LiveLocations.cs" />
     <Compile Include="..\UninstallCleanup.cs" Link="UninstallCleanup.cs" />
+    <Compile Include="..\AppFolders.cs" Link="AppFolders.cs" />
   </ItemGroup>
 </Project>

@@ -16,7 +16,7 @@ namespace DriveSync.WPF
         /// user's choices were lost on restart.
         /// </summary>
         private static readonly string SettingsFile = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             SettingsFileName);
 
@@ -516,7 +516,7 @@ namespace DriveSync.WPF
             try
             {
                 var root = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    DriveSync.WPF.AppFolders.LocalAppData,
                     "DriveSync",
                     "RcloneVersions");
 

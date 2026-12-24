@@ -69,7 +69,7 @@ namespace DriveSync.WPF.Services
             _videoThumbnailer = new VideoThumbnailer(logger);
 
             _cacheRoot = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                DriveSync.WPF.AppFolders.LocalAppData,
                 "DriveSync",
                 "PreviewCache");
 

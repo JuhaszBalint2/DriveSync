@@ -44,7 +44,7 @@ namespace DriveSync.WPF.Services
         }
 
         private static string DataDirectory => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync");
 
         private static string LinksDirectory => Path.Combine(DataDirectory, "Snapshots");

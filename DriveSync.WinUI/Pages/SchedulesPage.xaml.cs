@@ -139,6 +139,16 @@ namespace DriveSync.WinUI.Pages
         /// </summary>
         private async System.Threading.Tasks.Task ApplyToSelected(Action<ScheduledTask> action, string successKey)
         {
+            if (DriveSync.WPF.AppFolders.IsTestProfile)
+            {
+                await ThemedMessageBox.ShowAsync(
+                    LocalizationManager.Instance["TestProfileNoSchedules"],
+                    LocalizationManager.Instance["ScheduledTasksTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
             var selected = SelectedTask;
             if (selected == null)
             {
@@ -234,6 +244,16 @@ namespace DriveSync.WinUI.Pages
 
         private async void DeleteButton_Click(object sender, RoutedEventArgs e)
         {
+            if (DriveSync.WPF.AppFolders.IsTestProfile)
+            {
+                await ThemedMessageBox.ShowAsync(
+                    LocalizationManager.Instance["TestProfileNoSchedules"],
+                    LocalizationManager.Instance["ScheduledTasksTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
             var selected = SelectedTask;
             if (selected == null)
             {

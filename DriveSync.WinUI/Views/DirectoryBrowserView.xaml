@@ -98,14 +98,11 @@
             <Border Grid.Column="1" CornerRadius="4" BorderThickness="1" Padding="4,0"
                     Background="{ThemeResource ControlFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                <!-- No template of its own: the bar adds an "…" entry with nothing behind it when the
+                     path is too long to show, and a compiled template fails on that. Each segment
+                     says its own name. -->
                 <BreadcrumbBar x:Name="Path" VerticalAlignment="Center" ItemsSource="{x:Bind VM.Breadcrumbs, Mode=OneWay}"
-                               ItemClicked="Path_ItemClicked">
-                    <BreadcrumbBar.ItemTemplate>
-                        <DataTemplate x:DataType="vm:BreadcrumbItem">
-                            <BreadcrumbBarItem Content="{x:Bind Label}"/>
-                        </DataTemplate>
-                    </BreadcrumbBar.ItemTemplate>
-                </BreadcrumbBar>
+                               ItemClicked="Path_ItemClicked"/>
             </Border>
 
             <TextBox x:Name="FilterBox" Grid.Column="2" PlaceholderText="{x:Bind h:L.T('BrowserSearchPlaceholder')}"

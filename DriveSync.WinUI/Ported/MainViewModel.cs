@@ -994,7 +994,7 @@ namespace DriveSync.WPF.ViewModels
 
         /// <summary>Where the last known sizes are kept between runs.</summary>
         private static string SpaceFilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "known-sizes.json");
 
@@ -1449,7 +1449,7 @@ namespace DriveSync.WPF.ViewModels
 
             // A schedule that failed overnight is the thing a backup tool must not stay
             // quiet about, and nothing can report it at the time because the app is closed.
-            if (!LookOnly)
+            if (!LookOnly && !AppFolders.IsTestProfile)
             {
                 Task.Run(() => _notificationService.ReportScheduledFailures());
             }
@@ -1678,7 +1678,7 @@ namespace DriveSync.WPF.ViewModels
         private static string GetHistoryFilePath()
         {
             var directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                DriveSync.WPF.AppFolders.LocalAppData,
                 "DriveSync");
             Directory.CreateDirectory(directory);
             return Path.Combine(directory, HistoryFileName);
@@ -1846,7 +1846,7 @@ namespace DriveSync.WPF.ViewModels
             try
             {
                 var path = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    DriveSync.WPF.AppFolders.LocalAppData,
                     "DriveSync",
                     "Logs",
                     "ScheduledSync-" + taskName + ".log");
@@ -3197,7 +3197,7 @@ namespace DriveSync.WPF.ViewModels
         partial void OnMakeSnapshotsChanged(bool value) => RememberJob();
 
         private static string LastJobFilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            DriveSync.WPF.AppFolders.LocalAppData,
             "DriveSync",
             "last-job.json");
 

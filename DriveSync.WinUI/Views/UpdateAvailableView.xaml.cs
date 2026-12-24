@@ -105,7 +105,7 @@ namespace DriveSync.WinUI.Views
 
         private static bool VersionExists(string version) =>
             !string.IsNullOrEmpty(version) && File.Exists(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                DriveSync.WPF.AppFolders.LocalAppData,
                 "DriveSync", "RcloneVersions", $"v{version}", "rclone.exe"));
 
         private void LanguageSwitchButton_Click(object sender, RoutedEventArgs e) =>
@@ -224,7 +224,7 @@ namespace DriveSync.WinUI.Views
                 DownloadProgressBar.Value = 0;
 
                 var baseDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriveSync", "RcloneVersions");
+                    DriveSync.WPF.AppFolders.LocalAppData, "DriveSync", "RcloneVersions");
                 Directory.CreateDirectory(baseDirectory);
 
                 var downloadPath = Path.Combine(baseDirectory, $"rclone-v{_targetVersion}-windows-amd64.zip");
