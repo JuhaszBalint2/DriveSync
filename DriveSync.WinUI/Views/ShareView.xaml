@@ -1,0 +1,81 @@
+<UserControl x:Class="DriveSync.WinUI.Views.ShareView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers">
+    <!-- Shares one location with other devices on the network, and says how to reach it. -->
+    <Grid Padding="24,20,24,18" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Spacing="4">
+            <TextBlock Text="{x:Bind Heading}" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap"/>
+            <TextBlock Text="{x:Bind h:L.T('ShareLede')}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12" Padding="0,0,12,0">
+                <!-- How the others will open it: each wants a different kind of server. -->
+                <StackPanel Spacing="4" Visibility="{x:Bind h:Fn.Show(IsSetup), Mode=OneWay}">
+                    <RadioButton x:Name="HttpChoice" GroupName="Protocol" IsChecked="True" Checked="Protocol_Checked" Content="{x:Bind h:L.T('ShareHttp')}"/>
+                    <TextBlock Text="{x:Bind h:L.T('ShareHttpHint')}" Margin="28,0,0,6" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" TextTrimming="None"/>
+                    <RadioButton x:Name="WebDavChoice" GroupName="Protocol" Checked="Protocol_Checked" Content="{x:Bind h:L.T('ShareWebDav')}"/>
+                    <TextBlock Text="{x:Bind h:L.T('ShareWebDavHint')}" Margin="28,0,0,6" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" TextTrimming="None"/>
+                    <RadioButton x:Name="DlnaChoice" GroupName="Protocol" Checked="Protocol_Checked" Content="{x:Bind h:L.T('ShareDlna')}"/>
+                    <TextBlock Text="{x:Bind h:L.T('ShareDlnaHint')}" Margin="28,0,0,6" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" TextTrimming="None"/>
+                    <CheckBox x:Name="ReadOnlyCheck" IsChecked="True" Content="{x:Bind h:L.T('ShareReadOnly')}" Margin="0,6,0,0"/>
+                    <ComboBox x:Name="AddressCombo" Header="{x:Bind h:L.T('ShareOnAddress')}" MinWidth="200" Margin="0,6,0,0"/>
+                </StackPanel>
+
+                <!-- Once running: the address, user name and password, each to copy. -->
+                <Grid ColumnSpacing="10" RowSpacing="8" Visibility="{x:Bind h:Fn.Show(IsShared), Mode=OneWay}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{x:Bind h:L.T('ShareAddress')}" VerticalAlignment="Center"/>
+                    <TextBox Grid.Column="1" Text="{x:Bind AddressText, Mode=OneWay}" IsReadOnly="True"/>
+                    <Button Grid.Column="2" Content="{x:Bind h:L.T('ShareCopy')}" Tag="Address" Click="Copy_Click"/>
+                    <TextBlock Grid.Row="1" Text="{x:Bind h:L.T('ShareUser')}" VerticalAlignment="Center" Visibility="{x:Bind h:Fn.Show(HasCredentials), Mode=OneWay}"/>
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{x:Bind UserText, Mode=OneWay}" IsReadOnly="True" Visibility="{x:Bind h:Fn.Show(HasCredentials), Mode=OneWay}"/>
+                    <Button Grid.Row="1" Grid.Column="2" Content="{x:Bind h:L.T('ShareCopy')}" Tag="User" Click="Copy_Click" Visibility="{x:Bind h:Fn.Show(HasCredentials), Mode=OneWay}"/>
+                    <TextBlock Grid.Row="2" Text="{x:Bind h:L.T('SharePassword')}" VerticalAlignment="Center" Visibility="{x:Bind h:Fn.Show(HasCredentials), Mode=OneWay}"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" Text="{x:Bind PasswordText, Mode=OneWay}" IsReadOnly="True" Visibility="{x:Bind h:Fn.Show(HasCredentials), Mode=OneWay}"/>
+                    <Button Grid.Row="2" Grid.Column="2" Content="{x:Bind h:L.T('ShareCopy')}" Tag="Password" Click="Copy_Click" Visibility="{x:Bind h:Fn.Show(HasCredentials), Mode=OneWay}"/>
+                    <TextBlock Grid.Row="3" Grid.ColumnSpan="3" Text="{x:Bind ConnectHint, Mode=OneWay}" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Grid>
+
+                <TextBlock Text="{x:Bind h:L.T('ShareTrustNote')}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ProgressRing Width="16" Height="16" IsActive="{x:Bind IsBusy, Mode=OneWay}" Visibility="{x:Bind h:Fn.Show(IsBusy), Mode=OneWay}"/>
+                <TextBlock Text="{x:Bind StatusMessage, Mode=OneWay}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="{x:Bind h:L.T('ShareStart')}" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind CanStart, Mode=OneWay}"
+                        Visibility="{x:Bind h:Fn.Show(IsSetup), Mode=OneWay}" Click="Start_Click"/>
+                <Button Content="{x:Bind h:L.T('ShareStop')}" IsEnabled="{x:Bind IsIdle, Mode=OneWay}"
+                        Visibility="{x:Bind h:Fn.Show(IsShared), Mode=OneWay}" Click="Stop_Click"/>
+                <Button Content="{x:Bind h:L.T('Close')}" MinWidth="100" IsEnabled="{x:Bind IsIdle, Mode=OneWay}" Click="Close_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

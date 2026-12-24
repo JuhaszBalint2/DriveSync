@@ -24,7 +24,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="{x:Bind KindLabel}" Style="{StaticResource SecondaryTextStyle}"/>
                         <TextBlock Text="·" Style="{StaticResource SecondaryTextStyle}" Visibility="{x:Bind h:Fn.Present(SpaceText), Mode=OneWay}"/>
-                        <ProgressRing Width="12" Height="12" IsActive="{x:Bind IsLoadingSpace, Mode=OneWay}"
+                        <ProgressRing Width="16" Height="16" IsActive="{x:Bind IsLoadingSpace, Mode=OneWay}"
                                       Visibility="{x:Bind h:Fn.Show(IsLoadingSpace), Mode=OneWay}"/>
                         <TextBlock Text="{x:Bind SpaceText, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}" TextTrimming="None" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -170,7 +170,7 @@
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                ToolTipService.ToolTip="{x:Bind VM.SourcePath, Mode=OneWay}"/>
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <ProgressRing Width="12" Height="12" IsActive="{x:Bind VM.IsSourceSpaceLoading, Mode=OneWay}"
+                                        <ProgressRing Width="16" Height="16" IsActive="{x:Bind VM.IsSourceSpaceLoading, Mode=OneWay}"
                                                       Visibility="{x:Bind h:Fn.Show(VM.IsSourceSpaceLoading), Mode=OneWay}"/>
                                         <TextBlock Text="{x:Bind VM.SourceSpaceSummary, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}"
                                                    Visibility="{x:Bind h:Fn.Present(VM.SourceSpaceSummary), Mode=OneWay}"/>
@@ -216,7 +216,7 @@
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                ToolTipService.ToolTip="{x:Bind VM.TargetPath, Mode=OneWay}"/>
                                     <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <ProgressRing Width="12" Height="12" IsActive="{x:Bind VM.IsTargetSpaceLoading, Mode=OneWay}"
+                                        <ProgressRing Width="16" Height="16" IsActive="{x:Bind VM.IsTargetSpaceLoading, Mode=OneWay}"
                                                       Visibility="{x:Bind h:Fn.Show(VM.IsTargetSpaceLoading), Mode=OneWay}"/>
                                         <TextBlock Text="{x:Bind VM.TargetSpaceSummary, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}"
                                                    Visibility="{x:Bind h:Fn.Present(VM.TargetSpaceSummary), Mode=OneWay}"/>

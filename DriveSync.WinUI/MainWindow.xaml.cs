@@ -164,6 +164,12 @@ namespace DriveSync.WinUI
                 case "Deletions":
                     ContentFrame.Navigate(typeof(DeletionsPage));
                     break;
+                case "Restore":
+                    ContentFrame.Navigate(typeof(RestorePage));
+                    break;
+                case "Storage":
+                    ContentFrame.Navigate(typeof(StoragePage));
+                    break;
                 case null:
                     break;
                 default:
