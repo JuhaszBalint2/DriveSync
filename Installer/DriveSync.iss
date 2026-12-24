@@ -1,12 +1,13 @@
 ﻿; DriveSync installer.
 ;
 ; Built by build-installer.ps1 beside this file, which publishes the application into a new folder
-; under ..\publish and passes that folder and the version from DriveSync.csproj. Compile it by hand
-; only with /DBuildPath set to such a folder.
+; under ..\publish and passes that folder and the version from the project: the WinUI app, or with
+; -App Wpf the WPF one. Both are DriveSync.exe, so either installs over the other. Compile it by
+; hand only with /DBuildPath set to such a folder.
 
 #define MyAppName "DriveSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.0"
+  #define MyAppVersion "3.0.0"
 #endif
 #define MyAppPublisher "Juhász Bálint József"
 #define MyAppURL "https://github.com/JuhaszBalint2/DriveSync"
@@ -35,11 +36,13 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
-; The application is published for 64-bit Windows 10 1809 and later, as it is built.
+; The application is published for 64-bit Windows 10 1809 and later, as it is built; the WinUI
+; app's look is Windows 11's, and on Windows 10 it works with Windows 10's materials instead.
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-; DriveSync runs as administrator, so it is installed for the whole computer.
+; Installed for the whole computer, in Program Files, where only an administrator can change it.
+; DriveSync itself runs with the rights of whoever uses it.
 PrivilegesRequired=admin
 OutputDir={#OutputDirPath}
 OutputBaseFilename=DriveSync Setup {#MyAppVersion}
@@ -72,8 +75,9 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-; Started through the shell, since DriveSync asks for administrator rights.
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent shellexec
+; Started as the person who ran the installer, not with the installer's administrator rights:
+; DriveSync runs as the person does, and so must its first start.
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]
 ; Written beside the program by DriveSync itself: the language chosen, and rclone's versions.

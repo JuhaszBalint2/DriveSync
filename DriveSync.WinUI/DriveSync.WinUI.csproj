@@ -7,7 +7,9 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>DriveSync.WinUI</RootNamespace>
-    <AssemblyName>DriveSync.WinUI</AssemblyName>
+    <!-- DriveSync.exe, as the WPF app was called: schedules, the start at sign in and Explorer's
+         menu all name the program, and installed over the WPF app they then go on working. -->
+    <AssemblyName>DriveSync</AssemblyName>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>

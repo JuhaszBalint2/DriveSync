@@ -32,6 +32,7 @@
   <ItemGroup>
     <!-- So the WinUI app's look-only mode can keep its record of runs apart from the real one. -->
     <InternalsVisibleTo Include="DriveSync.WinUI" />
+    <InternalsVisibleTo Include="DriveSync" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Localization\LocalizationManager.cs" Link="Localization\LocalizationManager.cs" />
