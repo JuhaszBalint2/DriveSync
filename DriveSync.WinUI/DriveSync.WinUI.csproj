@@ -20,7 +20,7 @@
     <ApplicationIcon>DriveSync.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>3.0.0</Version>
+    <Version>3.0.1</Version>
     <Product>DriveSync</Product>
   </PropertyGroup>
   <ItemGroup>

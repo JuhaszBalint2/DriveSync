@@ -7,7 +7,7 @@
 
 #define MyAppName "DriveSync"
 #ifndef MyAppVersion
-  #define MyAppVersion "3.0.0"
+  #define MyAppVersion "3.0.1"
 #endif
 #define MyAppPublisher "Juhász Bálint József"
 #define MyAppURL "https://github.com/JuhaszBalint2/DriveSync"
