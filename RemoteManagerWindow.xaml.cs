@@ -555,6 +555,13 @@ namespace DriveSync.WPF.Views
             }
         }
 
+        /// <summary>The rsync servers, kept by DriveSync rather than in rclone's settings.</summary>
+        private void RsyncServersButton_Click(object sender, RoutedEventArgs e)
+        {
+            var window = new RsyncServersWindow { Owner = this };
+            window.ShowDialog();
+        }
+
         private async void RefreshButton_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -721,6 +728,46 @@ namespace DriveSync.WPF.Views
         }
 
         /// <summary>
+        /// The locations that wrap this one or include it: an encrypted location, a shortcut, a
+        /// compressed one or a pool over it. Empty when there are none or the settings cannot be
+        /// read; this only adds a warning.
+        /// </summary>
+        private async Task<IReadOnlyList<string>> LocationsBuiltOnAsync(string remote)
+        {
+            var found = new List<string>();
+
+            try
+            {
+                foreach (var (name, config) in await _rcloneService.GetAllRemoteConfigs(CancellationToken.None))
+                {
+                    if (string.Equals(name, remote, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var wraps = config.TryGetValue("remote", out var under) &&
+                                string.Equals(CombineMembers.TargetOf(under ?? string.Empty), remote, StringComparison.OrdinalIgnoreCase) &&
+                                (under ?? string.Empty).Contains(':');
+
+                    var includes = config.TryGetValue("upstreams", out var upstreams) &&
+                                   CombineMembers.Split(upstreams).Any(e =>
+                                       string.Equals(CombineMembers.TargetOf(e), remote, StringComparison.OrdinalIgnoreCase));
+
+                    if (wraps || includes)
+                    {
+                        found.Add(name);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Could not look for locations built on {Remote}", remote);
+            }
+
+            return found;
+        }
+
+        /// <summary>
         /// The schedules that sync from or to a location, by the name they are listed under.
         /// Empty when there are none, and also when the schedules cannot be read: this only
         /// adds a warning, and must never stand in the way of removing a location.
@@ -781,6 +828,28 @@ namespace DriveSync.WPF.Views
                     selected.Name,
                     string.Join("\n", schedules.Select(s => "• " + s)));
 
+            // What else stops working with it: locations built on it, an encrypted one, a shortcut
+            // or a pool over it, and saved jobs that use it. Removing it used to break those with
+            // nothing said.
+            var dependents = await LocationsBuiltOnAsync(selected.Name);
+            var jobs = SavedJobStore.Load()
+                .Where(j => string.Equals(j.SourceRemote, selected.Name, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(j.TargetRemote, selected.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(j => j.Name)
+                .ToList();
+
+            if (dependents.Count > 0)
+            {
+                question += "\n\n" + string.Format(
+                    LocalizationManager.Instance["DeleteRemoteDependents"], string.Join("\n", dependents.Select(d => "• " + d)));
+            }
+
+            if (jobs.Count > 0)
+            {
+                question += "\n\n" + string.Format(
+                    LocalizationManager.Instance["DeleteRemoteJobs"], string.Join("\n", jobs.Select(j => "• " + j)));
+            }
+
             var answer = ThemedMessageBox.Show(
                 question,
                 LocalizationManager.Instance["RemoteManagerTitle"],
@@ -788,6 +857,20 @@ namespace DriveSync.WPF.Views
                 MessageBoxImage.Warning);
 
             if (answer != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            // An encrypted location's password is the only key to what was stored through it, and
+            // removing the location removes that password. Nothing is deleted, but without the
+            // password written down elsewhere the files can never be read again; that is said, and
+            // confirmed by typing the name.
+            if (string.Equals(selected.Type, "crypt", StringComparison.OrdinalIgnoreCase) &&
+                !TypedConfirmation.Ask(
+                    string.Format(LocalizationManager.Instance["DeleteCryptTitle"], selected.Name),
+                    string.Format(LocalizationManager.Instance["DeleteCryptExplain"], selected.Name),
+                    selected.Name,
+                    LocalizationManager.Instance["DeleteCryptAccept"]))
             {
                 return;
             }
@@ -1206,7 +1289,7 @@ namespace DriveSync.WPF.Views
         /// rather than just reported. Built from one recursive listing, which on a large
         /// account takes a while, so it can be left running while the window stays usable.
         /// </summary>
-        private async void SpaceUsage_Click(object sender, RoutedEventArgs e)
+        private void SpaceUsage_Click(object sender, RoutedEventArgs e)
         {
             var selected = SelectedRemote;
             if (selected == null)
@@ -1214,54 +1297,9 @@ namespace DriveSync.WPF.Views
                 return;
             }
 
-            IsBusy = true;
-            StatusMessage = string.Format(
-                LocalizationManager.Instance["CalculatingUsage"], selected.Name);
-
-            try
-            {
-                var folders = await _rcloneService.GetFolderUsage(
-                    selected.Name, string.Empty, CancellationToken.None);
-
-                if (folders.Count == 0)
-                {
-                    ThemedMessageBox.Show(
-                        LocalizationManager.Instance["UsageEmpty"],
-                        LocalizationManager.Instance["SpaceUsage"],
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                    return;
-                }
-
-                var lines = folders
-                    .Take(15)
-                    .Select(f => string.Format(
-                        "{0}  —  {1}",
-                        string.IsNullOrEmpty(f.Name)
-                            ? LocalizationManager.Instance["UsageLooseFiles"]
-                            : f.Name,
-                        ByteSize.Format(f.Bytes)));
-
-                var total = folders.Sum(f => f.Bytes);
-
-                ThemedMessageBox.Show(
-                    string.Join("\n", lines) + "\n\n" +
-                        string.Format(LocalizationManager.Instance["UsageTotal"], ByteSize.Format(total)),
-                    string.Format(LocalizationManager.Instance["SpaceUsageFor"], selected.Name),
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
-
-                StatusMessage = string.Empty;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "Could not work out what is using the space in {Remote}", selected.Name);
-                StatusMessage = ex.Message.Split('\n')[0].Trim();
-            }
-            finally
-            {
-                IsBusy = false;
-            }
+            // A window of its own, which can be gone down into folder by folder, rather than a
+            // message listing the top fifteen.
+            new SpaceWindow(_rcloneService, selected.Name, string.Empty) { Owner = this }.Show();
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)

@@ -1,215 +1,118 @@
-﻿<ResourceDictionary 
+﻿<ResourceDictionary
     x:Class="DriveSync.WPF.Views.WindowChrome"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:views="clr-namespace:DriveSync.WPF.Views">
-    
-    <!-- Window Button Style.
-         The glyphs take the title bar's text colour, which the window sets on the row of
-         buttons (dark on a light title bar, light on a dark one, and whichever reads on the
-         accent when Windows shows the accent on title bars). Hover and press shade the button
-         in that same colour, as Windows' own title bars do. They used to be white whatever the
-         title bar behind them. -->
-    <Style x:Key="WindowButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Foreground"
-                Value="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=StackPanel}}"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <!-- The background comes from the style alone, so the close button's own
-                         hover colour is not covered by the shared one. -->
-                    <Border x:Name="border"
-                            Background="{TemplateBinding Background}"
-                            BorderThickness="{TemplateBinding BorderThickness}">
-                        <ContentPresenter HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource TitleBarHoverBrush}"/>
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Background" Value="{DynamicResource TitleBarPressedBrush}"/>
-            </Trigger>
-        </Style.Triggers>
-    </Style>
 
-    <!-- Close turns red with a white cross under the pointer, in either theme, as on every
-         other window in Windows. -->
-    <Style x:Key="CloseButtonStyle" TargetType="Button" BasedOn="{StaticResource WindowButtonStyle}">
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="#C42B1C"/>
-                <Setter Property="Foreground" Value="White"/>
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Background" Value="#E6C42B1C"/>
-                <Setter Property="Foreground" Value="White"/>
-            </Trigger>
-        </Style.Triggers>
-    </Style>
+    <!-- Every window of DriveSync's: Windows 11's own frame, as a WinUI 3 app has it.
 
-    <!-- Window Style -->
-    <Style x:Key="ModernWindowStyle" TargetType="{x:Type Window}">
-        <Setter Property="WindowStyle" Value="None"/>
-        <Setter Property="AllowsTransparency" Value="True"/>
+         The window used to draw a frame of its own on a transparent window, which Windows can
+         put nothing behind: no Mica, no snap layouts under the maximize button, no rounded
+         corners of the system's. This is the real frame with the content drawn into it. The
+         title bar is WPF-UI's, which does what Windows' own does: it moves the window, a
+         double click maximizes one that can be, and the maximize button offers snap layouts.
+         Mica, the desktop showing faintly through the window, needs Windows 11; on Windows 10
+         the window is the theme's plain colour instead. -->
+    <!-- Not based on WPF-UI's own window style: a dictionary loaded from a file of its own
+         cannot reach another's styles when it is read, and this one supplies the whole
+         template anyway. -->
+    <Style x:Key="ModernWindowStyle"
+           TargetType="{x:Type ui:FluentWindow}">
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
         <!-- Every window has the one size it was designed and checked at; none is dragged larger
              or smaller. A window that should differ says so itself. -->
         <Setter Property="ResizeMode" Value="NoResize"/>
         <Setter Property="MinWidth" Value="300"/>
         <Setter Property="MinHeight" Value="200"/>
-        <Setter Property="Background" Value="{DynamicResource BackgroundBrush}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource WindowBorderBrush}"/>
-        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="ExtendsContentIntoTitleBar" Value="True"/>
+        <Setter Property="WindowBackdropType" Value="Mica"/>
+        <Setter Property="WindowCornerPreference" Value="Round"/>
+        <Setter Property="Background" Value="{DynamicResource ApplicationBackgroundBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="{x:Type Window}">
-                    <Border x:Name="WindowBorder"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="32"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
+                <ControlTemplate TargetType="{x:Type ui:FluentWindow}">
+                    <Grid Background="{TemplateBinding Background}"
+                          TextElement.Foreground="{TemplateBinding Foreground}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
 
-                            <!-- Title Bar. Its colours follow Windows: the window's own colour,
-                                 or the accent when Windows is set to show the accent on title
-                                 bars. The text colour set here is the one the title and the
-                                 buttons' glyphs are drawn in. -->
-                            <Grid x:Name="TitleBar"
-                                  Grid.Row="0"
-                                  Background="{DynamicResource PrimaryBrush}"
-                                  TextElement.Foreground="{DynamicResource TitleBarTextBrush}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
+                        <ui:TitleBar x:Name="TitleBar"
+                                     Grid.Row="0"
+                                     Title="{TemplateBinding Title}"
+                                     CanMaximize="False"
+                                     ShowMaximize="False"
+                                     ShowMinimize="False">
+                            <ui:TitleBar.Icon>
+                                <ui:ImageIcon Source="pack://application:,,,/DriveSync;component/DriveSync.ico"
+                                              Width="16"
+                                              Height="16"/>
+                            </ui:TitleBar.Icon>
+                            <ui:TitleBar.TrailingContent>
+                                <!-- Back to the main screen from anywhere; hidden on the main
+                                     screen itself, by ModernWindowBase. -->
+<Button x:Name="HomeButton"
+                                        Width="44"
+                                        Height="30"
+                                        VerticalAlignment="Top"
+                                        Command="{x:Static views:ModernWindowBase.HomeCommand}">
+                                    <!-- Drawn as the title bar's own buttons are: nothing until
+                                         the pointer is over it. -->
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Chrome" Background="Transparent">
+                                                <ui:SymbolIcon Symbol="Home24" FontSize="14"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </ui:TitleBar.TrailingContent>
+                        </ui:TitleBar>
 
-                                <!-- Window Title -->
-                                <TextBlock x:Name="TitleText"
-                                           Grid.Column="0"
-                                           Text="{TemplateBinding Title}"
-                                           Foreground="{Binding Path=(TextElement.Foreground), ElementName=TitleBar}"
-                                           FontSize="13"
-                                           Margin="12,0,0,0"
-                                           VerticalAlignment="Center"/>
+                        <AdornerDecorator Grid.Row="1">
+                            <ContentPresenter/>
+                        </AdornerDecorator>
 
-                                <!-- Draggable area. A press drags the window; a double click
-                                     maximizes or restores it, as on every other window. Handled in
-                                     ModernWindowBase, which can tell the two apart. -->
-                                <Grid x:Name="TitleDragArea"
-                                      Grid.Column="1"
-                                      Background="Transparent"/>
-
-                                <!-- Window Buttons -->
-                                <StackPanel Grid.Column="2" 
-                                          Orientation="Horizontal" 
-                                          HorizontalAlignment="Right">
-                                    <!-- Back to the main screen; hidden on the main screen itself -->
-                                    <Button x:Name="HomeButton"
-                                            Width="46"
-                                            Height="32"
-                                            Command="{x:Static views:ModernWindowBase.HomeCommand}"
-                                            Style="{StaticResource WindowButtonStyle}">
-                                        <Path Data="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"
-                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              Width="14"
-                                              Height="14"
-                                              Stretch="Uniform"
-                                              HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"/>
-                                    </Button>
-
-                                    <!-- Minimize Button -->
-                                    <Button x:Name="MinimizeButton"
-                                            Width="46" 
-                                            Height="32"
-                                            Command="{x:Static views:ModernWindowBase.MinimizeCommand}"
-                                            Style="{StaticResource WindowButtonStyle}">
-                                        <Path Data="M 0,0 H 10"
-                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              StrokeThickness="1"
-                                              HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"/>
-                                    </Button>
-
-                                    <!-- Maximize/Restore Button -->
-                                    <Button x:Name="MaximizeButton"
-                                            Width="46" 
-                                            Height="32"
-                                            Command="{x:Static views:ModernWindowBase.MaximizeRestoreCommand}"
-                                            Style="{StaticResource WindowButtonStyle}">
-                                        <Path x:Name="MaximizeIcon"
-                                              Data="M 0,0 H 10 V 10 H 0 Z"
-                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              StrokeThickness="1"
-                                              Fill="Transparent"
-                                              HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"/>
-                                    </Button>
-
-                                    <!-- Close Button -->
-                                    <Button x:Name="CloseButton"
-                                            Width="46"
-                                            Height="32"
-                                            Command="{x:Static views:ModernWindowBase.CloseCommand}"
-                                            Style="{StaticResource CloseButtonStyle}">
-                                        <Path Data="M 0,0 L 10,10 M 0,10 L 10,0"
-                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                              StrokeThickness="1"
-                                              HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"/>
-                                    </Button>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Window Content -->
-                            <AdornerDecorator Grid.Row="1">
-                                <ContentPresenter/>
-                            </AdornerDecorator>
-
-                            <!-- Resize Grip -->
-                            <ResizeGrip x:Name="WindowResizeGrip" 
-                                       Grid.Row="1"
-                                       HorizontalAlignment="Right" 
-                                       VerticalAlignment="Bottom" 
-                                       IsTabStop="False"
-                                       Visibility="Collapsed"/>
-                        </Grid>
-                    </Border>
+                        <ResizeGrip x:Name="WindowResizeGrip"
+                                    Grid.Row="1"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    IsTabStop="False"
+                                    Visibility="Collapsed"/>
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <!-- A window in the background shows a plain title bar with dimmed text
-                             and glyphs, as Windows does, so the window in front stands out. -->
-                        <Trigger Property="IsActive" Value="False">
-                            <Setter TargetName="TitleBar" Property="Background" Value="{DynamicResource TitleBarInactiveBrush}"/>
-                            <Setter TargetName="TitleBar" Property="TextElement.Foreground" Value="{DynamicResource TitleBarInactiveTextBrush}"/>
-                            <Setter TargetName="WindowBorder" Property="BorderBrush" Value="{DynamicResource WindowInactiveBorderBrush}"/>
+                        <!-- A window of fixed size offers no maximize; a dialog of fixed size
+                             offers only close, as Windows' own dialogs do. -->
+                        <Trigger Property="ResizeMode" Value="CanMinimize">
+                            <Setter TargetName="TitleBar" Property="ShowMinimize" Value="True"/>
+                        </Trigger>
+                        <Trigger Property="ResizeMode" Value="CanResize">
+                            <Setter TargetName="TitleBar" Property="ShowMinimize" Value="True"/>
+                            <Setter TargetName="TitleBar" Property="ShowMaximize" Value="True"/>
+                            <Setter TargetName="TitleBar" Property="CanMaximize" Value="True"/>
                         </Trigger>
                         <Trigger Property="ResizeMode" Value="CanResizeWithGrip">
+                            <Setter TargetName="TitleBar" Property="ShowMinimize" Value="True"/>
+                            <Setter TargetName="TitleBar" Property="ShowMaximize" Value="True"/>
+                            <Setter TargetName="TitleBar" Property="CanMaximize" Value="True"/>
                             <Setter TargetName="WindowResizeGrip" Property="Visibility" Value="Visible"/>
                         </Trigger>
-                        <!-- A window of fixed size offers no maximize; a dialog of fixed size
-                             offers only close, as Windows' own dialogs do. Both buttons used to be
-                             on every window, and maximize worked even on a fixed dialog. -->
-                        <Trigger Property="ResizeMode" Value="CanMinimize">
-                            <Setter TargetName="MaximizeButton" Property="Visibility" Value="Collapsed"/>
-                        </Trigger>
-                        <Trigger Property="ResizeMode" Value="NoResize">
-                            <Setter TargetName="MaximizeButton" Property="Visibility" Value="Collapsed"/>
-                            <Setter TargetName="MinimizeButton" Property="Visibility" Value="Collapsed"/>
-                        </Trigger>
                         <Trigger Property="WindowState" Value="Maximized">
-                            <Setter TargetName="MaximizeIcon" Property="Data" 
-                                    Value="M 0,2 H 8 V 10 H 0 Z M 2,0 H 10 V 8 H 8 V 2 H 2 Z"/>
-                            <Setter TargetName="WindowBorder" Property="BorderThickness" Value="0"/>
                             <Setter TargetName="WindowResizeGrip" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -217,5 +120,4 @@
             </Setter.Value>
         </Setter>
     </Style>
-
 </ResourceDictionary>

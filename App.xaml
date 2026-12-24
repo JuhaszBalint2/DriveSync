@@ -1,10 +1,17 @@
 ﻿<Application x:Class="DriveSync.WPF.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:DriveSync.WPF.Converters">
+             xmlns:converters="clr-namespace:DriveSync.WPF.Converters"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <!-- Windows 11's Fluent colours and controls, as WinUI 3 has them. First, so that
+                     DriveSync's own colours and styles below are built on them and win where they
+                     say something different. Light or dark is switched with the rest of the
+                     theme, in MainViewModel.ApplyTheme. -->
+                <ui:ThemesDictionary Theme="Light" />
+                <ui:ControlsDictionary />
                 <ResourceDictionary Source="pack://application:,,,/Themes/LightTheme.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Themes/DarkTheme.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Themes/WindowChrome.xaml" />
@@ -13,6 +20,24 @@
                      dictionaries, leaves these in place. -->
                 <ResourceDictionary Source="pack://application:,,,/Themes/Controls.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- Styles that build on WPF-UI's. They are here rather than in the theme files
+                 because only a dictionary written out here can reach the styles of another
+                 when it is read; one loaded from a file of its own cannot. -->
+
+            <!-- The standard button: Windows 11's own, at the height every window here was
+                 laid out for. -->
+            <Style x:Key="ButtonBaseStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="FontSize" Value="14"/>
+                <Setter Property="Padding" Value="10,4"/>
+                <Setter Property="Height" Value="28"/>
+                <Setter Property="MinHeight" Value="0"/>
+            </Style>
+
+            <!-- An entry that removes something. Marked by colour rather than by wording alone. -->
+            <Style x:Key="DangerMenuItemStyle" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+            </Style>
 
             <converters:EnglishSelectedConverter x:Key="EnglishSelectedConverter"/>
             <converters:HungarianSelectedConverter x:Key="HungarianSelectedConverter"/>
@@ -26,6 +51,10 @@
             <converters:RemoteEntryKindToGeometryConverter x:Key="RemoteEntryKindToGeometryConverter"/>
             <converters:PresentToVisibilityConverter x:Key="PresentToVisibilityConverter"/>
             <converters:BrowserSortFieldConverter x:Key="BrowserSortFieldConverter"/>
+            <converters:RatioToLengthConverter x:Key="RatioToLengthConverter"/>
+            <converters:LastRunConverter x:Key="LastRunConverter"/>
+            <converters:NonZeroToVisibilityConverter x:Key="NonZeroToVisibilityConverter"/>
+            <converters:RatioToGridLengthConverter x:Key="RatioToGridLengthConverter"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

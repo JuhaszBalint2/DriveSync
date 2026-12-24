@@ -100,6 +100,15 @@
                     </ComboBox>
                 </StackPanel>
 
+                <!-- The question before a mirror deletes, which costs a second listing of both places. -->
+                <CheckBox x:Name="AskBeforeMirrorCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AskBeforeMirror]}"
+                          Margin="0,0,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AskBeforeMirrorHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="24,0,0,14"/>
+
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MaxDeleteLimit]}"
                            Style="{DynamicResource BodyTextStyle}"
                            Margin="0,0,0,6"/>

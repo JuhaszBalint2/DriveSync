@@ -307,6 +307,18 @@ namespace DriveSync.WPF.Views.SettingsPanels
                         string.Join(", ", outcome.LocationsKept.Concat(outcome.SchedulesKept).Take(8)));
                 }
 
+                if (outcome.CommandsLeftOut.Count > 0)
+                {
+                    summary += Environment.NewLine + Environment.NewLine + string.Format(
+                        Text("TransferCommandsLeftOut"), string.Join(", ", outcome.CommandsLeftOut.Take(8)));
+                }
+
+                if (outcome.LocationCommandsLeftOut.Count > 0)
+                {
+                    summary += Environment.NewLine + Environment.NewLine + string.Format(
+                        Text("TransferLocationCommandsLeftOut"), string.Join(", ", outcome.LocationCommandsLeftOut.Take(8)));
+                }
+
                 if (outcome.Problems.Count > 0)
                 {
                     summary += Environment.NewLine + Environment.NewLine + string.Format(
@@ -421,13 +433,18 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 };
 
                 process.Start();
-                var output = process.StandardOutput.ReadToEnd();
-                if (!process.WaitForExit(5000))
+
+                // Read alongside the wait, not before it: any program can be chosen here, and one
+                // that is not rclone and never ends would otherwise hold this page for good.
+                var reading = process.StandardOutput.ReadToEndAsync();
+                _ = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(5000) || !reading.Wait(2000))
                 {
-                    try { process.Kill(); } catch { }
+                    try { process.Kill(entireProcessTree: true); } catch { }
                     return null;
                 }
 
+                var output = reading.Result;
                 var match = System.Text.RegularExpressions.Regex.Match(output, @"rclone\s+v(\S+)");
                 return match.Success ? match.Groups[1].Value : null;
             }
@@ -452,6 +469,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             ReopenLiveLocationsCheckBox.IsChecked = settings.ReopenLiveLocations;
             ExplorerMenuCheckBox.IsChecked = settings.ExplorerMenu;
 
+            LoadAlerts(settings);
 
             // The stored mode, whichever way it was written, picks the choice carrying it.
             var stored = AppSettings.ParseSyncMode(settings.DefaultSyncMode).ToString();
@@ -479,6 +497,112 @@ namespace DriveSync.WPF.Views.SettingsPanels
             settings.DefaultSyncMode =
                 (DefaultSyncModeCombo.SelectedItem as ComboBoxItem)?.Tag as string
                 ?? nameof(SyncType.Backup);
+
+            SaveAlerts(settings);
+        }
+
+        // ------------------------------------------------------------------ alerts
+
+        private void LoadAlerts(AppSettings settings)
+        {
+            AlertWhenCombo.SelectedItem = AlertWhenCombo.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(i => string.Equals((string)i.Tag, settings.AlertWhen ?? string.Empty, StringComparison.Ordinal))
+                ?? AlertWhenCombo.Items[0];
+            AlertWebhookBox.Text = settings.AlertWebhookUrl;
+            AlertEmailToBox.Text = settings.AlertEmailTo;
+            SmtpHostBox.Text = settings.AlertSmtpHost;
+            SmtpPortBox.Text = settings.AlertSmtpPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            SmtpSslCheck.IsChecked = settings.AlertSmtpSsl;
+            SmtpUserBox.Text = settings.AlertSmtpUser;
+            SmtpFromBox.Text = settings.AlertSmtpFrom;
+            WeeklyReportCheck.IsChecked = settings.WeeklyReport;
+            WeeklyReportByAlertCheck.IsChecked = settings.WeeklyReportByAlert;
+
+            // Never shown back; empty keeps the one stored.
+            SmtpPasswordBox.Password = string.Empty;
+            SmtpPasswordBox.ToolTip = string.IsNullOrEmpty(settings.AlertSmtpPasswordProtected)
+                ? null
+                : Localization.LocalizationManager.Instance["AlertsPasswordKept"];
+        }
+
+        private void SaveAlerts(AppSettings settings)
+        {
+            settings.AlertWhen = (AlertWhenCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty;
+            settings.AlertWebhookUrl = AlertWebhookBox.Text?.Trim() ?? string.Empty;
+            settings.AlertEmailTo = AlertEmailToBox.Text?.Trim() ?? string.Empty;
+            settings.AlertSmtpHost = SmtpHostBox.Text?.Trim() ?? string.Empty;
+            settings.AlertSmtpPort = int.TryParse(SmtpPortBox.Text?.Trim(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var port) ? port : 587;
+            settings.AlertSmtpSsl = SmtpSslCheck.IsChecked == true;
+            settings.AlertSmtpUser = SmtpUserBox.Text?.Trim() ?? string.Empty;
+            settings.AlertSmtpFrom = SmtpFromBox.Text?.Trim() ?? string.Empty;
+            settings.WeeklyReport = WeeklyReportCheck.IsChecked == true;
+            settings.WeeklyReportByAlert = WeeklyReportByAlertCheck.IsChecked == true;
+
+            if (SmtpPasswordBox.Password.Length > 0)
+            {
+                Services.Alerts.StorePassword(settings, SmtpPasswordBox.Password);
+            }
+            else if (settings.AlertSmtpUser.Length == 0)
+            {
+                // No account to sign in with, so no password either.
+                settings.AlertSmtpPasswordProtected = string.Empty;
+            }
+        }
+
+        /// <summary>Sends a test alert with what is on the page now, saved or not.</summary>
+        private async void AlertTest_Click(object sender, RoutedEventArgs e)
+        {
+            var text = Localization.LocalizationManager.Instance;
+            var trial = AppSettings.Load();
+            SaveAlerts(trial);
+
+            if (!Services.Alerts.HasEmail(trial) && !Services.Alerts.HasWebhook(trial))
+            {
+                AlertTestResult.Text = text["AlertsNothingSet"];
+                return;
+            }
+
+            AlertTestButton.IsEnabled = false;
+            AlertTestResult.Text = text["AlertsTesting"];
+
+            try
+            {
+                var problems = await Services.Alerts.SendAsync(
+                    trial, text["AlertTestTitle"], text["AlertTestBody"], failed: false, System.Threading.CancellationToken.None);
+                AlertTestResult.Text = problems.Count == 0 ? text["AlertsTestSent"] : string.Join(Environment.NewLine, problems);
+            }
+            finally
+            {
+                AlertTestButton.IsEnabled = true;
+            }
+        }
+
+        /// <summary>Sends the report of the last 7 days now, with what is on the page, saved or not.</summary>
+        private async void WeeklyReportNow_Click(object sender, RoutedEventArgs e)
+        {
+            var text = Localization.LocalizationManager.Instance;
+            var trial = AppSettings.Load();
+            SaveAlerts(trial);
+            trial.WeeklyReportByAlert = WeeklyReportByAlertCheck.IsChecked == true;
+
+            WeeklyReportNowButton.IsEnabled = false;
+            try
+            {
+                var notifications = App.ServiceProvider?.GetService<Services.NotificationService>();
+                var problems = await Services.WeeklyReport.SendAsync(trial, notifications, null);
+                WeeklyReportResult.Text = problems.Count == 0
+                    ? text["WeeklyReportSent"]
+                    : string.Format(text["WeeklyReportSendFailed"], string.Join(Environment.NewLine, problems));
+            }
+            catch (Exception ex)
+            {
+                WeeklyReportResult.Text = string.Format(text["WeeklyReportSendFailed"], ex.Message);
+            }
+            finally
+            {
+                WeeklyReportNowButton.IsEnabled = true;
+            }
         }
 
         private void BrowseRclone_Click(object sender, RoutedEventArgs e)

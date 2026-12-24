@@ -53,6 +53,26 @@ namespace DriveSync.WPF.ViewModels
             SavedJobs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasSavedJobs));
             BuildSpeedChoices();
 
+            // The dated folder choice says what it does with the program that will run it.
+            PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(UsesRsync) or nameof(ShowSnapshotChoice))
+                {
+                    OnPropertyChanged(nameof(SnapshotChoiceText));
+                    OnPropertyChanged(nameof(SnapshotChoiceHint));
+                }
+
+                // The choice means a different thing to each program, whole snapshots with rsync
+                // and changes folders with rclone, so it is not carried from one to the other: a
+                // tick left from rsync used to turn up on an rclone copy, which then made dated
+                // folders nobody had asked it for.
+                if (e.PropertyName == nameof(UsesRsync) && UsesRsync != _snapshotsChosenWithRsync)
+                {
+                    _snapshotsChosenWithRsync = UsesRsync;
+                    MakeSnapshots = false;
+                }
+            };
+
             _jobWatcher = new JobWatcher(_rcloneService, _logger);
             _jobWatcher.JobRan += (id, succeeded, problem) =>
                 Application.Current?.Dispatcher.InvokeAsync(() => OnWatchedRun(id, succeeded, problem));
@@ -68,6 +88,8 @@ namespace DriveSync.WPF.ViewModels
 
                     BuildSpeedChoices();
                     RefreshWatching();
+                    OnPropertyChanged(nameof(SnapshotChoiceText));
+                    OnPropertyChanged(nameof(SnapshotChoiceHint));
 
                     if (HasOverdue)
                     {
@@ -79,12 +101,23 @@ namespace DriveSync.WPF.ViewModels
             // Schedules that have stopped completing are looked for now and every few hours
             // after, since DriveSync may stay open beside the clock for days.
             _overdueTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(4) };
-            _overdueTimer.Tick += (_, _) => _ = CheckOverdueAsync(notify: true);
+            _overdueTimer.Tick += (_, _) =>
+            {
+                _ = CheckOverdueAsync(notify: true);
+
+                // Also what scheduled runs and checks have ended with since last asked, for a
+                // DriveSync kept running beside the clock for days, which otherwise heard of a
+                // failed schedule or a check's differences only when next started.
+                _ = Task.Run(() => _notificationService.ReportScheduledFailures());
+            };
             _overdueTimer.Start();
             _ = CheckOverdueAsync(notify: true);
         }
 
         private void SaveJobs() => SavedJobStore.Save(SavedJobs);
+
+        /// <summary>Which program the dated folder choice was last made for.</summary>
+        private bool _snapshotsChosenWithRsync;
 
         private static Window? Owner => Application.Current?.MainWindow is { IsVisible: true } window ? window : null;
 
@@ -133,6 +166,12 @@ namespace DriveSync.WPF.ViewModels
 
             var reason = string.IsNullOrWhiteSpace(problem) ? LocalizationManager.Instance["JobWatchFailedUnknown"] : problem;
             _notificationService.ShowSyncFailed(string.Format(LocalizationManager.Instance["JobWatchFailed"], job.Name, reason));
+
+            // Failures only: a folder followed as it changes runs after every change, and an alert
+            // for each one that worked would be noise.
+            var (alertTitle, alertBody) = Alerts.Describe(
+                job.Name, failed: true, string.Format(LocalizationManager.Instance["JobWatchFailed"], job.Name, reason));
+            _ = Alerts.SendIfWantedAsync(alertTitle, alertBody, failed: true);
 
             if (!IsSyncing)
             {
@@ -199,6 +238,8 @@ namespace DriveSync.WPF.ViewModels
             if (existing != null)
             {
                 existing.Name = name;
+                existing.UseRsync = UsesRsync;
+                existing.Snapshots = ShowSnapshotChoice && MakeSnapshots;
             }
             else
             {
@@ -209,7 +250,9 @@ namespace DriveSync.WPF.ViewModels
                     SourcePath = SourcePath ?? string.Empty,
                     TargetRemote = SelectedTargetRemote,
                     TargetPath = TargetPath ?? string.Empty,
-                    Mode = SelectedSyncMode.Value.ToString()
+                    Mode = SelectedSyncMode.Value.ToString(),
+                    UseRsync = UsesRsync,
+                    Snapshots = ShowSnapshotChoice && MakeSnapshots
                 });
             }
 
@@ -249,10 +292,22 @@ namespace DriveSync.WPF.ViewModels
             SelectedTargetRemote = target;
             TargetPath = job.TargetPath;
             SelectedSyncMode = AvailableSyncModes.FirstOrDefault(m => m.Value == job.Type) ?? SelectedSyncMode;
+            UseRsync = job.UseRsync;
+            MakeSnapshots = job.Snapshots;
 
             _ = RefreshSpaceAsync(source, forSource: true);
             _ = RefreshSpaceAsync(target, forSource: false);
             RememberJob();
+
+            // Snapshots made with rsync that rsync cannot make now, its places having changed:
+            // run with rclone instead, the run would put rclone's dated folders among rsync's
+            // snapshots, two kinds of folder neither of which then makes sense of the other.
+            if (job.UseRsync && job.Snapshots && !UsesRsync)
+            {
+                StatusMessage = string.Format(LocalizationManager.Instance["JobSnapshotsNeedRsync"], job.Name);
+                StatusIndicatorBrush = ColorSkip;
+                return false;
+            }
 
             StatusMessage = string.Format(LocalizationManager.Instance["JobLoaded"], job.Name);
             StatusIndicatorBrush = ColorCheck;
@@ -265,12 +320,271 @@ namespace DriveSync.WPF.ViewModels
         [RelayCommand]
         private async Task RunJob(SavedJob job)
         {
+            await RunSavedJobAsync(job, automatic: null);
+        }
+
+        /// <summary>
+        /// Runs a saved job as its ▶ button does: what is to happen before it, the sync with every
+        /// question a sync from the window asks, then what is to happen after it. A run nobody
+        /// started by hand, <paramref name="automatic"/> saying what started it, also sends an alert
+        /// when those are set up. Returns how the sync ended.
+        /// </summary>
+        private async Task<RunOutcome> RunSavedJobAsync(SavedJob job, string? automatic)
+        {
             if (IsSyncing || !LoadJobIntoWindow(job))
+            {
+                return RunOutcome.Declined;
+            }
+
+            var hooks = (job.Hooks ?? new JobHooks()).Cleaned();
+            var hookLog = new System.Text.StringBuilder();
+            var proceed = true;
+
+            if (!hooks.IsEmpty)
+            {
+                // Shown as a run, so the button stops it, and nothing else starts meanwhile.
+                using var stop = new System.Threading.CancellationTokenSource();
+                _syncCancellationTokenSource = stop;
+                IsSyncing = true;
+                CurrentSyncOperation = LocalizationManager.Instance["HookRunningBefore"];
+                StatusMessage = string.Format(LocalizationManager.Instance["HookRunningBeforeStatus"], job.Name);
+                StatusIndicatorBrush = ColorScanning;
+
+                try
+                {
+                    var (go, said) = await JobHookRunner.BeforeAsync(hooks, job.Name, stop.Token);
+                    hookLog.AppendLine(said);
+                    proceed = go;
+                }
+                catch (OperationCanceledException)
+                {
+                    proceed = false;
+                    _lastRunOutcome = RunOutcome.Cancelled;
+                    hookLog.AppendLine(LocalizationManager.Instance["SyncCancelled"]);
+                }
+                finally
+                {
+                    IsSyncing = false;
+                    CurrentSyncOperation = string.Empty;
+                    _syncCancellationTokenSource = null!;
+                }
+
+                if (!proceed && _lastRunOutcome != RunOutcome.Cancelled)
+                {
+                    _lastRunOutcome = RunOutcome.Failed;
+                    StatusMessage = string.Format(LocalizationManager.Instance["HookBeforeFailedStatus"], job.Name, hookLog.ToString().Trim());
+                    StatusIndicatorBrush = ColorDelete;
+                }
+            }
+
+            if (proceed)
+            {
+                // Reset first: a sync that returns before it starts leaves the outcome as it was,
+                // and the last run's "succeeded" would then be taken for this one's, its alert and
+                // what is to happen after it, sleep or shutting down, included.
+                _lastRunOutcome = RunOutcome.Declined;
+                await SyncAsync();
+            }
+
+            var outcome = _lastRunOutcome;
+            var status = StatusMessage;
+
+            if (!hooks.IsEmpty && outcome != RunOutcome.Declined)
+            {
+                var after = await JobHookRunner.AfterAsync(
+                    hooks,
+                    job.Name,
+                    succeeded: outcome == RunOutcome.Succeeded,
+                    cancelledByUser: outcome == RunOutcome.Cancelled,
+                    countdown: what => PowerCountdown.AskAsync(Owner, what, job.Name),
+                    System.Threading.CancellationToken.None);
+
+                if (after.Length > 0)
+                {
+                    hookLog.AppendLine(after);
+                    _logger.LogInformation("After the job {Job}: {Said}", job.Name, after);
+                }
+            }
+
+            if (hookLog.ToString().Trim().Length > 0)
+            {
+                _logger.LogInformation("Around the job {Job}: {Said}", job.Name, hookLog.ToString().Trim());
+            }
+
+            // Told by email or to a phone, for runs nobody started by hand.
+            if (automatic != null && outcome is RunOutcome.Succeeded or RunOutcome.Failed)
+            {
+                var failed = outcome == RunOutcome.Failed;
+                var detail = string.Format(LocalizationManager.Instance["AlertJobDetail"], job.Name, automatic, job.Route) +
+                             Environment.NewLine + Environment.NewLine + status +
+                             (hookLog.ToString().Trim().Length > 0 ? Environment.NewLine + Environment.NewLine + hookLog.ToString().Trim() : string.Empty);
+                var (title, body) = Alerts.Describe(job.Name, failed, detail);
+                _ = Alerts.SendIfWantedAsync(title, body, failed);
+            }
+
+            return outcome;
+        }
+
+        /// <summary>
+        /// A job's options: running when its drive is plugged in, what happens before and after it,
+        /// and a shortcut that runs it.
+        /// </summary>
+        [RelayCommand]
+        private void OpenJobOptions(SavedJob job)
+        {
+            if (job == null)
             {
                 return;
             }
 
-            await SyncAsync();
+            var window = new JobOptionsWindow(job, new Dictionary<string, string>(_localRoots, StringComparer.OrdinalIgnoreCase));
+            if (Owner != null)
+            {
+                window.Owner = Owner;
+            }
+
+            if (window.ShowDialog() == true)
+            {
+                SaveJobs();
+                job.RefreshText();
+            }
+        }
+
+        // ------------------------------------------------------------------ drives plugged in
+
+        private DriveArrival? _driveArrival;
+
+        /// <summary>Starts listening for drives plugged in, on the main window's notices. Called once it exists.</summary>
+        public void ListenForDrives(Window window)
+        {
+            try
+            {
+                _driveArrival = new DriveArrival();
+                _driveArrival.Arrived += letters =>
+                    Application.Current?.Dispatcher.InvokeAsync(() => _ = OnDrivesArrivedAsync(letters));
+                _driveArrival.Attach(window);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not listen for drives being plugged in");
+            }
+        }
+
+        private async Task OnDrivesArrivedAsync(IReadOnlyList<char> letters)
+        {
+            // A moment for Windows to finish mounting the drive before it is read.
+            await Task.Delay(TimeSpan.FromSeconds(4));
+
+            foreach (var letter in letters)
+            {
+                var arrived = DriveArrival.Identify(letter);
+                if (arrived == null)
+                {
+                    continue;
+                }
+
+                foreach (var job in SavedJobs.Where(j => !string.IsNullOrEmpty(j.RunOnDriveSerial)).ToList())
+                {
+                    string? Root(string remote) => _localRoots.TryGetValue(remote, out var root) ? root : null;
+                    var roots = new[] { Root(job.SourceRemote), Root(job.TargetRemote) };
+
+                    if (!DriveArrival.Matches(job.RunOnDriveSerial, arrived, roots, out var wrongLetter))
+                    {
+                        if (wrongLetter)
+                        {
+                            // The right drive, at another letter than the job's location expects:
+                            // running would sync with whatever is at the old letter, or nothing.
+                            _notificationService.ShowNotice(
+                                job.Name,
+                                string.Format(LocalizationManager.Instance["JobDriveWrongLetter"], arrived.Display, job.Name));
+                        }
+
+                        continue;
+                    }
+
+                    _logger.LogInformation("Drive {Drive} plugged in; running the job {Job}", arrived.Display, job.Name);
+                    _notificationService.ShowNotice(
+                        job.Name,
+                        string.Format(LocalizationManager.Instance["JobDriveStarting"], arrived.Display, job.Name));
+
+                    await RunWhenFreeAsync(job, string.Format(LocalizationManager.Instance["AlertStartedByDrive"], arrived.Display));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Runs a job once nothing else is running, waiting up to a few hours for the run before it
+        /// to end. A job whose run has not started after that is left, and said so.
+        /// </summary>
+        private async Task RunWhenFreeAsync(SavedJob job, string startedBy)
+        {
+            // One run started this way at a time, so two drives plugged in together, or two
+            // shortcuts, run one after the other rather than fighting over the window.
+            await _autoRunGate.WaitAsync();
+            try
+            {
+                var until = DateTime.UtcNow.AddHours(6);
+                while ((IsSyncing || IsPaused) && DateTime.UtcNow < until)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5));
+                }
+
+                if (IsSyncing || IsPaused)
+                {
+                    _notificationService.ShowNotice(job.Name, string.Format(LocalizationManager.Instance["JobAutoGaveUp"], job.Name));
+                    return;
+                }
+
+                await RunSavedJobAsync(job, startedBy);
+            }
+            finally
+            {
+                _autoRunGate.Release();
+            }
+        }
+
+        private readonly System.Threading.SemaphoreSlim _autoRunGate = new System.Threading.SemaphoreSlim(1, 1);
+
+        // ------------------------------------------------------------------ from a shortcut
+
+        private readonly List<string> _pendingCommandJobs = new List<string>();
+
+        /// <summary>
+        /// Runs a saved job named on the command line, of this start or one handed over from a later
+        /// start. Held until the locations are known.
+        /// </summary>
+        public void RunJobFromCommandLine(string wanted)
+        {
+            if (string.IsNullOrWhiteSpace(wanted))
+            {
+                return;
+            }
+
+            _pendingCommandJobs.Add(wanted);
+            if (_remotesKnown)
+            {
+                ApplyCommandLineJobs();
+            }
+        }
+
+        private void ApplyCommandLineJobs()
+        {
+            var wanted = _pendingCommandJobs.ToList();
+            _pendingCommandJobs.Clear();
+
+            foreach (var name in wanted)
+            {
+                var job = JobCommandLine.Find(SavedJobs, name);
+                if (job == null)
+                {
+                    StatusMessage = string.Format(LocalizationManager.Instance["JobCommandNotFound"], name);
+                    StatusIndicatorBrush = ColorDelete;
+                    _notificationService.ShowNotice(LocalizationManager.Instance["ApplicationTitle"], StatusMessage);
+                    continue;
+                }
+
+                _ = RunWhenFreeAsync(job, LocalizationManager.Instance["AlertStartedByCommand"]);
+            }
         }
 
         /// <summary>
@@ -291,15 +605,8 @@ namespace DriveSync.WPF.ViewModels
 
             foreach (var job in SavedJobs.ToList())
             {
-                if (!LoadJobIntoWindow(job))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                await SyncAsync();
-
-                switch (_lastRunOutcome)
+                // With what is to happen before and after each, as its own ▶ does.
+                switch (await RunSavedJobAsync(job, automatic: null))
                 {
                     case RunOutcome.Succeeded:
                         succeeded++;
@@ -376,6 +683,29 @@ namespace DriveSync.WPF.ViewModels
             RefreshWatching();
         }
 
+        /// <summary>
+        /// Opens the schedule form as a weekly check of a job's two places, which compares them
+        /// and changes nothing. A copy is checked for everything at the source having arrived;
+        /// a mirror or two way sync for both places matching exactly.
+        /// </summary>
+        [RelayCommand]
+        private void ScheduleJobCheck(SavedJob job)
+        {
+            if (job == null || !job.CanBeChecked)
+            {
+                return;
+            }
+
+            var window = new ScheduledSyncWindow(
+                job.SourceRemote, job.SourcePath, job.TargetRemote, job.TargetPath, job.Type)
+            {
+                Owner = Application.Current?.MainWindow
+            };
+
+            window.PresetCheck(complete: job.Type == SyncType.Backup);
+            window.ShowDialog();
+        }
+
         /// <summary>Starts or stops copying a job's changes as they happen.</summary>
         [RelayCommand]
         private void ToggleWatchJob(SavedJob job)
@@ -391,6 +721,16 @@ namespace DriveSync.WPF.ViewModels
                 {
                     ThemedMessageBox.Show(
                         LocalizationManager.Instance["JobWatchWrongModeExplain"],
+                        job.Name,
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
+                if (job.Snapshots || RsyncServers.IsServerName(job.TargetRemote))
+                {
+                    ThemedMessageBox.Show(
+                        LocalizationManager.Instance[job.Snapshots ? "JobWatchDated" : "JobWatchRsyncServer"],
                         job.Name,
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
@@ -483,8 +823,7 @@ namespace DriveSync.WPF.ViewModels
                 var settings = AppSettings.Load();
                 if (DateTime.UtcNow - settings.LastStaleNoticeUtc > TimeSpan.FromHours(20))
                 {
-                    settings.LastStaleNoticeUtc = DateTime.UtcNow;
-                    settings.Save();
+                    AppSettings.Update(fresh => fresh.LastStaleNoticeUtc = DateTime.UtcNow);
                     _notificationService.ShowNotice(LocalizationManager.Instance["OverdueTitle"], text);
                 }
             }
@@ -563,9 +902,27 @@ namespace DriveSync.WPF.ViewModels
             }
         }
 
+        /// <summary>
+        /// What holds the running sync back, beside its speed: "limit 1 MB/s up · shared by 2",
+        /// so a slow sync says why. Empty when nothing does.
+        /// </summary>
+        [ObservableProperty]
+        private string _speedLimitNow = string.Empty;
+
+        private void RefreshSpeedLimitNow()
+        {
+            var text = IsTransferring ? BandwidthCoordinator.Describe(_rcloneService.RunningBandwidth) : string.Empty;
+            SpeedLimitNow = text.Length == 0 ? string.Empty : "· " + text;
+        }
+
         // Every run starts at the speed the settings give it.
         partial void OnIsTransferringChanged(bool value)
         {
+            if (!value)
+            {
+                SpeedLimitNow = string.Empty;
+            }
+
             if (!value || SpeedChoices.Count == 0)
             {
                 return;
@@ -596,10 +953,11 @@ namespace DriveSync.WPF.ViewModels
         {
             try
             {
-                // rclone changes a running sync to one rate, never to a timetable, so "as set"
-                // means the rate the settings call for at this moment.
-                var rate = choice.Rate ?? Bandwidth.CurrentRate(AppSettings.Load(), DateTime.Now);
-                var changed = await _rcloneService.SetRunningBandwidthAsync(rate);
+                // "As set" hands the run back to the settings, which then go on following their
+                // hours and share the limit with whatever else is moving. It used to fix the rate
+                // of that moment for the rest of the run.
+                var changed = await _rcloneService.SetRunningBandwidthAsync(choice.Rate);
+                RefreshSpeedLimitNow();
 
                 StatusMessage = changed
                     ? string.Format(LocalizationManager.Instance["SpeedChanged"], choice.Label)
@@ -645,6 +1003,9 @@ namespace DriveSync.WPF.ViewModels
             {
                 return;
             }
+
+            // A folder chosen in Explorer is chosen to sync: the sync screen is where that happens.
+            CurrentPage = PageSync;
 
             _pendingExplorerFolder = path;
 
@@ -829,6 +1190,8 @@ namespace DriveSync.WPF.ViewModels
             _overdueTimer?.Stop();
             _jobWatcher?.Dispose();
             _jobWatcher = null;
+            _driveArrival?.Dispose();
+            _driveArrival = null;
         }
     }
 }

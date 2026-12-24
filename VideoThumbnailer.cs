@@ -233,10 +233,18 @@ namespace DriveSync.WPF.Services
                 process.StartInfo.ArgumentList.Add("-version");
 
                 process.Start();
-                process.StandardOutput.ReadToEnd();
-                process.StandardError.ReadToEnd();
-                process.WaitForExit(5000);
-                return true;
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+
+                // Bounded: reading to the end first waited for ffmpeg however long it took.
+                if (!process.WaitForExit(5000))
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { }
+                    return false;
+                }
+
+                Task.WaitAll(new Task[] { output, errors }, 2000);
+                return process.ExitCode == 0;
             }
             catch
             {

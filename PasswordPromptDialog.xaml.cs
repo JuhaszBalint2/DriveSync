@@ -90,7 +90,10 @@ namespace DriveSync.WPF.Views
             ConfirmPanel.Visibility = confirm ? Visibility.Visible : Visibility.Collapsed;
 
             Loaded += (_, _) => Entry.Focus();
+            Closed += (_, _) => _closed = true;
         }
+
+        private bool _closed;
 
         private void Entry_KeyDown(object sender, KeyEventArgs e)
         {
@@ -141,6 +144,13 @@ namespace DriveSync.WPF.Views
                 {
                     AcceptButton.IsEnabled = true;
                 }
+
+                // Closed while the password was being checked: the answer has been given, and
+                // setting a closed window's result throws.
+                if (_closed)
+                {
+                    return;
+                }
             }
 
             if (reason != null)
@@ -159,6 +169,11 @@ namespace DriveSync.WPF.Views
 
         private void Cancel_Click(object sender, RoutedEventArgs e)
         {
+            if (_closed)
+            {
+                return;
+            }
+
             DialogResult = false;
             Close();
         }

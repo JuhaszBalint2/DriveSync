@@ -8,6 +8,33 @@ using System.Threading.Tasks;
 
 namespace DriveSync.WPF.Services
 {
+    /// <summary>How a speed limit is given to rclone for one transfer.</summary>
+    public enum LimitForm
+    {
+        /// <summary>
+        /// Upload and download apart, "1M:2M", as cloud storage takes them. A limit on one direction
+        /// alone applies to HTTP only; with both limited, rclone also holds everything else the
+        /// process moves to the higher of the two.
+        /// </summary>
+        Split,
+
+        /// <summary>One rate for everything the transfer moves: other network storage.</summary>
+        Total,
+
+        /// <summary>No limit: a copy between disks in this computer uses no connection at all.</summary>
+        None
+    }
+
+    /// <summary>The form of limit a transfer takes, and for a single rate, which way the data goes.</summary>
+    /// <param name="Upload">True to use the upload limit, false the download limit, null the lower of the two.</param>
+    public readonly record struct BandwidthUse(LimitForm Form, bool? Upload)
+    {
+        /// <summary>Cloud storage, or anything not known to be otherwise.</summary>
+        public static BandwidthUse Network => new(LimitForm.Split, null);
+
+        public static BandwidthUse Unlimited => new(LimitForm.None, null);
+    }
+
     /// <summary>
     /// The speed limits, turned into what rclone is given.
     ///
@@ -31,6 +58,64 @@ namespace DriveSync.WPF.Services
                 : Rate(uploadKib) + ":" + Rate(downloadKib);
 
         private static int Cap(int current, int cap) => current <= 0 ? cap : Math.Min(current, cap);
+
+        /// <summary>
+        /// Upload and download limits in KiB/s as rclone is given them for one transfer: as a pair
+        /// for cloud storage, each direction to its own limit; one rate for other network storage,
+        /// which a pair limited in one direction only would not reach; or none at all between
+        /// disks in this computer. That last is what keeps such a copy at full speed: rclone holds
+        /// every transfer to a single rate, and to the higher of a pair when both are limited.
+        /// </summary>
+        public static string Format(int uploadKiB, int downloadKiB, BandwidthUse use)
+        {
+            uploadKiB = Math.Max(0, uploadKiB);
+            downloadKiB = Math.Max(0, downloadKiB);
+
+            switch (use.Form)
+            {
+                case LimitForm.None:
+                    return "off";
+
+                case LimitForm.Total:
+                    var one = use.Upload == true ? uploadKiB
+                        : use.Upload == false ? downloadKiB
+                        : uploadKiB <= 0 ? downloadKiB
+                        : downloadKiB <= 0 ? uploadKiB
+                        : Math.Min(uploadKiB, downloadKiB);
+                    return Rate(one);
+
+                default:
+                    return uploadKiB <= 0 && downloadKiB <= 0 ? "off" : Rate(uploadKiB) + ":" + Rate(downloadKiB);
+            }
+        }
+
+        /// <summary>
+        /// What --bwlimit a transfer starts with, or null for none: the limit of this moment, in
+        /// the form the transfer takes. From there the coordinator keeps it to its share and
+        /// follows the hours, the connection and the settings as they change.
+        /// </summary>
+        public static string? StartingArgument(AppSettings? settings, BandwidthUse use)
+        {
+            if (settings == null || use.Form == LimitForm.None)
+            {
+                return null;
+            }
+
+            var (upload, download, _) = LimitsNow(settings, DateTime.Now, SafeMetered(), away: false);
+            return upload <= 0 && download <= 0 ? null : Format(upload, download, use);
+        }
+
+        private static bool SafeMetered()
+        {
+            try
+            {
+                return NetworkCost.IsMetered();
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         /// <summary>The limits that apply on a metered connection, or the usual ones if none is set for it.</summary>
         private static (int Upload, int Download, bool Metered) Limits(AppSettings settings, bool? metered)
@@ -97,6 +182,96 @@ namespace DriveSync.WPF.Services
         {
             var argument = ArgumentFor(settings, metered);
             return string.IsNullOrWhiteSpace(argument) ? "off" : RateInTimetable(argument, now) ?? "off";
+        }
+
+        /// <summary>
+        /// The upload and download limits in force at a moment, in KiB/s, 0 for none: from the
+        /// settings, the hours and the timetable, the metered limit on a metered connection, and
+        /// full speed while nobody is using the computer when that is asked for. A metered
+        /// connection keeps its limit even then: what it costs does not depend on who is watching.
+        /// </summary>
+        public static (int UploadKiB, int DownloadKiB, bool FullBecauseAway) LimitsNow(
+            AppSettings? settings, DateTime now, bool metered, bool away)
+        {
+            if (settings == null)
+            {
+                return (0, 0, false);
+            }
+
+            var rate = CurrentRate(settings, now, metered);
+            var limited = TryParseRate(rate, out var upload, out var download) && (upload > 0 || download > 0);
+
+            if (limited && away && !metered && settings.BandwidthFullWhenAway)
+            {
+                return (0, 0, true);
+            }
+
+            return limited ? (upload, download, false) : (0, 0, false);
+        }
+
+        private static readonly Regex Size = new Regex(
+            @"^(?<number>\d+(?:\.\d+)?)\s*(?<unit>[bBkKmMgGtT]?)i?[bB]?$",
+            RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Reads a rate as rclone writes it, "off", "512k", "1.5M", "10Mi" or an upload and a
+        /// download apart as "1M:off", into KiB/s, 0 for no limit. A bare number is KiB/s, as rclone
+        /// takes it.
+        /// </summary>
+        public static bool TryParseRate(string? rate, out int uploadKiB, out int downloadKiB)
+        {
+            uploadKiB = 0;
+            downloadKiB = 0;
+
+            if (string.IsNullOrWhiteSpace(rate))
+            {
+                return false;
+            }
+
+            var parts = rate.Trim().Split(':');
+            if (parts.Length > 2 || !TryParseOne(parts[0], out uploadKiB))
+            {
+                return false;
+            }
+
+            if (parts.Length == 1)
+            {
+                downloadKiB = uploadKiB;
+                return true;
+            }
+
+            return TryParseOne(parts[1], out downloadKiB);
+        }
+
+        private static bool TryParseOne(string text, out int kib)
+        {
+            kib = 0;
+            text = text.Trim();
+
+            if (string.Equals(text, "off", StringComparison.OrdinalIgnoreCase) || text == "0")
+            {
+                return true;
+            }
+
+            var match = Size.Match(text);
+            if (!match.Success ||
+                !double.TryParse(match.Groups["number"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            {
+                return false;
+            }
+
+            var inKib = char.ToLowerInvariant(match.Groups["unit"].Value.FirstOrDefault('k')) switch
+            {
+                'b' => number / 1024,
+                'm' => number * 1024,
+                'g' => number * 1024 * 1024,
+                't' => number * 1024 * 1024 * 1024,
+                _ => number
+            };
+
+            // A rate too small to show as a whole KiB/s is still a limit, not none.
+            kib = inKib <= 0 ? 0 : (int)Math.Max(1, Math.Min(int.MaxValue, Math.Round(inKib)));
+            return true;
         }
 
         private static readonly Regex Entry = new Regex(

@@ -601,6 +601,30 @@
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ProviderHistoryButton]}"
                                           Command="{Binding OpenProviderHistoryCommand}"
                                           Visibility="{Binding HasProviderHistory, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                <!-- Each writes something new and never replaces anything: a file
+                                     on this computer under a name not taken, or a new folder. They
+                                     work on the folder highlighted, or else the one on screen. -->
+                                <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FolderToolsMenu]}"
+                                          Visibility="{Binding HasFolderTools, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UnpackArchiveAction]}"
+                                              Command="{Binding UnpackArchiveCommand}"
+                                              IsEnabled="{Binding CanUnpack}"/>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SaveAsArchiveAction]}"
+                                              Command="{Binding SaveAsArchiveCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MakeChecksumListAction]}"
+                                              Command="{Binding MakeChecksumListCommand}"/>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[CheckChecksumListAction]}"
+                                              Command="{Binding CheckChecksumListCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ExportFileListAction]}"
+                                              Command="{Binding ExportFileListCommand}"/>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ShowSpaceAction]}"
+                                              Command="{Binding ShowSpaceCommand}"/>
+                                    <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DatedAssembleAction]}"
+                                              Command="{Binding AssembleDatedCommand}"
+                                              Visibility="{Binding CanAssembleDated, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                </MenuItem>
                                 <Separator/>
                                 <MenuItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DeleteAction]}"
                                           Command="{Binding DeleteSelectedCommand}"

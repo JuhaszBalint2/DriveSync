@@ -76,7 +76,7 @@ namespace DriveSync.Infrastructure.Services
     }
 
 
-    public class RcloneService : IRcloneService
+    public partial class RcloneService : IRcloneService
     {
         private readonly ILogger<RcloneService> _logger;
         private static string RcloneExecutable => AppSettings.ResolveRcloneExecutable();
@@ -125,8 +125,16 @@ namespace DriveSync.Infrastructure.Services
         {
             try
             {
-                var fullPath = string.IsNullOrEmpty(path) ? remote + ":" : $"{remote}:{path}";
-                var output = await ExecuteCommand($"lsf {fullPath} --dirs-only");
+                if (DriveSync.WPF.Services.RsyncServers.IsServerName(remote))
+                {
+                    return (await ListRsyncServer(remote, path, foldersOnly: true, CancellationToken.None))
+                        .Select(e => e.Name + "/")
+                        .ToArray();
+                }
+
+                // As arguments of their own, so a name with a space stays one argument, and checked
+                // like every other command. It used to be one line of text split at every space.
+                var output = await ExecuteCommand(new[] { "lsf", BuildRemotePath(remote, path), "--dirs-only" }, CancellationToken.None);
                 return output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
             }
             catch (Exception ex)
@@ -134,6 +142,20 @@ namespace DriveSync.Infrastructure.Services
                 _logger.LogError(ex, $"Failed to list directories for {remote}:{path}");
                 throw;
             }
+        }
+
+        /// <summary>What is in a folder of an rsync server, asked of rsync.</summary>
+        private static async Task<RemoteEntry[]> ListRsyncServer(
+            string remote, string path, bool foldersOnly, CancellationToken cancellationToken)
+        {
+            var settings = AppSettings.Load();
+            var rsync = DriveSync.WPF.Services.RsyncSetup.Resolve(settings)
+                        ?? throw new InvalidOperationException(LocalizationManager.Instance["RsyncNotInstalled"]);
+            var place = DriveSync.WPF.Services.RsyncPlaces.Resolve(remote, path, settings.ConnectTimeout, out var whyNot)
+                        ?? throw new InvalidOperationException(whyNot);
+
+            var entries = await DriveSync.WPF.Services.RsyncRunner.ListAsync(rsync, place, cancellationToken);
+            return entries.Where(e => !foldersOnly || e.IsDir).ToArray();
         }
 
         /// <summary>
@@ -152,6 +174,13 @@ namespace DriveSync.Infrastructure.Services
             bool foldersOnly = false,
             CancellationToken cancellationToken = default)
         {
+            // An rsync server is listed by rsync, so it can be browsed and picked from like any
+            // other location; nothing else in the browser is offered for it.
+            if (DriveSync.WPF.Services.RsyncServers.IsServerName(remote))
+            {
+                return await ListRsyncServer(remote, path, foldersOnly, cancellationToken);
+            }
+
             var arguments = new List<string> { "lsjson", BuildRemotePath(remote, path) };
             if (foldersOnly)
             {
@@ -217,11 +246,121 @@ namespace DriveSync.Infrastructure.Services
             string remote,
             string path,
             bool isDirectory,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            DriveSync.WPF.Services.DeletionDetails? details = null)
         {
+            details ??= new DriveSync.WPF.Services.DeletionDetails();
+
+            // The whole of a location, or of a drive, only ever when the user typed its name.
+            if (!details.RootConfirmed && DriveSync.WPF.Services.RcloneGuard.IsRoot(remote, path))
+            {
+                throw new DriveSync.WPF.Services.RcloneGuardException(string.Format(
+                    CultureInfo.CurrentCulture, LocalizationManager.Instance["GuardRootDelete"], BuildRemotePath(remote, path)));
+            }
+
+            // On this computer it goes to the Recycle Bin, as from Windows Explorer. rclone's own
+            // deletion is final, and on a drive that tells the disk which space is free nothing
+            // deleted that way can be brought back a minute later.
+            if (!KnowsKindOf(remote))
+            {
+                // rclone's settings could not be read, and unread every location counts as cloud
+                // storage: a folder on this computer was then deleted for good, past the Recycle
+                // Bin and without the question that guards that. Nothing is deleted on a guess.
+                throw new IOException(string.Format(
+                    CultureInfo.CurrentCulture, LocalizationManager.Instance["DeleteKindUnknown"], BuildRemotePath(remote, path)));
+            }
+
+            var isLocal = DriveSync.WPF.Services.RemoteKinds.IsLocal(remote);
+            var onThisComputer = isLocal
+                ? DriveSync.WPF.Services.RemoteKinds.WindowsPathOf(remote, path)
+                : null;
+
+            if (isLocal && onThisComputer == null && !details.PermanentConfirmed)
+            {
+                // On this computer, but not one folder DriveSync can name, as with disks pooled
+                // into one location: the Recycle Bin cannot be given it, so deleting it for good
+                // is asked for by name, as on a drive with no Recycle Bin.
+                throw new DriveSync.WPF.Services.NoRecycleBinException(
+                    BuildRemotePath(remote, path), LocalizationManager.Instance["NoRecycleBinNoFolder"]);
+            }
+
+            if (onThisComputer != null && !details.PermanentConfirmed)
+            {
+                if (!File.Exists(onThisComputer) && !Directory.Exists(onThisComputer))
+                {
+                    throw new IOException(string.Format(
+                        CultureInfo.CurrentCulture, LocalizationManager.Instance["DeleteNotFoundOnDisk"], onThisComputer));
+                }
+
+                var outcome = await DriveSync.WPF.Services.RecycleBin.SendAsync(onThisComputer, details.Interactive);
+
+                switch (outcome)
+                {
+                    case DriveSync.WPF.Services.RecycleOutcome.Recycled:
+                        RecordDeletion(details, remote, path, DriveSync.WPF.Services.DeletionHow.Recycled);
+                        return;
+
+                    case DriveSync.WPF.Services.RecycleOutcome.Declined:
+                        throw new OperationCanceledException();
+
+                    default:
+                        // Nothing done: deleting it for good is for the user to decide.
+                        throw new DriveSync.WPF.Services.NoRecycleBinException(
+                            onThisComputer, LocalizationManager.Instance["NoRecycleBinReason"]);
+                }
+            }
+
             await ExecuteCommand(
                 new[] { isDirectory ? "purge" : "deletefile", BuildRemotePath(remote, path) },
-                cancellationToken);
+                cancellationToken,
+                rootConfirmed: details.RootConfirmed);
+
+            RecordDeletion(details, remote, path, DriveSync.WPF.Services.DeletionHow.Deleted);
+        }
+
+        /// <summary>
+        /// Whether rclone's settings say what kind of storage a location is. Read again once when
+        /// they do not, since the last read may simply have failed; what was known is kept.
+        /// </summary>
+        private static bool KnowsKindOf(string remote)
+        {
+            if (DriveSync.WPF.Services.RemoteKinds.Knows(remote))
+            {
+                return true;
+            }
+
+            DriveSync.WPF.Services.RemoteKinds.ReadAgain();
+            return DriveSync.WPF.Services.RemoteKinds.Knows(remote);
+        }
+
+        private static void RecordDeletion(
+            DriveSync.WPF.Services.DeletionDetails details, string remote, string path, string how)
+        {
+            DriveSync.WPF.Services.DeletionLog.Append(new DriveSync.WPF.Services.DeletionRecord(
+                DateTime.UtcNow,
+                details.Job,
+                (remote ?? string.Empty).TrimEnd(':'),
+                DriveSync.WPF.Services.DeletionLog.JoinPath(null, path),
+                details.Bytes,
+                details.Files,
+                how));
+        }
+
+        /// <summary>
+        /// How many files a place holds and how large they are together, asked of rclone. For a
+        /// file, one and its size. Used before a folder is deleted, to hold it to the limit on
+        /// deletions and to list it with its size.
+        /// </summary>
+        public async Task<(long Files, long Bytes)> CountFiles(
+            string remote, string path, CancellationToken cancellationToken = default)
+        {
+            var output = await ExecuteCommand(new[] { "size", "--json", BuildRemotePath(remote, path) }, cancellationToken);
+
+            using var document = JsonDocument.Parse(output);
+            var root = document.RootElement;
+            var files = root.TryGetProperty("count", out var count) ? count.GetInt64() : 0;
+            var bytes = root.TryGetProperty("bytes", out var size) ? size.GetInt64() : 0;
+            return (files, bytes);
         }
 
         /// <summary>
@@ -681,12 +820,35 @@ namespace DriveSync.Infrastructure.Services
         /// Returns what rclone said on its error stream as well, after what it printed. That is
         /// where it reports its own summaries, such as how many files a check found matching.
         /// </param>
+        /// <param name="outputOnFailure">
+        /// Given what rclone printed when it ends with a failure, for a command such as checksum that
+        /// ends that way whenever it found a difference, and printed what it found.
+        /// </param>
         private async Task<string> ExecuteCommand(
             IReadOnlyList<string> arguments,
             CancellationToken cancellationToken,
-            bool withMessages = false)
+            bool withMessages = false,
+            bool rootConfirmed = false,
+            StringBuilder? outputOnFailure = null)
         {
             arguments = WithBandwidthLimit(arguments);
+
+            // Nothing that names a place by a one-letter location name, which rclone reads as a
+            // drive, and nothing that deletes the whole of a location or a drive unless the user
+            // confirmed exactly that.
+            DriveSync.WPF.Services.RcloneGuard.CheckArguments(arguments, rootConfirmed);
+
+            // A command that moves file contents, an upload from the folder browser or a restore,
+            // shares the speed limit with everything else DriveSync is moving, by way of its remote
+            // control. On its own it used to take the whole limit beside a running sync.
+            RcloneRemoteControl? control = null;
+            if (arguments.Count > 0 && TransferVerbs.Contains(arguments[0]))
+            {
+                control = new RcloneRemoteControl();
+                var withControl = arguments.ToList();
+                control.AddArguments(withControl);
+                arguments = withControl;
+            }
 
             using var process = new Process();
             process.StartInfo = new ProcessStartInfo
@@ -705,6 +867,8 @@ namespace DriveSync.Infrastructure.Services
                 process.StartInfo.ArgumentList.Add(argument);
             }
 
+            control?.AddEnvironment(process.StartInfo);
+
             var output = new StringBuilder();
             var error = new StringBuilder();
 
@@ -719,6 +883,13 @@ namespace DriveSync.Infrastructure.Services
             {
                 if (e.Data != null)
                 {
+                    // Where its remote control listens is for the coordinator, not part of what
+                    // the command said.
+                    if (control != null && (control.Notice(e.Data) || RcloneRemoteControl.IsServingLine(e.Data)))
+                    {
+                        return;
+                    }
+
                     error.AppendLine(e.Data);
                 }
             };
@@ -726,6 +897,10 @@ namespace DriveSync.Infrastructure.Services
             try
             {
                 process.Start();
+
+                using var bandwidth = control == null
+                    ? null
+                    : DriveSync.WPF.Services.BandwidthCoordinator.Join(control, arguments[0], use: TransferUse(arguments));
 
                 // Ended the moment the work is cancelled, on the cancelling thread, as a sync is.
                 // Killing it only in the handler below waited for a continuation that never runs
@@ -738,6 +913,7 @@ namespace DriveSync.Infrastructure.Services
 
                 if (process.ExitCode != 0)
                 {
+                    outputOnFailure?.Append(output);
                     throw new Exception("Command failed: " + Explain(error.ToString()));
                 }
 
@@ -752,7 +928,7 @@ namespace DriveSync.Infrastructure.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"Failed to execute rclone command: {string.Join(" ", arguments)}");
+                _logger.LogError(ex, "Failed to execute rclone command: {Arguments}", CommandLog.Of(arguments));
                 throw;
             }
         }
@@ -771,17 +947,28 @@ namespace DriveSync.Infrastructure.Services
         /// </summary>
         private IReadOnlyList<string> WithBandwidthLimit(IReadOnlyList<string> arguments)
         {
-            if (arguments.Count == 0 ||
-                !TransferVerbs.Contains(arguments[0]) ||
-                arguments.Contains("--bwlimit"))
+            if (arguments.Count == 0 || !TransferVerbs.Contains(arguments[0]))
             {
                 return arguments;
             }
 
             var withLimit = arguments.ToList();
-            AppendBandwidthArgument(withLimit);
+            var settings = LoadSettingsOrNull();
+
+            if (!withLimit.Contains("--bwlimit"))
+            {
+                AppendBandwidthArgument(withLimit, settings, TransferUse(withLimit));
+            }
+
+            AppendUploadTuning(withLimit, settings);
             return withLimit;
         }
+
+        /// <summary>The form of limit a transfer command takes, from the two places it names.</summary>
+        private static DriveSync.WPF.Services.BandwidthUse TransferUse(IReadOnlyList<string> arguments) =>
+            arguments.Count >= 3
+                ? DriveSync.WPF.Services.RemoteKinds.ForTransfer(arguments[1], arguments[2])
+                : DriveSync.WPF.Services.BandwidthUse.Network;
 
         private static void TryKillProcess(Process process)
         {
@@ -852,6 +1039,13 @@ namespace DriveSync.Infrastructure.Services
             bool attachToSignedInAccount = false,
             CancellationToken cancellationToken = default)
         {
+            // rclone would read "f:" as drive F: whatever is stored under the name "f".
+            if (DriveSync.WPF.Services.RcloneGuard.IsDriveLetterName(name))
+            {
+                throw new DriveSync.WPF.Services.RcloneGuardException(string.Format(
+                    CultureInfo.CurrentCulture, LocalizationManager.Instance["RemoteNameDriveLetter"], name.Trim().ToUpperInvariant()));
+            }
+
             var arguments = new List<string> { "config", "create", name, type };
 
             foreach (var option in options)
@@ -1165,7 +1359,9 @@ namespace DriveSync.Infrastructure.Services
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "netstat",
+                        // From Windows' own folder: a bare name is looked for in the current
+                        // folder as well, and DriveSync can be started as an administrator.
+                        FileName = Path.Combine(Environment.SystemDirectory, "NETSTAT.EXE"),
                         Arguments = "-ano -p tcp",
                         RedirectStandardOutput = true,
                         UseShellExecute = false,
@@ -1179,15 +1375,19 @@ namespace DriveSync.Infrastructure.Services
 
                 foreach (var line in output.Split('\n'))
                 {
-                    if (line.IndexOf(":" + SignInCallbackPort, StringComparison.Ordinal) < 0 ||
-                        line.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) < 0)
+                    // "TCP  127.0.0.1:53682  0.0.0.0:0  LISTENING  1234". The state is in the
+                    // language of Windows ("FIGYELÉS" in Hungarian), so it is told by the addresses
+                    // instead: this port as the local one, and no other end, which is listening.
+                    var columns = line.Split(new[] { ' ', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (columns.Length < 5 ||
+                        !columns[0].Equals("TCP", StringComparison.OrdinalIgnoreCase) ||
+                        !columns[1].EndsWith(":" + SignInCallbackPort, StringComparison.Ordinal) ||
+                        !columns[2].EndsWith(":0", StringComparison.Ordinal))
                     {
                         continue;
                     }
 
-                    var columns = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-
-                    if (columns.Length > 0 && int.TryParse(columns[columns.Length - 1], out int processId))
+                    if (int.TryParse(columns[columns.Length - 1], out int processId))
                     {
                         holders.Add(processId);
                     }
@@ -1247,6 +1447,12 @@ namespace DriveSync.Infrastructure.Services
         /// </summary>
         public async Task<RemoteSpace?> GetSpace(string remote, CancellationToken cancellationToken = default)
         {
+            // An rsync server says nothing about its space.
+            if (DriveSync.WPF.Services.RsyncServers.IsServerName(remote))
+            {
+                return null;
+            }
+
             try
             {
                 using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -1304,7 +1510,10 @@ namespace DriveSync.Infrastructure.Services
             string targetRemote,
             string targetPath,
             CancellationToken cancellationToken = default,
-            bool download = false)
+            bool download = false,
+            bool oneWay = false,
+            AppSettings? settings = null,
+            string? reportFile = null)
         {
             var source = $"{sourceRemote}:{sourcePath}";
             var target = $"{targetRemote}:{targetPath}";
@@ -1323,21 +1532,38 @@ namespace DriveSync.Infrastructure.Services
                 {
                     // rclone wants the encrypted side second; a check finds what is missing
                     // on either side, so the order changes nothing else.
-                    var crypt = await RunCheckAsync(
-                        "cryptcheck",
-                        encrypted.Target ? source : target,
-                        encrypted.Target ? target : source,
-                        IsRootPath(sourcePath) || IsRootPath(targetPath),
-                        withDownload: false,
-                        cancellationToken);
-
-                    // Used only if it actually compared: a provider beneath the encryption that
-                    // keeps no checksums of its own leaves cryptcheck nothing to compare, and the
-                    // ordinary check below at least says so plainly.
-                    if (crypt.Compared && crypt.Unhashed == 0 && !crypt.NoCommonHash)
+                    // A one way check needs the source first, so it is only made this way round
+                    // when the encrypted side is the destination, as it is for a backup.
+                    if (!oneWay || encrypted.Target)
                     {
-                        crypt.ContentCompared = true;
-                        return crypt;
+                        var crypt = await RunCheckAsync(
+                            "cryptcheck",
+                            encrypted.Target ? source : target,
+                            encrypted.Target ? target : source,
+                            IsRootPath(sourcePath) || IsRootPath(targetPath),
+                            withDownload: false,
+                            cancellationToken,
+                            oneWay,
+                            settings,
+                            reportFile);
+
+                        // Used only if it actually compared: a provider beneath the encryption
+                        // that keeps no checksums of its own leaves cryptcheck nothing to compare,
+                        // and the ordinary check below at least says so plainly.
+                        if (crypt.Compared && crypt.Unhashed == 0 && !crypt.NoCommonHash)
+                        {
+                            // Run the other way round when the source is the encrypted side, so in
+                            // its list "only in the first" and "only in the second" are the
+                            // destination's and the source's: turned back, or a check reported
+                            // what was missing at the destination as what was only there.
+                            if (!encrypted.Target && !string.IsNullOrWhiteSpace(reportFile))
+                            {
+                                SwapSidesInReport(reportFile);
+                            }
+
+                            crypt.ContentCompared = true;
+                            return crypt;
+                        }
                     }
                 }
             }
@@ -1348,10 +1574,41 @@ namespace DriveSync.Infrastructure.Services
                 target,
                 IsRootPath(sourcePath) || IsRootPath(targetPath),
                 download,
-                cancellationToken);
+                cancellationToken,
+                oneWay,
+                settings,
+                reportFile);
 
             outcome.ContentCompared = download || (!outcome.NoCommonHash && outcome.Unhashed == 0);
             return outcome;
+        }
+
+        /// <summary>
+        /// Turns a comparison's list of differences the other way round: "+" (only in the first
+        /// place given) and "-" (only in the second) swap; the rest stay. The list is a temporary
+        /// file of DriveSync's own.
+        /// </summary>
+        internal static void SwapSidesInReport(string reportFile)
+        {
+            try
+            {
+                if (!File.Exists(reportFile))
+                {
+                    return;
+                }
+
+                var lines = File.ReadAllLines(reportFile)
+                    .Select(line => line.Length >= 2 && line[1] == ' ' && (line[0] == '+' || line[0] == '-')
+                        ? (line[0] == '+' ? "-" : "+") + line.Substring(1)
+                        : line)
+                    .ToArray();
+
+                File.WriteAllLines(reportFile, lines);
+            }
+            catch (IOException)
+            {
+                // Left as it was; the counts are right either way.
+            }
         }
 
         /// <summary>Whether each side is an encrypted location, directly or through a shortcut to one.</summary>
@@ -1409,7 +1666,10 @@ namespace DriveSync.Infrastructure.Services
             string second,
             bool atRoot,
             bool withDownload,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool oneWay = false,
+            AppSettings? settings = null,
+            string? reportFile = null)
         {
             var outcome = new CheckOutcome();
             string output;
@@ -1433,13 +1693,28 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("--download");
             }
 
+            if (oneWay)
+            {
+                // Only what the source holds: a file kept only at the destination, as a copy
+                // leaves them, is not a fault in the backup.
+                arguments.Add("--one-way");
+            }
+
+            if (!string.IsNullOrWhiteSpace(reportFile))
+            {
+                // One line per file, saying what was found, for a list of the differences.
+                arguments.Add("--combined");
+                arguments.Add(reportFile);
+            }
+
             if (atRoot)
             {
                 arguments.Add("--filter");
                 arguments.Add("- /" + ReplacedFolderName + "/**");
             }
 
-            var settings = LoadSettingsOrNull();
+            // A schedule's own filters when it has them, so a check leaves out what its sync does.
+            settings ??= LoadSettingsOrNull();
             if (settings != null)
             {
                 AppendFilterArguments(arguments, settings, oneWay: true);
@@ -1819,17 +2094,25 @@ namespace DriveSync.Infrastructure.Services
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex) when (ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
             {
                 // "object not found" and "directory not found" both mean it is free.
                 return false;
             }
+
+            // Anything else, the connection dropping for one, says nothing about whether the name
+            // is taken, and is passed on: taken for free, the restore wrote over what had it.
         }
 
         /// <summary>Empties the provider's recycle bin, on providers that keep one.</summary>
         public async Task EmptyTrash(string remote, CancellationToken cancellationToken = default)
         {
             await ExecuteCommand(new[] { "cleanup", remote + ":" }, cancellationToken);
+
+            // What was in the bin is not known file by file, so it is listed as the bin itself.
+            RecordDeletion(
+                new DriveSync.WPF.Services.DeletionDetails { Job = DriveSync.WPF.Services.DeletionJob.EmptyTrash },
+                remote, string.Empty, DriveSync.WPF.Services.DeletionHow.Deleted);
         }
 
         /// <summary>
@@ -2062,7 +2345,8 @@ namespace DriveSync.Infrastructure.Services
         /// the user's files. Preserving permissions and timestamps fell in that group and
         /// the settings for them have been removed instead of being left to look useful.
         /// </summary>
-        private void AppendSettingsArguments(List<string> arguments, SyncType syncType, AppSettings? settings = null)
+        private void AppendSettingsArguments(
+            List<string> arguments, SyncType syncType, AppSettings? settings = null, DriveSync.WPF.Services.BandwidthUse use = default)
         {
             // A broken settings file must not stop a sync; rclone's defaults apply instead.
             settings ??= LoadSettingsOrNull();
@@ -2072,7 +2356,7 @@ namespace DriveSync.Infrastructure.Services
             }
 
             // Concurrency, buffering, retrying and speed: the same for every command.
-            AppendTransportArguments(arguments, settings);
+            AppendTransportArguments(arguments, settings, use);
 
             // rclone defaults every one of these to off, so they appear only when switched on.
             if (settings.UseServerModTime) arguments.Add("--use-server-modtime");
@@ -2117,7 +2401,60 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("--delete-empty-src-dirs");
             }
 
+            AppendMoreOptions(arguments, settings, oneWay: true);
             AppendFilterArguments(arguments, settings, oneWay: true);
+        }
+
+        /// <summary>
+        /// The rest of what rclone can do that the settings ask for. A two way sync gets only
+        /// those that do not change which files it sees or what it would do with them, since it
+        /// compares each run with its own record of the last.
+        /// </summary>
+        internal static void AppendMoreOptions(List<string> arguments, AppSettings settings, bool oneWay)
+        {
+            if (settings.PreserveMetadata) arguments.Add("--metadata");
+
+            switch (settings.LinkHandling)
+            {
+                case "follow": arguments.Add("--copy-links"); break;
+                case "keep": arguments.Add("--links"); break;
+                case "skip": arguments.Add("--skip-links"); break;
+            }
+
+            if (settings.ServerSideAcrossAccounts) arguments.Add("--server-side-across-configs");
+
+            switch (settings.GoogleDocsAs)
+            {
+                case "office": arguments.Add("--drive-export-formats"); arguments.Add("docx,xlsx,pptx,svg"); break;
+                case "open": arguments.Add("--drive-export-formats"); arguments.Add("odt,ods,odp,svg"); break;
+                case "pdf": arguments.Add("--drive-export-formats"); arguments.Add("pdf"); break;
+                case "skip": arguments.Add("--drive-skip-gdocs"); break;
+            }
+
+            if (settings.SkipDriveShortcuts) arguments.Add("--drive-skip-shortcuts");
+
+            if (!oneWay)
+            {
+                return;
+            }
+
+            var order = settings.TransferOrder switch
+            {
+                "smallest" => "size,ascending",
+                "largest" => "size,descending",
+                "newest" => "modtime,descending",
+                "oldest" => "modtime,ascending",
+                _ => null
+            };
+
+            if (order != null)
+            {
+                arguments.Add("--order-by");
+                arguments.Add(order);
+            }
+
+            if (settings.NeverChangeExisting) arguments.Add("--immutable");
+            if (settings.FixNameCase) arguments.Add("--fix-case");
         }
 
         /// <summary>
@@ -2145,7 +2482,10 @@ namespace DriveSync.Infrastructure.Services
             // A copy is included: it removes nothing, but it does write over a file at the
             // destination that changed at the source, and that older version was lost. A two way
             // sync keeps its files with arguments of its own; see BuildTwoWayArguments.
-            if (!settings.BackupReplacedFiles || syncType == SyncType.TwoWay)
+            // A folder on this computer keeps them whatever the setting says: deleted there by
+            // rclone, a file is gone for good, and on some drives within the minute.
+            var keepHere = settings.BackupReplacedFiles || DriveSync.WPF.Services.RemoteKinds.IsLocal(targetRemote);
+            if (!keepHere || syncType == SyncType.TwoWay)
             {
                 return;
             }
@@ -2250,6 +2590,13 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add(settings.MaxFileSizeMb.ToString(CultureInfo.InvariantCulture) + "M");
             }
 
+            if (settings.MinFileSizeKb > 0)
+            {
+                // The same holds for the smallest size: a file left out is not deleted either.
+                arguments.Add("--min-size");
+                arguments.Add(settings.MinFileSizeKb.ToString(CultureInfo.InvariantCulture) + "K");
+            }
+
             foreach (var pattern in settings.ExcludedPaths.Where(p => !string.IsNullOrWhiteSpace(p)))
             {
                 arguments.Add("--filter");
@@ -2286,6 +2633,30 @@ namespace DriveSync.Infrastructure.Services
 
         private static bool IsRootPath(string path) =>
             string.IsNullOrWhiteSpace(path) || path.Trim().Trim('/').Length == 0;
+
+        /// <summary>
+        /// Whether a run deletes across the whole of a location or a drive: a mirror into one, or
+        /// a two way sync with either side one.
+        /// </summary>
+        public static bool CoversWholePlace(
+            SyncType syncType, string sourceRemote, string sourcePath, string targetRemote, string targetPath) =>
+            syncType switch
+            {
+                SyncType.Mirror => DriveSync.WPF.Services.RcloneGuard.IsRoot(targetRemote, targetPath),
+                SyncType.TwoWay => DriveSync.WPF.Services.RcloneGuard.IsRoot(sourceRemote, sourcePath) ||
+                                   DriveSync.WPF.Services.RcloneGuard.IsRoot(targetRemote, targetPath),
+                _ => false
+            };
+
+        /// <summary>
+        /// Whether what a sync replaces or deletes at this place is kept aside rather than lost:
+        /// when the setting says so, and always for a folder on this computer, where nothing
+        /// else would bring it back. Not at a location's top level, which has no room outside
+        /// the sync to keep it in.
+        /// </summary>
+        public static bool KeepsReplaced(AppSettings? settings, string remote, string path) =>
+            !IsRootPath(path) &&
+            ((settings?.BackupReplacedFiles ?? false) || DriveSync.WPF.Services.RemoteKinds.IsLocal(remote));
 
         /// <summary>
         /// Writes down where a sync is writing, if the sync is one that keeps what it replaces.
@@ -2421,9 +2792,9 @@ namespace DriveSync.Infrastructure.Services
                 throw new ArgumentException("Not a folder of kept files: " + folderName, nameof(folderName));
             }
 
-            await ExecuteCommand(
-                new[] { "purge", BuildRemotePath(remote, $"{ReplacedFolderName}/{folderName}") },
-                cancellationToken);
+            await RemoveAsync(
+                remote, $"{ReplacedFolderName}/{folderName}", isDirectory: true,
+                DriveSync.WPF.Services.DeletionJob.KeptCleanup, interactive: false, cancellationToken);
 
             try
             {
@@ -2504,7 +2875,8 @@ namespace DriveSync.Infrastructure.Services
             {
                 var settings = AppSettings.Load();
 
-                if (string.IsNullOrWhiteSpace(remote))
+                // Nothing is kept on an rsync server, so there is nothing to tidy there.
+                if (string.IsNullOrWhiteSpace(remote) || DriveSync.WPF.Services.RsyncServers.IsServerName(remote))
                 {
                     return 0;
                 }
@@ -2662,7 +3034,18 @@ namespace DriveSync.Infrastructure.Services
                 BuildRemotePath(remote, setAsidePath)
             };
 
-            AppendTransportArguments(arguments);
+            // Into the top of a location the folder of kept files lies inside the destination,
+            // and rclone refuses the restore ("destination and parameter to --backup-dir mustn't
+            // overlap") unless that folder is left out, which it should be anyway.
+            if (IsRootPath(destinationPath))
+            {
+                arguments.Add("--filter");
+                arguments.Add("- /" + ReplacedFolderName + "/**");
+            }
+
+            AppendTransportArguments(
+                arguments, null,
+                DriveSync.WPF.Services.RemoteKinds.ForTransfer(BuildRemotePath(remote, keptPath), BuildRemotePath(remote, destinationPath)));
 
             _logger.LogInformation(
                 "Restoring {Kept} into {Destination} on {Remote}", keptPath, destinationPath, remote);
@@ -2706,7 +3089,8 @@ namespace DriveSync.Infrastructure.Services
         /// at once, how hard to retry, how much bandwidth to use. These mean the same to every
         /// rclone command, unlike the ones that decide what counts as changed.
         /// </summary>
-        private void AppendTransportArguments(List<string> arguments, AppSettings? settings = null)
+        private void AppendTransportArguments(
+            List<string> arguments, AppSettings? settings = null, DriveSync.WPF.Services.BandwidthUse use = default)
         {
             settings ??= LoadSettingsOrNull();
             if (settings == null)
@@ -2744,7 +3128,32 @@ namespace DriveSync.Infrastructure.Services
             if (settings.UseMmap) arguments.Add("--use-mmap");
             if (settings.FastList) arguments.Add("--fast-list");
 
-            AppendBandwidthArgument(arguments, settings);
+            AppendUploadTuning(arguments, settings);
+            AppendBandwidthArgument(arguments, settings, use);
+        }
+
+        /// <summary>
+        /// Bigger pieces for large uploads to Google Drive, OneDrive and Dropbox, when asked for:
+        /// rclone's own are small, which costs a request per piece. Each is held in memory while it
+        /// is sent, for each file sent at once. Given to every transfer; each provider reads its own.
+        /// </summary>
+        private static void AppendUploadTuning(List<string> arguments, AppSettings? settings)
+        {
+            if (settings?.FasterLargeUploads != true || arguments.Contains("--drive-chunk-size"))
+            {
+                return;
+            }
+
+            arguments.Add("--drive-chunk-size");
+            arguments.Add("64M");
+
+            // OneDrive takes multiples of 320 KiB: 50 MiB is 160 of them.
+            arguments.Add("--onedrive-chunk-size");
+            arguments.Add("50M");
+
+            // Dropbox takes less than 150 MiB.
+            arguments.Add("--dropbox-chunk-size");
+            arguments.Add("128M");
         }
 
         /// <summary>
@@ -2753,11 +3162,14 @@ namespace DriveSync.Infrastructure.Services
         /// written out by hand. Everything that moves files is given it, not only syncs: an
         /// upload from the folder browser, an open folder and a share used to ignore the limits.
         /// </summary>
-        private void AppendBandwidthArgument(List<string> arguments, AppSettings? settings = null)
+        private void AppendBandwidthArgument(
+            List<string> arguments, AppSettings? settings = null, DriveSync.WPF.Services.BandwidthUse use = default)
         {
             settings ??= LoadSettingsOrNull();
 
-            var limit = DriveSync.WPF.Services.Bandwidth.ArgumentFor(settings);
+            // In the form this transfer takes: none between disks in this computer, which a limit
+            // used to slow as much as an upload; upload and download apart for cloud storage.
+            var limit = DriveSync.WPF.Services.Bandwidth.StartingArgument(settings, use);
             if (!string.IsNullOrWhiteSpace(limit))
             {
                 arguments.Add("--bwlimit");
@@ -2837,7 +3249,9 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("- /" + ReplacedFolderName + "/**");
             }
 
-            AppendSettingsArguments(arguments, syncType, settings);
+            AppendSettingsArguments(
+                arguments, syncType, settings,
+                DriveSync.WPF.Services.RemoteKinds.ForTransfer($"{sourceRemote}:{sourcePath}", $"{targetRemote}:{targetPath}"));
 
             if (settings != null)
             {
@@ -2936,7 +3350,9 @@ namespace DriveSync.Infrastructure.Services
                 arguments.Add("- /" + ReplacedFolderName + "/**");
             }
 
-            AppendTransportArguments(arguments, settings);
+            AppendTransportArguments(
+                arguments, settings,
+                DriveSync.WPF.Services.RemoteKinds.ForTransfer($"{sourceRemote}:{sourcePath}", $"{targetRemote}:{targetPath}"));
 
             if (settings != null)
             {
@@ -2948,6 +3364,7 @@ namespace DriveSync.Infrastructure.Services
                     arguments.Add(settings.ModifyWindowSeconds.ToString(CultureInfo.InvariantCulture) + "s");
                 }
 
+                AppendMoreOptions(arguments, settings, oneWay: false);
                 AppendFilterArguments(arguments, settings, oneWay: false);
                 AppendConflictArguments(arguments, settings);
                 AppendTwoWayBackupArguments(
@@ -2972,26 +3389,30 @@ namespace DriveSync.Infrastructure.Services
             string? folderName,
             AppSettings settings)
         {
-            if (!settings.BackupReplacedFiles)
+            // Each side on this computer keeps them whatever the setting says, as a one way sync does.
+            var keepAtSource = settings.BackupReplacedFiles || DriveSync.WPF.Services.RemoteKinds.IsLocal(sourceRemote);
+            var keepAtTarget = settings.BackupReplacedFiles || DriveSync.WPF.Services.RemoteKinds.IsLocal(targetRemote);
+
+            if (!keepAtSource && !keepAtTarget)
             {
                 return;
             }
 
             var folder = folderName ?? DateTime.Now.ToString(RunFolderFormat, CultureInfo.InvariantCulture);
 
-            if (!IsRootPath(sourcePath))
+            if (keepAtSource && !IsRootPath(sourcePath))
             {
                 arguments.Add("--backup-dir1");
                 arguments.Add($"{sourceRemote}:{ReplacedFolderName}/{folder}");
             }
 
-            if (!IsRootPath(targetPath))
+            if (keepAtTarget && !IsRootPath(targetPath))
             {
                 arguments.Add("--backup-dir2");
                 arguments.Add($"{targetRemote}:{ReplacedFolderName}/{folder}");
             }
 
-            if (IsRootPath(sourcePath) || IsRootPath(targetPath))
+            if ((keepAtSource && IsRootPath(sourcePath)) || (keepAtTarget && IsRootPath(targetPath)))
             {
                 _logger.LogWarning(
                     "Keeping replaced files was requested, but a side of this two way sync is a location's root, " +
@@ -3128,15 +3549,124 @@ namespace DriveSync.Infrastructure.Services
                     new[] { "moveto", BuildRemotePath(remote, basePath + keep), BuildRemotePath(remote, basePath) },
                     cancellationToken);
 
-                await ExecuteCommand(
-                    new[] { "deletefile", BuildRemotePath(remote, basePath + drop) },
-                    cancellationToken);
+                await RemoveAsync(
+                    remote, basePath + drop, isDirectory: false,
+                    DriveSync.WPF.Services.DeletionJob.Conflict, interactive: true, cancellationToken);
             }
+        }
+
+        /// <summary>
+        /// Removes something DriveSync itself decided to remove, an old folder of kept files or the
+        /// losing version of a conflict, and lists it. On this computer by way of the Recycle Bin
+        /// when the drive has one; otherwise as before, with rclone.
+        /// </summary>
+        private async Task RemoveAsync(
+            string remote,
+            string path,
+            bool isDirectory,
+            string job,
+            bool interactive,
+            CancellationToken cancellationToken)
+        {
+            long? bytes = null;
+            int? files = null;
+
+            try
+            {
+                var counted = await CountFiles(remote, path, cancellationToken);
+                bytes = counted.Bytes;
+                files = isDirectory ? (int)Math.Min(int.MaxValue, counted.Files) : null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Could not count what is about to be removed at {Remote}:{Path}", remote, path);
+            }
+
+            var details = new DriveSync.WPF.Services.DeletionDetails { Job = job, Bytes = bytes, Files = files, Interactive = interactive };
+
+            // Read again first if the last read of rclone's settings did not have it, so a folder
+            // on this computer is not taken for cloud storage and removed past the Recycle Bin.
+            KnowsKindOf(remote);
+
+            var onThisComputer = DriveSync.WPF.Services.RemoteKinds.IsLocal(remote)
+                ? DriveSync.WPF.Services.RemoteKinds.WindowsPathOf(remote, path)
+                : null;
+
+            if (onThisComputer != null && (File.Exists(onThisComputer) || Directory.Exists(onThisComputer)))
+            {
+                var outcome = await DriveSync.WPF.Services.RecycleBin.SendAsync(onThisComputer, interactive);
+                if (outcome == DriveSync.WPF.Services.RecycleOutcome.Recycled)
+                {
+                    RecordDeletion(details, remote, path, DriveSync.WPF.Services.DeletionHow.Recycled);
+                    return;
+                }
+
+                if (outcome == DriveSync.WPF.Services.RecycleOutcome.Declined)
+                {
+                    throw new OperationCanceledException();
+                }
+            }
+
+            await ExecuteCommand(
+                new[] { isDirectory ? "purge" : "deletefile", BuildRemotePath(remote, path) },
+                cancellationToken);
+
+            RecordDeletion(details, remote, path, DriveSync.WPF.Services.DeletionHow.Deleted);
         }
 
         public static bool NeedsTwoWayFirstRun(string message) =>
             !string.IsNullOrEmpty(message) &&
             message.IndexOf("--resync", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        public async Task<DriveSync.WPF.Services.SyncPreview> PreviewSync(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType,
+            IProgress<SyncProgress> progress,
+            CancellationToken cancellationToken,
+            bool twoWayFirstRun = false)
+        {
+            // Kept files go to the root of each location, so a side synced at its root keeps none.
+            // A folder on this computer always keeps them.
+            var settings = LoadSettingsOrNull();
+            var keptAtSource = KeepsReplaced(settings, sourceRemote, sourcePath);
+            var keptAtTarget = KeepsReplaced(settings, targetRemote, targetPath);
+
+            if (syncType == SyncType.TwoWay)
+            {
+                var twoWayLog = await SyncDirectories(
+                    sourceRemote, sourcePath, targetRemote, targetPath, syncType, progress, cancellationToken,
+                    dryRun: true, twoWayFirstRun: twoWayFirstRun);
+
+                return DriveSync.WPF.Services.SyncChanges.FromTwoWayLog(twoWayLog, keptAtSource, keptAtTarget);
+            }
+
+            var report = Path.Combine(Path.GetTempPath(), "DriveSync-preview-" + Guid.NewGuid().ToString("N") + ".txt");
+
+            try
+            {
+                var log = await SyncDirectories(
+                    sourceRemote, sourcePath, targetRemote, targetPath, syncType, progress, cancellationToken,
+                    dryRun: true, reportFile: report, ignoreDeleteLimit: true);
+
+                var lines = File.Exists(report) ? await File.ReadAllLinesAsync(report, cancellationToken) : Array.Empty<string>();
+
+                return DriveSync.WPF.Services.SyncChanges.FromReport(lines, syncType, keptAtTarget, log);
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(report);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Could not remove the trial run's list {Path}", report);
+                }
+            }
+        }
 
         public async Task<string> SyncDirectories(
             string sourceRemote,
@@ -3148,10 +3678,27 @@ namespace DriveSync.Infrastructure.Services
             CancellationToken cancellationToken,
             bool dryRun = false,
             bool twoWayFirstRun = false,
-            bool twoWayForce = false)
+            bool twoWayForce = false,
+            string? reportFile = null,
+            bool ignoreDeleteLimit = false,
+            bool rootConfirmed = false,
+            IReadOnlyList<string>? extraArguments = null)
         {
             var sourceFullPath = $"{sourceRemote}:{sourcePath}";
             var targetFullPath = $"{targetRemote}:{targetPath}";
+
+            // A mirror deletes at its destination and a two way sync on both sides; over the whole
+            // of a location or a drive, only once the user has typed its name. A trial run deletes
+            // nothing and is always allowed.
+            if (!dryRun && !rootConfirmed && CoversWholePlace(syncType, sourceRemote, sourcePath, targetRemote, targetPath))
+            {
+                throw new DriveSync.WPF.Services.RcloneGuardException(string.Format(
+                    CultureInfo.CurrentCulture,
+                    LocalizationManager.Instance["GuardRootSync"],
+                    syncType == SyncType.TwoWay && DriveSync.WPF.Services.RcloneGuard.IsRoot(sourceRemote, sourcePath)
+                        ? sourceFullPath
+                        : targetFullPath));
+            }
 
             var commandVerb = syncType switch
             {
@@ -3168,6 +3715,34 @@ namespace DriveSync.Infrastructure.Services
             var arguments = BuildSyncArguments(
                 sourceRemote, sourcePath, targetRemote, targetPath, syncType,
                 dryRun, null, twoWayFirstRun, null, twoWayForce).ToList();
+
+            // Such as the full copy a run into a dated folder leaves out what it already holds.
+            if (extraArguments != null)
+            {
+                arguments.AddRange(extraArguments);
+            }
+
+            if (dryRun)
+            {
+                // A trial run that lists what it would do, one line per file. Two way syncs have
+                // no such list; what they would do is read from what they say instead.
+                if (!string.IsNullOrWhiteSpace(reportFile) && syncType != SyncType.TwoWay)
+                {
+                    arguments.Add("--combined");
+                    arguments.Add(reportFile);
+                }
+
+                // Every file a mirror would delete, even past the limit on deletions, so the
+                // list is whole; the real run still stops at the limit.
+                if (ignoreDeleteLimit)
+                {
+                    var at = arguments.IndexOf("--max-delete");
+                    if (at >= 0 && at + 1 < arguments.Count)
+                    {
+                        arguments.RemoveRange(at, 2);
+                    }
+                }
+            }
 
             // Written before the sync starts, so a run that is interrupted part way still says
             // where the files it managed to set aside belong. A trial run sets nothing aside.
@@ -3192,7 +3767,12 @@ namespace DriveSync.Infrastructure.Services
             arguments.Add("--stats-one-line");
             arguments.Add("--stats");
             arguments.Add("1s");
-            arguments.Add("-vv");
+
+            // What each file came to is said at the ordinary level. The fullest level adds a line
+            // for every file looked at and left alone: on 20,000 unchanged files it doubled
+            // rclone's time and wrote 5 MB, all read here and kept in the history. It is needed
+            // only to count files left alone because the destination's copy was newer.
+            arguments.Add(!dryRun && (LoadSettingsOrNull()?.NeverOverwriteNewer ?? false) ? "-vv" : "-v");
 
             // Exact figures, asked of rclone itself while it runs, rather than read back out of
             // the text it prints: the percentage, speed and time left used to come from matching
@@ -3203,10 +3783,14 @@ namespace DriveSync.Infrastructure.Services
             // Kept while it runs, so its speed can be changed without stopping it.
             _runningControl = remoteControl;
 
+            // Checked as it will run, every flag added: no place named by a one-letter location
+            // name, which rclone would read as a drive.
+            DriveSync.WPF.Services.RcloneGuard.CheckArguments(arguments, rootConfirmed);
+
             _logger.LogInformation(
                 "Starting {Verb} with command: rclone {Arguments}",
                 commandVerb,
-                string.Join(" ", arguments));
+                CommandLog.Of(arguments));
 
             var fullLog = new StringBuilder();
             using var process = new Process();
@@ -3305,6 +3889,14 @@ namespace DriveSync.Infrastructure.Services
 
             // Stops the questions about progress once the run is over, whichever way it ends.
             using var followingStops = new CancellationTokenSource();
+
+            // Held to its share of the speed limit for as long as it runs, alongside whatever
+            // else DriveSync is moving, and to the limit the settings give at each moment.
+            var bandwidth = DriveSync.WPF.Services.BandwidthCoordinator.Join(
+                remoteControl,
+                dryRun ? "trial run" : commandVerb,
+                use: DriveSync.WPF.Services.RemoteKinds.ForTransfer(sourceFullPath, targetFullPath));
+            _runningBandwidth = bandwidth;
             Task following = Task.CompletedTask;
 
             try
@@ -3406,10 +3998,32 @@ namespace DriveSync.Infrastructure.Services
             {
                 // On every way out, a failure or a cancellation included.
                 followingStops.Cancel();
+                bandwidth.Dispose();
+
+                // What it deleted or set aside, into the list of deleted files, however the run
+                // ended: one stopped part way has still deleted what it deleted.
+                if (!dryRun)
+                {
+                    string said;
+                    lock (gate)
+                    {
+                        said = fullLog.ToString();
+                    }
+
+                    DriveSync.WPF.Services.DeletionLog.RecordSync(
+                        said,
+                        DriveSync.WPF.Services.DeletionJob.ForSync(syncType),
+                        sourceRemote, sourcePath, targetRemote, targetPath, syncType);
+                }
 
                 if (ReferenceEquals(_runningControl, remoteControl))
                 {
                     _runningControl = null;
+                }
+
+                if (ReferenceEquals(_runningBandwidth, bandwidth))
+                {
+                    _runningBandwidth = null;
                 }
             }
         }
@@ -3417,21 +4031,26 @@ namespace DriveSync.Infrastructure.Services
         // The sync running now, if any, by the remote control it answers on.
         private volatile RcloneRemoteControl? _runningControl;
 
-        public async Task<bool> SetRunningBandwidthAsync(string rate, CancellationToken cancellationToken = default)
+        private volatile DriveSync.WPF.Services.BandwidthMember? _runningBandwidth;
+
+        /// <summary>The running sync's place in the shared speed limit, for showing what holds it back.</summary>
+        public DriveSync.WPF.Services.BandwidthMember? RunningBandwidth => _runningBandwidth;
+
+        public async Task<bool> SetRunningBandwidthAsync(string? rate, CancellationToken cancellationToken = default)
         {
-            var control = _runningControl;
-            if (control == null || string.IsNullOrWhiteSpace(rate))
+            var bandwidth = _runningBandwidth;
+            if (bandwidth == null)
             {
                 return false;
             }
 
-            using var answer = await control.CallAsync(
-                "core/bwlimit",
-                new Dictionary<string, string> { ["rate"] = rate.Trim() },
-                cancellationToken);
+            // A speed for this run, or with none, back to the settings and their hours. Set
+            // through the coordinator: set directly, it stopped rclone following its timetable
+            // for the rest of the run, so a speed chosen at five to seven held all night.
+            bandwidth.Pin(rate);
+            await DriveSync.WPF.Services.BandwidthCoordinator.TickAsync();
 
-            // rclone answers with the rate now in force, or with an error and no rate.
-            return answer != null && answer.RootElement.TryGetProperty("rate", out _);
+            return bandwidth.Control.IsReady;
         }
 
         /// <summary>
@@ -3595,7 +4214,7 @@ namespace DriveSync.Infrastructure.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"Failed to execute rclone command: {arguments}");
+                _logger.LogError(ex, "Failed to execute rclone command: {Arguments}", CommandLog.Of(arguments.Split(' ')));
                 throw;
             }
         }
@@ -3683,7 +4302,7 @@ namespace DriveSync.Infrastructure.Services
                 if (syncType == SyncType.Move)
                 {
                     // Process copy operations as part of move
-                    var copyRegex = new Regex(@"INFO\s+:\s+([^:]+):\s*Copied", RegexOptions.IgnoreCase);
+                    var copyRegex = new Regex(@"INFO\s+:\s+(.+?):\s*Copied", RegexOptions.IgnoreCase);
                     var copyMatch = copyRegex.Match(line);
                     if (copyMatch.Success)
                     {
@@ -3696,7 +4315,7 @@ namespace DriveSync.Infrastructure.Services
                     }
 
                     // Process delete operations as part of move
-                    var deletionRegex = new Regex(@"(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+INFO\s+:\s+([^:]+):\s*Deleted", RegexOptions.IgnoreCase);
+                    var deletionRegex = new Regex(@"(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+INFO\s+:\s+(.+?):\s*Deleted", RegexOptions.IgnoreCase);
                     var deletionMatch = deletionRegex.Match(line);
                     if (deletionMatch.Success)
                     {
@@ -3714,7 +4333,7 @@ namespace DriveSync.Infrastructure.Services
                 else
                 {
                     // Process copy operations
-                    var copyRegex = new Regex(@"INFO\s+:\s+([^:]+):\s*Copied", RegexOptions.IgnoreCase);
+                    var copyRegex = new Regex(@"INFO\s+:\s+(.+?):\s*Copied", RegexOptions.IgnoreCase);
                     var copyMatch = copyRegex.Match(line);
                     if (copyMatch.Success)
                     {
@@ -3726,7 +4345,7 @@ namespace DriveSync.Infrastructure.Services
                     }
 
                     // Process delete operations
-                    var deletionRegex = new Regex(@"(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+INFO\s+:\s+([^:]+):\s*Deleted", RegexOptions.IgnoreCase);
+                    var deletionRegex = new Regex(@"(\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+INFO\s+:\s+(.+?):\s*Deleted", RegexOptions.IgnoreCase);
                     var deletionMatch = deletionRegex.Match(line);
                     if (deletionMatch.Success)
                     {
@@ -3826,10 +4445,9 @@ namespace DriveSync.Infrastructure.Services
                     return;
                 }
 
-                // For other operations, create JSON string for icon mapping
-                string opKey = GetOperationKey(operation);
-                string json = $"{{\"Operation\":\"{opKey}\",\"Filename\":\"{filename}\",\"Timestamp\":\"{timestamp:yyyy/MM/dd HH:mm:ss}\"}}";
-                progressObj.CurrentFile = json;
+                // Written as one readable line whatever the file is called, with the kind of work
+                // in no language, so the card can show it and the right mark for it.
+                progressObj.CurrentFile = ProgressLine.For(operation, GetOperationKey(operation), filename, timestamp);
             }
             catch (Exception ex)
             {

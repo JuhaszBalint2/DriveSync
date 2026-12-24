@@ -138,6 +138,152 @@
             </StackPanel>
         </Border>
 
+        <!-- Alerts when away: runs nobody started by hand, reported by email or to a phone. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsTitle]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsExplain]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsWhen]}"
+                               Style="{DynamicResource BodyTextStyle}"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox x:Name="AlertWhenCombo" Height="32" MinWidth="220" VerticalContentAlignment="Center">
+                        <ComboBoxItem Tag="" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsWhenNever]}"/>
+                        <ComboBoxItem Tag="failures" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsWhenFailures]}"/>
+                        <ComboBoxItem Tag="always" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsWhenAlways]}"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <!-- To a phone or a chat -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsWebhook]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           FontWeight="SemiBold"/>
+                <TextBox x:Name="AlertWebhookBox" Height="32" Margin="0,4,0,4" VerticalContentAlignment="Center"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsWebhookHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,14"/>
+
+                <!-- By email -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsEmail]}"
+                           Style="{DynamicResource BodyTextStyle}"
+                           FontWeight="SemiBold"/>
+                <TextBox x:Name="AlertEmailToBox" Height="32" Margin="0,4,0,8" VerticalContentAlignment="Center"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsSmtpHost]}"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpHostBox" Height="32" Margin="0,3,0,0" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsSmtpPort]}"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpPortBox" Height="32" Margin="0,3,0,0" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+                    <CheckBox x:Name="SmtpSslCheck"
+                              Grid.Column="4"
+                              VerticalAlignment="Bottom"
+                              Margin="0,0,0,8"
+                              Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsSmtpSsl]}"/>
+                </Grid>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsSmtpUser]}"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpUserBox" Height="32" Margin="0,3,0,0" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsSmtpPassword]}"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <PasswordBox x:Name="SmtpPasswordBox" Height="32" Margin="0,3,0,0" VerticalContentAlignment="Center"
+                                     Background="{DynamicResource SurfaceBrush}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     BorderBrush="{DynamicResource BorderDefaultBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsSmtpFrom]}"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBox x:Name="SmtpFromBox" Height="32" Margin="0,3,0,0" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsEmailHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,12"/>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AlertTestButton"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AlertsTest]}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Click="AlertTest_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="AlertTestResult"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- The weekly report: what ran, what failed, what has fallen behind, once a week. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <CheckBox x:Name="WeeklyReportCheck"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WeeklyReportSetting]}"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WeeklyReportSettingHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="28,2,0,8"/>
+                <CheckBox x:Name="WeeklyReportByAlertCheck"
+                          Margin="0,2,0,0"
+                          IsEnabled="{Binding IsChecked, ElementName=WeeklyReportCheck}"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WeeklyReportByAlert]}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <Button x:Name="WeeklyReportNowButton"
+                            Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[WeeklyReportSendNow]}"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Click="WeeklyReportNow_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="WeeklyReportResult"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
         <!-- A password on rclone's settings file, which holds every sign in. Acts at once
              rather than on Save: it changes a file that is not part of these settings. -->
         <Border Background="{DynamicResource SurfaceBrush}"

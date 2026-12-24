@@ -54,6 +54,49 @@ namespace DriveSync.WPF.Services
 
         private static readonly object LedgerGate = new object();
 
+        /// <summary>
+        /// Held while the list of snapshots in use is read and written again, across every
+        /// DriveSync process: a scheduled run and the window taking a snapshot at the same moment
+        /// each wrote back the list as it read it, and one snapshot went unrecorded, never to be
+        /// tidied away.
+        /// </summary>
+        private static IDisposable LedgerLock() => new LedgerHold();
+
+        private sealed class LedgerHold : IDisposable
+        {
+            private readonly Mutex _gate = SharedNames.Mutex(@"Local\DriveSync.Snapshots");
+            private readonly bool _held;
+
+            public LedgerHold()
+            {
+                Monitor.Enter(LedgerGate);
+                try
+                {
+                    _held = _gate.WaitOne(TimeSpan.FromSeconds(10));
+                }
+                catch (AbandonedMutexException)
+                {
+                    _held = true;
+                }
+            }
+
+            public void Dispose()
+            {
+                try
+                {
+                    if (_held)
+                    {
+                        _gate.ReleaseMutex();
+                    }
+                }
+                finally
+                {
+                    _gate.Dispose();
+                    Monitor.Exit(LedgerGate);
+                }
+            }
+        }
+
         private sealed class LedgerEntry
         {
             public string Id { get; set; } = string.Empty;
@@ -328,7 +371,7 @@ namespace DriveSync.WPF.Services
         {
             List<LedgerEntry> leftovers;
 
-            lock (LedgerGate)
+            using (LedgerLock())
             {
                 leftovers = ReadLedger().Where(e => !IsStillRunning(e)).ToList();
             }
@@ -379,7 +422,11 @@ namespace DriveSync.WPF.Services
                     return;
                 }
 
-                File.WriteAllText(LedgerFile, JsonSerializer.Serialize(entries));
+                // Whole or not at all: written beside it and swapped in, so a run ended part way
+                // through cannot leave a half file, which reads as no snapshots to tidy up.
+                var temporary = LedgerFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+                File.WriteAllText(temporary, JsonSerializer.Serialize(entries));
+                File.Move(temporary, LedgerFile, overwrite: true);
             }
             catch (Exception ex)
             {
@@ -393,7 +440,7 @@ namespace DriveSync.WPF.Services
             entry.ProcessId = current.Id;
             entry.ProcessStartUtc = current.StartTime.ToUniversalTime();
 
-            lock (LedgerGate)
+            using (LedgerLock())
             {
                 var entries = ReadLedger();
                 entries.Add(entry);
@@ -403,7 +450,7 @@ namespace DriveSync.WPF.Services
 
         private static void RemoveFromLedger(string id)
         {
-            lock (LedgerGate)
+            using (LedgerLock())
             {
                 var entries = ReadLedger();
                 entries.RemoveAll(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));

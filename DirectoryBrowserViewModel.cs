@@ -451,6 +451,8 @@ namespace DriveSync.WPF.ViewModels
             OnPropertyChanged(nameof(SelectedPath));
             OnPropertyChanged(nameof(CanSelect));
             OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(CanUnpack));
+            OnPropertyChanged(nameof(CanAssembleDated));
             _ = UpdatePreviewAsync(value);
         }
 
@@ -530,6 +532,8 @@ namespace DriveSync.WPF.ViewModels
             _selection = items?.ToList() ?? new List<BrowserItem>();
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(HasSingleSelection));
+            OnPropertyChanged(nameof(CanUnpack));
+            OnPropertyChanged(nameof(CanAssembleDated));
         }
 
         /// <summary>What the actions work on: the highlighted entries, or the one selected.</summary>
@@ -612,6 +616,14 @@ namespace DriveSync.WPF.ViewModels
                 return;
             }
 
+            // Asked of the folder itself: the list on screen may be filtered, or be search results
+            // from other folders, and a name taken by something not shown was written over.
+            if (!await NameFreeAsync(RemoteEntry.ParentPath(item.FullPath), prompt.Answer, item.Name))
+            {
+                ErrorMessage = LocalizationManager.Instance["NameAlreadyUsed"];
+                return;
+            }
+
             await RunFileOperation(
                 () => _rcloneService.RenameEntry(
                     _remoteName, item.FullPath, prompt.Answer, CancellationToken.None),
@@ -662,13 +674,120 @@ namespace DriveSync.WPF.ViewModels
                 return;
             }
 
+            // How much this takes, before anything goes: a folder is counted file by file, so the
+            // limit on deletions holds here as it does for a mirror, and the list of deleted files
+            // can say how large each was.
+            var counts = new Dictionary<BrowserItem, (long Files, long Bytes)?>();
+            long totalFiles = 0;
+            var allCounted = true;
+
+            StatusText = LocalizationManager.Instance["CountingFiles"];
+            foreach (var item in items)
+            {
+                if (!item.IsDir)
+                {
+                    counts[item] = (1, item.Entry.Size);
+                    totalFiles += 1;
+                    continue;
+                }
+
+                try
+                {
+                    var counted = await _rcloneService.CountFiles(_remoteName, item.FullPath, CancellationToken.None);
+                    counts[item] = counted;
+                    totalFiles += counted.Files;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not count the files in {Remote}:{Path}", _remoteName, item.FullPath);
+                    counts[item] = null;
+                    allCounted = false;
+                }
+            }
+
+            StatusText = string.Empty;
+
+            var limit = 0;
+            try
+            {
+                limit = AppSettings.Load().MaxDeleteLimit;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read the limit on deletions; asking as if it were reached");
+                allCounted = false;
+            }
+
+            // More than the limit allows, or a folder that could not be counted: typed, not clicked.
+            if ((limit > 0 && totalFiles > limit) || !allCounted)
+            {
+                var word = items.Count == 1
+                    ? items[0].Name
+                    : totalFiles.ToString(System.Globalization.CultureInfo.CurrentCulture);
+
+                var explanation = allCounted
+                    ? string.Format(
+                        LocalizationManager.Instance["DeleteOverLimitText"],
+                        totalFiles,
+                        RemoteEntry.FormatSize(counts.Values.Where(c => c.HasValue).Sum(c => c!.Value.Bytes)),
+                        limit,
+                        word)
+                    : string.Format(LocalizationManager.Instance["DeleteUncountedText"], word);
+
+                if (!TypedConfirmation.Ask(
+                        LocalizationManager.Instance["DeleteOverLimitTitle"],
+                        explanation,
+                        word,
+                        LocalizationManager.Instance["DeleteAccept"]))
+                {
+                    return;
+                }
+            }
+
             await RunFileOperation(
                 async () =>
                 {
                     foreach (var item in items)
                     {
-                        await _rcloneService.DeleteEntry(
-                            _remoteName, item.FullPath, item.IsDir, CancellationToken.None);
+                        var counted = counts.TryGetValue(item, out var known) ? known : null;
+                        var details = new DeletionDetails
+                        {
+                            Job = DeletionJob.Browser,
+                            Bytes = counted?.Bytes,
+                            Files = item.IsDir && counted.HasValue ? (int)Math.Min(int.MaxValue, counted.Value.Files) : null
+                        };
+
+                        try
+                        {
+                            await _rcloneService.DeleteEntry(
+                                _remoteName, item.FullPath, item.IsDir, CancellationToken.None, details);
+                        }
+                        catch (NoRecycleBinException noBin)
+                        {
+                            // Nothing was deleted. Deleting it for good is asked for by name.
+                            if (!TypedConfirmation.Ask(
+                                    LocalizationManager.Instance["NoRecycleBinTitle"],
+                                    string.Format(LocalizationManager.Instance["NoRecycleBinText"], item.Name, noBin.Reason, item.Name),
+                                    item.Name,
+                                    LocalizationManager.Instance["DeletePermanentlyAccept"]))
+                            {
+                                continue;
+                            }
+
+                            await _rcloneService.DeleteEntry(
+                                _remoteName, item.FullPath, item.IsDir, CancellationToken.None,
+                                new DeletionDetails
+                                {
+                                    Job = details.Job,
+                                    Bytes = details.Bytes,
+                                    Files = details.Files,
+                                    PermanentConfirmed = true
+                                });
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Windows asked whether to delete it for good, and the answer was no.
+                        }
                     }
                 },
                 items.Count == 1
@@ -692,7 +811,10 @@ namespace DriveSync.WPF.ViewModels
                 var saveAs = new Microsoft.Win32.SaveFileDialog
                 {
                     Title = LocalizationManager.Instance["DownloadFileTitle"],
-                    FileName = item.Name
+
+                    // As a name only: the dialog would take one with a backslash or a colon as a
+                    // path, to a folder the person never chose.
+                    FileName = LocalPlaces.FileNameFor(item.Name)
                 };
 
                 if (saveAs.ShowDialog() != true)
@@ -723,16 +845,53 @@ namespace DriveSync.WPF.ViewModels
 
             var folder = picker.FolderName;
 
+            // Each one goes directly into that folder, whatever its name says: a name from other
+            // storage can hold a backslash, a colon or only dots, and was read as a path.
+            List<(BrowserItem Item, string Target)> targets;
+            try
+            {
+                targets = items.Select(i => (i, LocalPlaces.ChildPath(folder, i.Name))).ToList();
+            }
+            catch (IOException ex)
+            {
+                ErrorMessage = ex.Message;
+                return;
+            }
+
+            // Two that are told apart only by capital letters, as other storage does and Windows
+            // does not, are one name here: the second used to replace the first without a word.
+            var sameName = targets
+                .GroupBy(t => t.Target, StringComparer.OrdinalIgnoreCase)
+                .Where(g => g.Count() > 1)
+                .Sum(g => g.Count());
+            if (sameName > 0)
+            {
+                ErrorMessage = string.Format(LocalizationManager.Instance["DownloadSameName"], sameName);
+                return;
+            }
+
+            // Anything of the same name in that folder would be written over without a word.
+            var clashes = targets.Count(t => File.Exists(t.Target) || Directory.Exists(t.Target));
+            if (clashes > 0 &&
+                ThemedMessageBox.Show(
+                    string.Format(LocalizationManager.Instance["TransferReplaces"], clashes),
+                    LocalizationManager.Instance["DownloadFolderTitle"],
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
             await RunFileOperation(
                 async () =>
                 {
-                    foreach (var item in items)
+                    foreach (var (item, target) in targets)
                     {
                         await _rcloneService.DownloadTo(
                             _remoteName,
                             item.FullPath,
                             item.IsDir,
-                            System.IO.Path.Combine(folder, item.Name),
+                            target,
                             CancellationToken.None);
                     }
                 },
@@ -810,7 +969,12 @@ namespace DriveSync.WPF.ViewModels
             }
             catch (Exception ex)
             {
+                // A move or copy writes over what has the same name, and keeps nothing of it.
                 _logger.LogDebug(ex, "Could not look inside {Folder} before the transfer", destination);
+                if (!GoOnUnchecked(move ? "MoveTitle" : "CopyTitle"))
+                {
+                    return;
+                }
             }
 
             await RunFileOperation(
@@ -878,7 +1042,21 @@ namespace DriveSync.WPF.ViewModels
             var folder = picker.FolderName;
             var name = new System.IO.DirectoryInfo(folder).Name;
 
-            if (_allItems.Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase)) &&
+            // Asked of the folder itself, not of the list on screen, which in search results holds
+            // other folders' entries and may lack one of the same name here.
+            bool present;
+            try
+            {
+                present = (await _rcloneService.ListEntries(_remoteName, (CurrentPath ?? string.Empty).Trim('/'), false, CancellationToken.None))
+                    .Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not look inside the folder before the upload");
+                present = _allItems.Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (present &&
                 ThemedMessageBox.Show(
                     string.Format(LocalizationManager.Instance["UploadFolderMerges"], name),
                     LocalizationManager.Instance["UploadFolderTitle"],
@@ -982,6 +1160,11 @@ namespace DriveSync.WPF.ViewModels
 
             var files = picker.FileNames;
 
+            if (!await ConfirmReplacingAsync(CurrentPath, files.Select(Path.GetFileName), "UploadTitle"))
+            {
+                return;
+            }
+
             await RunFileOperation(
                 async () =>
                 {
@@ -997,11 +1180,11 @@ namespace DriveSync.WPF.ViewModels
         /// <summary>
         /// Whether to offer dragging files in from Windows.
         ///
-        /// Windows will not hand a drag from an ordinary window to one running as administrator,
-        /// and this application asks for administrator rights so that it can register scheduled
-        /// tasks. Where that is the case the drop would be refused by Windows before this
-        /// application heard of it, so it is not offered: a hint that does nothing is worse than
-        /// no hint. The buttons for adding files work either way.
+        /// Windows will not hand a drag from an ordinary window to one running as administrator.
+        /// DriveSync no longer asks to be one, but it can still be started that way, and then the
+        /// drop would be refused by Windows before this application heard of it, so it is not
+        /// offered: a hint that does nothing is worse than no hint. The buttons for adding files
+        /// work either way.
         /// </summary>
         public bool CanAcceptDrops => DropsArrive;
 
@@ -1046,6 +1229,11 @@ namespace DriveSync.WPF.ViewModels
             var destination = string.IsNullOrEmpty(intoFolder) ? CurrentPath : intoFolder;
             var failed = new List<string>();
 
+            if (!await ConfirmReplacingAsync(destination, paths.Select(p => Path.GetFileName(p.TrimEnd('\\', '/'))), "UploadTitle"))
+            {
+                return;
+            }
+
             await RunFileOperation(
                 async () =>
                 {
@@ -1072,6 +1260,65 @@ namespace DriveSync.WPF.ViewModels
             {
                 ErrorMessage = string.Format(
                     LocalizationManager.Instance["DropMissing"], string.Join(", ", failed));
+            }
+        }
+
+        /// <summary>
+        /// Asks before files of the same name in a folder of this location are written over. True to
+        /// go ahead: nothing clashes, or the user said yes. When the folder cannot be read, the
+        /// user is asked whether to go on without knowing.
+        /// </summary>
+        private async Task<bool> ConfirmReplacingAsync(string? folder, IEnumerable<string?> names, string titleKey)
+        {
+            try
+            {
+                var present = await _rcloneService.ListEntries(_remoteName, (folder ?? string.Empty).Trim('/'), false, CancellationToken.None);
+                var clashes = names
+                    .Where(n => !string.IsNullOrEmpty(n))
+                    .Count(n => present.Any(p => string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase)));
+
+                return clashes == 0 ||
+                       ThemedMessageBox.Show(
+                           string.Format(LocalizationManager.Instance["TransferReplaces"], clashes),
+                           LocalizationManager.Instance[titleKey],
+                           MessageBoxButton.YesNo,
+                           MessageBoxImage.Warning) == MessageBoxResult.Yes;
+            }
+            catch (Exception ex)
+            {
+                // Not known, so asked rather than assumed: it used to go ahead as though nothing
+                // were there, and anything that was got written over without a word.
+                _logger.LogDebug(ex, "Could not look inside {Folder} before adding files", folder);
+                return GoOnUnchecked(titleKey);
+            }
+        }
+
+        /// <summary>Whether to go on when what is already at the destination could not be read.</summary>
+        private static bool GoOnUnchecked(string titleKey) =>
+            ThemedMessageBox.Show(
+                LocalizationManager.Instance["TransferUnchecked"],
+                LocalizationManager.Instance[titleKey],
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) == MessageBoxResult.Yes;
+
+        /// <summary>
+        /// Whether a name is free in a folder of this location: nothing else there has it. The
+        /// entry being renamed may have it in another case, which is a change of case, not a clash.
+        /// </summary>
+        private async Task<bool> NameFreeAsync(string folder, string name, string renaming)
+        {
+            try
+            {
+                var present = await _rcloneService.ListEntries(_remoteName, (folder ?? string.Empty).Trim('/'), false, CancellationToken.None);
+                return !present.Any(p =>
+                    string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(p.Name, renaming, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex)
+            {
+                // Not known, so not risked: a rename over something is not undone.
+                _logger.LogDebug(ex, "Could not look inside {Folder} before renaming", folder);
+                return false;
             }
         }
 

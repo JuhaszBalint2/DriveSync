@@ -24,13 +24,24 @@ namespace DriveSync.WPF.Views.SettingsPanels
             FillChoices();
 
             // Labels in the language chosen now, also after it is changed with this window open.
-            LocalizationManager.Instance.PropertyChanged += (_, e) =>
+            // Only while the page is on screen, so a closed Settings window is not held in memory.
+            System.ComponentModel.PropertyChangedEventHandler relabel = (_, e) =>
             {
                 if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == "CurrentLanguage")
                 {
                     RelabelChoices();
                 }
             };
+
+            Loaded += (_, _) =>
+            {
+                LocalizationManager.Instance.PropertyChanged -= relabel;
+                LocalizationManager.Instance.PropertyChanged += relabel;
+
+                // A change made while this page was not on screen.
+                relabel(null, new System.ComponentModel.PropertyChangedEventArgs(string.Empty));
+            };
+            Unloaded += (_, _) => LocalizationManager.Instance.PropertyChanged -= relabel;
         }
 
         private static string Text(string key) => LocalizationManager.Instance[key];
@@ -172,12 +183,14 @@ namespace DriveSync.WPF.Views.SettingsPanels
             SelectNumber(CheckersTextBox, settings.CheckerThreads);
             SelectNumber(BufferSizeTextBox, settings.BufferSize);
             UseMemoryMappingCheckBox.IsChecked = settings.UseMmap;
+            FasterLargeUploadsCheckBox.IsChecked = settings.FasterLargeUploads;
             Select(MultiThreadCombo, settings.MultiThreadStreams, StreamsLabel);
             Select(TpsLimitCombo, settings.TpsLimit, TpsLabel);
 
             Select(UploadLimitCombo, settings.BandwidthUploadKiB, SpeedLabel);
             Select(DownloadLimitCombo, settings.BandwidthDownloadKiB, SpeedLabel);
             OnlyBetweenCheckBox.IsChecked = settings.BandwidthOnlyBetween;
+            FullWhenAwayCheckBox.IsChecked = settings.BandwidthFullWhenAway;
             Select(FromCombo, settings.BandwidthFrom, t => t);
             Select(ToCombo, settings.BandwidthTo, t => t);
             Select(MeteredLimitCombo, settings.BandwidthMeteredKiB, MeteredLabel);
@@ -204,6 +217,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
                 settings.BufferSize = Math.Max(1, Math.Min(bufferSize, 1024));
 
             settings.UseMmap = UseMemoryMappingCheckBox.IsChecked ?? false;
+            settings.FasterLargeUploads = FasterLargeUploadsCheckBox.IsChecked == true;
             settings.MultiThreadStreams = Chosen(MultiThreadCombo, 4);
             settings.TpsLimit = Chosen(TpsLimitCombo, 0);
 
@@ -212,6 +226,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             settings.BandwidthUploadKiB = Chosen(UploadLimitCombo, 0);
             settings.BandwidthDownloadKiB = Chosen(DownloadLimitCombo, 0);
             settings.BandwidthOnlyBetween = OnlyBetweenCheckBox.IsChecked == true;
+            settings.BandwidthFullWhenAway = FullWhenAwayCheckBox.IsChecked == true;
             settings.BandwidthFrom = Chosen(FromCombo, "08:00");
             settings.BandwidthTo = Chosen(ToCombo, "19:00");
             settings.BandwidthMeteredKiB = Chosen(MeteredLimitCombo, 0);

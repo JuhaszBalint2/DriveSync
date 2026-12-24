@@ -256,12 +256,15 @@ namespace DriveSync.WPF
         {
             try
             {
-                _instanceMutex = new Mutex(true, InstanceMutexName, out var createdNew);
+                _instanceMutex = SharedNames.Mutex(InstanceMutexName, true, out var createdNew);
 
                 if (createdNew)
                 {
-                    _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignalName);
-                    _shownSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShownSignalName);
+                    // Made so that a later start can open them whatever its rights; see SharedNames.
+                    _showSignal = SharedNames.Signal(ShowSignalName, EventResetMode.AutoReset)
+                                  ?? new EventWaitHandle(false, EventResetMode.AutoReset);
+                    _shownSignal = SharedNames.Signal(ShownSignalName, EventResetMode.AutoReset)
+                                   ?? new EventWaitHandle(false, EventResetMode.AutoReset);
                     return false;
                 }
 
@@ -421,8 +424,33 @@ namespace DriveSync.WPF
         {
             base.OnStartup(e);
 
+            // Started by the uninstaller, to take away what would point at a removed program.
+            // No window, no rclone, no taking part in the one-window rule.
+            if (UninstallCleanup.Requested(e.Args))
+            {
+                IsBackgroundRun = true;
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var cleanupLogger = ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("Uninstall");
+                Shutdown(UninstallCleanup.Run(e.Args, cleanupLogger));
+                return;
+            }
+
+            // Started, with Windows' permission, only to take administrator rights away from the
+            // tasks an older version made. No window, and gone as soon as that is done.
+            if (TaskRights.Requested(e.Args))
+            {
+                IsBackgroundRun = true;
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var rightsLogger = ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger("TaskRights");
+                Shutdown(await TaskRights.RunLoweringAsync(ServiceProvider.GetService<IRcloneService>(), rightsLogger));
+                return;
+            }
+
             // Before any window exists, so that no icon is ever drawn without the guard.
             IconSafety.Install();
+
+            // And so that no window is the first to ask for one of WPF-UI's accent brushes.
+            FluentResources.Prepare();
 
             // Before any rclone is started, scheduled runs included: if rclone's settings are
             // protected by a password, every rclone from here needs it, and none may wait for
@@ -443,8 +471,15 @@ namespace DriveSync.WPF
                 // Snapshots an earlier run took and could not remove, ended part way.
                 await LocalSnapshot.CleanUpLeftoversAsync();
 
+                // Where this run's own lines begin in the schedule's log, for the record of runs.
+                var runLogPath = ScheduledTaskMigration.ScheduledLogPath(scheduledTask);
+                var runLogBefore = File.Exists(runLogPath) ? new FileInfo(runLogPath).Length : 0;
+                var runStartedUtc = DateTime.UtcNow;
+
                 var exitCode = await ScheduledRun.RunAsync(
                     scheduledTask, ServiceProvider.GetService<IRcloneService>(), runLogger);
+
+                RunLedger.RecordScheduled(scheduledTask, exitCode, runLogPath, runLogBefore, runStartedUtc);
 
                 Shutdown(exitCode);
                 return;
@@ -456,10 +491,41 @@ namespace DriveSync.WPF
             // Started from "Sync with DriveSync" in Explorer, for this folder.
             ExplorerMenu.TryGetFolder(e.Args, out var explorerFolder);
 
+            // Started from a shortcut or another program to run a saved job. A DriveSync already
+            // open is handed the job and runs it; otherwise this start runs it once it is open.
+            JobCommandLine.TryGetJob(e.Args, out var commandJob);
+
             // Already open, perhaps only beside the clock: that window comes forward instead.
             var startupLogger = ServiceProvider.GetService<ILoggerFactory>()?.CreateLogger<App>();
+            // Asked only when a copy is open: otherwise nothing answers, and waiting for an answer
+            // only delays this start by the seconds the question is given.
+            var copyOpen = Mutex.TryOpenExisting(InstanceMutexName, out var openCopy);
+            openCopy?.Dispose();
+
+            if (commandJob.Length > 0 && copyOpen && JobCommandLine.HandOver(commandJob))
+            {
+                startupLogger?.LogInformation("Handed the job {Job} to the DriveSync already open", commandJob);
+                if (startupLogger != null)
+                {
+                    HandOverToRunningCopy(startupLogger, null);
+                }
+
+                Shutdown();
+                return;
+            }
+
             if (startupLogger != null && HandOverToRunningCopy(startupLogger, explorerFolder))
             {
+                if (commandJob.Length > 0)
+                {
+                    // Open, but it did not take the job: said rather than lost without a word.
+                    ThemedMessageBox.Show(
+                        string.Format(LocalizationManager.Instance["JobCommandNotHandedOver"], commandJob),
+                        LocalizationManager.Instance["ApplicationTitle"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+
                 Shutdown();
                 return;
             }
@@ -557,6 +623,7 @@ namespace DriveSync.WPF
                 // Download only when there is no usable rclone at all, or when the
                 // application is managing rclone itself and a newer version exists.
                 bool needToDownload = !rcloneIsUsable || (isUpdateAvailable && managedVersionExists);
+                var updateDeclined = false;
 
                 if (needToDownload)
                 {
@@ -569,7 +636,20 @@ namespace DriveSync.WPF
 
                     logger.LogInformation($"Update dialog result: {result}");
 
-                    if (result != true)
+                    if (updateWindow.Declined)
+                    {
+                        // Closed by the user. With no rclone at all there is nothing to run, so
+                        // DriveSync ends, as the window said it would. Otherwise it carries on
+                        // with the rclone it has, and nothing is downloaded behind the answer.
+                        if (updateWindow.IsInitialInstall && !rcloneIsUsable)
+                        {
+                            Shutdown();
+                            return;
+                        }
+
+                        updateDeclined = true;
+                    }
+                    else if (result != true)
                     {
                         logger.LogWarning("Download was not successful");
                         // If we have no version at all and download failed, try to get the second latest version
@@ -628,7 +708,7 @@ namespace DriveSync.WPF
 
                 try
                 {
-                    await rcloneManager.InitializeAsync();
+                    await rcloneManager.InitializeAsync(allowDownload: !updateDeclined);
                 }
                 catch (Exception ex)
                 {
@@ -659,6 +739,11 @@ namespace DriveSync.WPF
                 {
                     logger.LogWarning(ex, "Could not review the scheduled syncs");
                 }
+
+                // Tasks an older version made still start DriveSync as an administrator. Put
+                // right here as far as this process may: all of them when it is one, as it is when
+                // such a task started it. The rest are asked about once the window is up.
+                var stillRaised = TaskRights.Lower(logger);
 
                 // rclone's settings protected by a password this application does not hold:
                 // protected outside it, or with the one kept here lost. Asked for now, before
@@ -711,6 +796,13 @@ namespace DriveSync.WPF
                 // Show main window
                 mainWindow?.Show();
 
+                if (stillRaised.Count > 0)
+                {
+                    _ = Dispatcher.InvokeAsync(
+                        () => TaskRights.OfferToLowerAsync(stillRaised, logger),
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                }
+
                 // Beside the clock, if that was asked for. After the window exists, because it
                 // is the window it puts away and brings back.
                 if (mainWindow != null)
@@ -724,6 +816,10 @@ namespace DriveSync.WPF
                 // A folder chosen in Explorer, by this start or one that arrived while it began.
                 if (mainViewModel != null)
                 {
+                    // The home page's figures, and the weekly report while DriveSync stays open.
+                    mainViewModel.RefreshHomeSoon();
+                    mainViewModel.StartWeeklyReports();
+
                     if (!string.IsNullOrEmpty(explorerFolder))
                     {
                         mainViewModel.OpenFolderFromExplorer(explorerFolder);
@@ -732,6 +828,20 @@ namespace DriveSync.WPF
                     foreach (var left in ExplorerMenu.TakeLeftFolders())
                     {
                         mainViewModel.OpenFolderFromExplorer(left);
+                    }
+
+                    // Jobs to run when a drive is plugged in, and jobs asked for by later starts.
+                    if (mainWindow != null)
+                    {
+                        mainViewModel.ListenForDrives(mainWindow);
+                    }
+
+                    var model = mainViewModel;
+                    JobCommandLine.Listen(job => Dispatcher.InvokeAsync(() => model.RunJobFromCommandLine(job)));
+
+                    if (commandJob.Length > 0)
+                    {
+                        mainViewModel.RunJobFromCommandLine(commandJob);
                     }
                 }
 
@@ -878,6 +988,7 @@ namespace DriveSync.WPF
 
             _showWait?.Unregister(null);
             _showWait = null;
+            JobCommandLine.StopListening();
 
             // A sign in still waiting for the browser would otherwise keep running after the
             // window is gone, holding the port every later sign in needs.

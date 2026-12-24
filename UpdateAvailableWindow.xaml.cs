@@ -285,9 +285,16 @@ namespace DriveSync.WPF.Views
             Grid.SetRowSpan(iconBorder, 2);
 
             // Message text based on current language - Now bold but with original positioning
-            var messageText = LocalizationManager.Instance.CurrentLanguage == AppLanguage.English
-                ? "The application may not function correctly until it is updated."
-                : "Az alkalmazás esetleg nem fog megfelelően működni, amíg nem frissítik.";
+            // Said as it is: a declined update leaves the installed rclone working; only a first
+            // installation leaves nothing to run, and DriveSync closes.
+            var english = LocalizationManager.Instance.CurrentLanguage == AppLanguage.English;
+            var messageText = _isInitialInstall
+                ? (english
+                    ? "DriveSync cannot work until rclone is installed, so it will close."
+                    : "A DriveSync nem tud működni, amíg az rclone nincs telepítve, ezért bezárul.")
+                : (english
+                    ? $"The update is skipped. DriveSync carries on with rclone {_currentVersion}."
+                    : $"A frissítés elmarad. A DriveSync az rclone {_currentVersion} verzióval folytatja.");
 
             var messageTextBlock = new TextBlock
             {
@@ -328,8 +335,16 @@ namespace DriveSync.WPF.Views
             };
             Grid.SetRow(okButton, 2);
 
+            // Create countdown timer
+            var countdownTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+
+            // Stops the countdown too, which would otherwise close everything a second time.
             okButton.Click += (s, e) =>
             {
+                countdownTimer.Stop();
                 dialog.Close();
                 AbortUpdateAndCleanup();
             };
@@ -341,12 +356,6 @@ namespace DriveSync.WPF.Views
 
             mainBorder.Child = contentGrid;
             dialog.Content = mainBorder;
-
-            // Create countdown timer
-            var countdownTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(1)
-            };
 
             int secondsRemaining = 4;
 
@@ -417,118 +426,63 @@ namespace DriveSync.WPF.Views
             dialog.ShowDialog();
         }
 
-        // Method to abort the update and cleanup rclone versions
-        private async void AbortUpdateAndCleanup()
+        /// <summary>
+        /// Closes the window without the download, after the warning that says so. Nothing on disk
+        /// is touched. This used to delete every copy of rclone DriveSync had, the working one
+        /// included, so closing an offered update left DriveSync with no rclone at all; and it
+        /// ended DriveSync even when only an update had been declined and the installed rclone
+        /// was there to carry on with. Ending is kept for a first installation, which leaves
+        /// nothing to run.
+        /// </summary>
+        private void AbortUpdateAndCleanup()
         {
-            try
+            if (_finished)
             {
-                string rcloneVersionsPath = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "DriveSync",
-                    "RcloneVersions"
-                );
-
-                _logger?.LogInformation($"Deleting rclone versions directory: {rcloneVersionsPath}");
-
-                // Queue the deletion process to run asynchronously
-                await Task.Run(() =>
-                {
-                    if (System.IO.Directory.Exists(rcloneVersionsPath))
-                    {
-                        try
-                        {
-                            // Use a more aggressive approach to ensure files are deleted
-                            foreach (var dir in System.IO.Directory.GetDirectories(rcloneVersionsPath))
-                            {
-                                try
-                                {
-                                    // Try to make files writable before deletion
-                                    foreach (var file in System.IO.Directory.GetFiles(dir, "*", System.IO.SearchOption.AllDirectories))
-                                    {
-                                        try
-                                        {
-                                            System.IO.File.SetAttributes(file, System.IO.FileAttributes.Normal);
-                                        }
-                                        catch
-                                        {
-                                            // Continue even if setting attributes fails
-                                        }
-                                    }
-
-                                    System.IO.Directory.Delete(dir, true);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger?.LogError(ex, $"Error deleting directory: {dir}");
-                                }
-                            }
-
-                            foreach (var file in System.IO.Directory.GetFiles(rcloneVersionsPath))
-                            {
-                                try
-                                {
-                                    System.IO.File.SetAttributes(file, System.IO.FileAttributes.Normal);
-                                    System.IO.File.Delete(file);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger?.LogError(ex, $"Error deleting file: {file}");
-                                }
-                            }
-
-                            // Then try to delete the main directory
-                            try
-                            {
-                                System.IO.Directory.Delete(rcloneVersionsPath, true);
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger?.LogError(ex, $"Error deleting main directory: {rcloneVersionsPath}");
-
-                                // If we can't delete the directory, try to at least rename it to indicate it's no longer valid
-                                try
-                                {
-                                    string invalidDir = System.IO.Path.Combine(
-                                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                        "DriveSync",
-                                        "RcloneVersions_Invalid_" + DateTime.Now.ToString("yyyyMMddHHmmss")
-                                    );
-
-                                    System.IO.Directory.Move(rcloneVersionsPath, invalidDir);
-                                }
-                                catch
-                                {
-                                    // Ignore if rename fails
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger?.LogError(ex, "Error cleaning up directory structure");
-                        }
-                    }
-                });
-
-                // Close the application completely
-                DialogResult = false;
-                Close();
-
-                // Shutdown the application entirely
-                Application.Current.Shutdown();
+                return;
             }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "Error during cleanup");
 
-                // Close the application even if cleanup fails
-                DialogResult = false;
-                Close();
+            _logger?.LogInformation(_isInitialInstall
+                ? "rclone installation closed before it finished; DriveSync ends"
+                : "rclone update declined; carrying on with the installed version");
 
-                // Shutdown the application entirely
-                Application.Current.Shutdown();
-            }
+            // Said to the start of the application, which decides what follows in one place: it
+            // ends when there is no rclone to run, and otherwise carries on without downloading.
+            // Ending from here as well left the start going on, which then offered a second
+            // download in a window of its own.
+            Declined = true;
+            Finish(false);
         }
 
+        /// <summary>The user closed the window rather than let the download run.</summary>
+        public bool Declined { get; private set; }
+
+        /// <summary>Whether this was the first installation, with no rclone to fall back on.</summary>
+        public bool IsInitialInstall => _isInitialInstall;
+
+        // Set once the window has given its answer, so a download still running when the window
+        // was closed cannot answer again: setting the result of a closed window throws.
+        private bool _finished;
+
+        private void Finish(bool succeeded)
+        {
+            if (_finished)
+            {
+                return;
+            }
+
+            _finished = true;
+
+            try
+            {
+                DialogResult = succeeded;
+            }
+            catch (InvalidOperationException)
+            {
+                // Not shown as a dialog, or closed already.
+            }
+
+            Close();
+        }
         // Check if a specific version exists on disk
         private bool CheckIfVersionExists(string version)
         {
@@ -756,8 +710,7 @@ namespace DriveSync.WPF.Views
                                 : "Inicializálás befejezve!";
                         });
 
-                        DialogResult = true;
-                        Close();
+                        Finish(true);
                     }
                     else
                     {
@@ -785,8 +738,7 @@ namespace DriveSync.WPF.Views
                             MessageBoxImage.Warning
                         );
 
-                        DialogResult = false;
-                        Close();
+                        Finish(false);
                     }
                 }
                 else
@@ -809,8 +761,7 @@ namespace DriveSync.WPF.Views
                         MessageBoxImage.Error
                     );
 
-                    DialogResult = false;
-                    Close();
+                    Finish(false);
                 }
             }
             catch (Exception ex)
@@ -833,8 +784,7 @@ namespace DriveSync.WPF.Views
                     MessageBoxImage.Error
                 );
 
-                DialogResult = false;
-                Close();
+                Finish(false);
             }
         }
     }

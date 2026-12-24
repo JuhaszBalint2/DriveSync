@@ -63,6 +63,27 @@ namespace DriveSync.Infrastructure.Services
         private const int CHUNK_SIZE = 8192;
         private const string VERSION_HISTORY_FILE = "version_history.json";
 
+        /// <summary>
+        /// With DriveSync's other files of its own. Beside the program, under Program Files, only
+        /// an administrator may write, which DriveSync no longer runs as.
+        /// </summary>
+        private static readonly string VersionHistoryFile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DriveSync",
+            VERSION_HISTORY_FILE);
+
+        /// <summary>The history, or where older versions kept it until it is next written.</summary>
+        private static string VersionHistoryToRead()
+        {
+            if (File.Exists(VersionHistoryFile))
+            {
+                return VersionHistoryFile;
+            }
+
+            var legacy = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, VERSION_HISTORY_FILE);
+            return File.Exists(legacy) ? legacy : VersionHistoryFile;
+        }
+
         public event EventHandler<string> VersionCheckError;
         public event EventHandler<(string Message, RcloneErrorType ErrorType)> ErrorOccurred;
 
@@ -412,10 +433,7 @@ namespace DriveSync.Infrastructure.Services
         {
             try
             {
-                var historyPath = Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    VERSION_HISTORY_FILE
-                );
+                var historyPath = VersionHistoryToRead();
 
                 // If no version history file exists, there's nothing to roll back to
                 if (!File.Exists(historyPath))
@@ -461,10 +479,7 @@ namespace DriveSync.Infrastructure.Services
         {
             try
             {
-                var historyPath = Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    VERSION_HISTORY_FILE
-                );
+                var historyPath = VersionHistoryToRead();
 
                 // If no version history file exists, there's nothing to roll back to
                 if (!File.Exists(historyPath))
@@ -505,7 +520,8 @@ namespace DriveSync.Infrastructure.Services
                     {
                         WriteIndented = true
                     });
-                    await File.WriteAllTextAsync(historyPath, updatedHistoryJson);
+                    Directory.CreateDirectory(Path.GetDirectoryName(VersionHistoryFile)!);
+                    await File.WriteAllTextAsync(VersionHistoryFile, updatedHistoryJson);
 
                     return false;
                 }
@@ -556,13 +572,24 @@ namespace DriveSync.Infrastructure.Services
                 using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
 
-                var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-                var totalBytesRead = resumePosition ?? 0L;
+                // Carried on only when the server sent just the rest. One that ignores the request
+                // sends the whole file again, and adding that after the part already here made a
+                // file that was neither: it is started again from the beginning instead.
+                var resuming = resumePosition > 0 && response.StatusCode == HttpStatusCode.PartialContent;
+                if (resumePosition > 0 && !resuming)
+                {
+                    _logger.LogInformation("The server sent the whole file rather than the rest; downloading it again from the start");
+                }
+
+                // The length given is of what is being sent: the rest, when carrying on.
+                var sentLength = response.Content.Headers.ContentLength ?? -1L;
+                var totalBytes = sentLength > 0 && resuming ? sentLength + resumePosition!.Value : sentLength;
+                var totalBytesRead = resuming ? resumePosition!.Value : 0L;
 
                 using var contentStream = await response.Content.ReadAsStreamAsync();
                 using var fileStream = new FileStream(
                     destinationPath,
-                    resumePosition > 0 ? FileMode.Append : FileMode.Create,
+                    resuming ? FileMode.Append : FileMode.Create,
                     FileAccess.Write,
                     FileShare.None,
                     CHUNK_SIZE,
@@ -610,10 +637,7 @@ namespace DriveSync.Infrastructure.Services
         {
             try
             {
-                var historyPath = Path.Combine(
-                    AppDomain.CurrentDomain.BaseDirectory,
-                    VERSION_HISTORY_FILE
-                );
+                var historyPath = VersionHistoryToRead();
 
                 var versionHistory = new List<VersionHistory>();
                 if (File.Exists(historyPath))
@@ -649,7 +673,8 @@ namespace DriveSync.Infrastructure.Services
                 {
                     WriteIndented = true
                 });
-                await File.WriteAllTextAsync(historyPath, updatedHistoryJson);
+                Directory.CreateDirectory(Path.GetDirectoryName(VersionHistoryFile)!);
+                await File.WriteAllTextAsync(VersionHistoryFile, updatedHistoryJson);
             }
             catch (Exception ex)
             {
@@ -665,7 +690,8 @@ namespace DriveSync.Infrastructure.Services
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "rclone",
+                        // The rclone DriveSync runs, not whichever one the system path finds first.
+                        FileName = DriveSync.WPF.AppSettings.ResolveRcloneExecutable(),
                         Arguments = "version",
                         RedirectStandardOutput = true,
                         UseShellExecute = false,

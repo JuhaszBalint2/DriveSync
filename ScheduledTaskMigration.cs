@@ -150,7 +150,15 @@ namespace DriveSync.WPF.Services
                     SafeFullPath(ScheduledRun.CurrentExecutable),
                     StringComparison.OrdinalIgnoreCase);
 
-                if (samePlace && definition.Principal.RunLevel == TaskSched.TaskRunLevel.Highest)
+                // Pointed at this copy only when the one it names is gone, which is what a moved
+                // installation looks like. Another copy that is still there, an installed one
+                // beside one being tried out, used to have every schedule taken from it whenever
+                // the other started, and back again the next time it did.
+                var namedCopyThere = File.Exists(action.Path.Trim().Trim('"'));
+
+                // Left starting the copy it names. Its run level is TaskRights' to put right,
+                // which can ask for the permission changing an older task takes.
+                if (samePlace || namedCopyThere)
                 {
                     return false;
                 }
@@ -186,9 +194,8 @@ namespace DriveSync.WPF.Services
             definition.Actions.Clear();
             definition.Actions.Add(ScheduledRun.ActionFor(task.Name));
 
-            // The application asks for administrator rights, so a task that starts it
-            // without them would fail before syncing anything.
-            definition.Principal.RunLevel = TaskSched.TaskRunLevel.Highest;
+            // With the person's own rights, as the application now runs; see TaskRights.
+            definition.Principal.RunLevel = TaskRights.Level;
 
             // Keeps the name, the triggers and every other setting exactly as they were.
             task.RegisterChanges();

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -203,9 +204,46 @@ namespace DriveSync.WPF.Services
                 return;
             }
 
-            foreach (var (key, color) in Colours(darkTheme, palette, accentTitleBar, titleBarAccent))
+            var colours = Colours(darkTheme, palette, accentTitleBar, titleBarAccent);
+            foreach (var (key, color) in colours)
             {
                 resources[key] = color;
+            }
+
+            ApplyToFluent(resources, darkTheme, palette, colours);
+        }
+
+        /// <summary>
+        /// The same accent for the Fluent controls, WPF-UI's, that DriveSync's own take: the very
+        /// colour chosen in Windows wherever it stands out enough, and the text on it in whichever
+        /// of white or black reads. Left to itself WPF-UI fills with a lighter or darker shade in
+        /// each theme and puts black text on every accent in the dark one, which on Windows' own
+        /// blue does not read. Measured: in the light theme its fills take the primary shade and
+        /// accent text the secondary; in the dark theme buttons take the secondary, toggles and
+        /// check boxes the primary, and accent text the secondary too.
+        /// </summary>
+        private static void ApplyToFluent(
+            ResourceDictionary resources, bool darkTheme, AccentPalette palette, (string Key, Color Color)[] colours)
+        {
+            Color Of(string key) => colours.First(c => c.Key == key).Color;
+
+            var fill = Of("AccentColor");
+            var text = Of("AccentTextColor");
+            var onFill = Of("AccentOnColor");
+
+            try
+            {
+                Wpf.Ui.Appearance.ApplicationAccentColorManager.Apply(palette.Accent, fill, darkTheme ? fill : text, text);
+
+                resources["AccentTextFillColorPrimaryBrush"] = new SolidColorBrush(text);
+                resources["TextOnAccentFillColorPrimary"] = onFill;
+                resources["TextOnAccentFillColorPrimaryBrush"] = new SolidColorBrush(onFill);
+                resources["AccentButtonForeground"] = new SolidColorBrush(onFill);
+                resources["AccentButtonForegroundPointerOver"] = new SolidColorBrush(onFill);
+            }
+            catch (Exception)
+            {
+                // The Fluent controls keep the accent they had; DriveSync's own have theirs.
             }
         }
 

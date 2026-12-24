@@ -30,15 +30,43 @@ namespace DriveSync.WPF.Services
 
     public sealed class SyncChange
     {
-        public SyncChange(SyncChangeKind kind, string path)
+        public SyncChange(SyncChangeKind kind, string path, string? label = null)
         {
             Kind = kind;
             Path = path;
+            Label = label;
         }
 
         public SyncChangeKind Kind { get; }
 
         public string Path { get; }
+
+        /// <summary>
+        /// A heading of its own, where the kind alone does not say enough: in a two way sync,
+        /// which side a file is added to or deleted from. Null to head it by its kind.
+        /// </summary>
+        public string? Label { get; }
+    }
+
+    /// <summary>What a sync would do, worked out by a trial run that changes nothing.</summary>
+    public sealed class SyncPreview
+    {
+        public IReadOnlyList<SyncChange> Changes { get; init; } = Array.Empty<SyncChange>();
+
+        /// <summary>Files rclone could not read or compare, so cannot say what would happen to.</summary>
+        public IReadOnlyList<string> Problems { get; init; } = Array.Empty<string>();
+
+        /// <summary>Everything rclone wrote during the trial run.</summary>
+        public string Log { get; init; } = string.Empty;
+
+        /// <summary>
+        /// rclone would move the whole folder in one step, which it can do within one drive or
+        /// account, and so lists no files: the list is empty without nothing happening.
+        /// </summary>
+        public bool WholeFolderMove { get; init; }
+
+        /// <summary>Files that would go from where they are now, kept or not.</summary>
+        public int Removals => Changes.Count(c => c.Kind is SyncChangeKind.Deleted or SyncChangeKind.SetAside);
     }
 
     /// <summary>
@@ -53,10 +81,12 @@ namespace DriveSync.WPF.Services
     {
         // "2026/09/19 10:00:00 INFO  : sub/deep.txt: Copied (new)", with the date optional
         // because a scheduled run's log file is written without the fuller output. The path
-        // holds no colon: rclone names files by their place below the folder being synced,
-        // never by a full path with a drive letter.
+        // runs to the last ": " that is followed by one of the things rclone says happened to a
+        // file. Names in cloud storage may hold colons themselves, "notes: May.txt", and the path
+        // used to end at the first one, so such a file's line was not read at all: its deletion
+        // was missing from the list of deleted files and from what a run said it did.
         private static readonly Regex Line = new Regex(
-            @"^(?:\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\s+)?(?<level>[A-Z]+)\s*:\s*(?<path>[^:]+):\s*(?<action>.+)$",
+            @"^(?:\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?\s+)?(?<level>[A-Z]+)\s*:\s*(?<path>.+):\s*(?<action>(?:Copied|Moved|Deleted|Skipped|Destination is newer|Updated|Removing|Made directory|Set directory|Created directory|Server side).*)$",
             RegexOptions.Compiled);
 
         /// <summary>
@@ -98,7 +128,26 @@ namespace DriveSync.WPF.Services
 
             foreach (var raw in log.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                var match = Line.Match(ControlCodes.Replace(raw, string.Empty).Trim());
+                var cleaned = ControlCodes.Replace(raw, string.Empty).Trim();
+
+                // A line of rsync's, one per file it acted on, which no line of rclone's looks like.
+                if (RecogniseRsync(cleaned, wasMove, out var rsyncPath, out var rsyncKind))
+                {
+                    if (rsyncPath.Length > 0)
+                    {
+                        if (!byPath.TryGetValue(rsyncPath, out var rsyncKinds))
+                        {
+                            rsyncKinds = new HashSet<SyncChangeKind>();
+                            byPath[rsyncPath] = rsyncKinds;
+                        }
+
+                        rsyncKinds.Add(rsyncKind);
+                    }
+
+                    continue;
+                }
+
+                var match = Line.Match(cleaned);
                 if (!match.Success)
                 {
                     continue;
@@ -131,6 +180,64 @@ namespace DriveSync.WPF.Services
                 .OrderBy(change => change.Kind)
                 .ThenBy(change => change.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+
+        // rsync's line for each thing it acts on, ">f+++++++++ name" or "*deleting   name". The
+        // second letter says what it is: f a file, d a folder, L a link, D or S a special file.
+        private static readonly Regex RsyncLine = new Regex(
+            @"^(?:(?<code>[<>ch.][fdLDS][^\s]{9})|(?<deleting>\*deleting))\s+(?<path>.+)$",
+            RegexOptions.Compiled);
+
+        /// <summary>
+        /// Whether a line is one of rsync's, and if so what it says happened to which file. A
+        /// line about a folder, or about a file whose contents did not change, is rsync's but
+        /// names no change: true, with an empty path.
+        /// </summary>
+        private static bool RecogniseRsync(string line, bool wasMove, out string path, out SyncChangeKind kind)
+        {
+            path = string.Empty;
+            kind = SyncChangeKind.Added;
+
+            var match = RsyncLine.Match(line);
+            if (!match.Success)
+            {
+                return false;
+            }
+
+            var name = match.Groups["path"].Value.Trim();
+
+            // A link is named "link -> target".
+            var arrow = name.IndexOf(" -> ", StringComparison.Ordinal);
+            if (arrow > 0)
+            {
+                name = name.Substring(0, arrow);
+            }
+
+            if (match.Groups["deleting"].Success)
+            {
+                if (!name.EndsWith("/", StringComparison.Ordinal))
+                {
+                    path = name;
+                    kind = SyncChangeKind.Deleted;
+                }
+
+                return true;
+            }
+
+            var code = match.Groups["code"].Value;
+            var what = code[1];
+
+            // Folders, files whose only change is their date or attributes, and hard links are
+            // not what anyone means by a change.
+            if (what == 'd' || code[0] == '.' || code[0] == 'h')
+            {
+                return true;
+            }
+
+            var isNew = code.Substring(2).All(c => c == '+');
+            path = name;
+            kind = wasMove ? SyncChangeKind.Moved : isNew ? SyncChangeKind.Added : SyncChangeKind.Replaced;
+            return true;
         }
 
         /// <summary>
@@ -239,16 +346,246 @@ namespace DriveSync.WPF.Services
                 : SyncChangeKind.KeptNewer;
         }
 
-        /// <summary>What a group of these is called where it heads a list.</summary>
-        public static string Describe(SyncChangeKind kind) => LocalizationManager.Instance[kind switch
+        /// <summary>
+        /// What a group of these is called where it heads a list: what happened, or with
+        /// <paramref name="preview"/>, what would.
+        /// </summary>
+        public static string Describe(SyncChangeKind kind, bool preview = false) => LocalizationManager.Instance[kind switch
         {
-            SyncChangeKind.Added => "ChangeAdded",
-            SyncChangeKind.Replaced => "ChangeReplaced",
-            SyncChangeKind.Deleted => "ChangeDeleted",
-            SyncChangeKind.SetAside => "ChangeSetAside",
-            SyncChangeKind.Moved => "ChangeMoved",
+            SyncChangeKind.Added => preview ? "PreviewAdded" : "ChangeAdded",
+            SyncChangeKind.Replaced => preview ? "PreviewReplaced" : "ChangeReplaced",
+            SyncChangeKind.Deleted => preview ? "PreviewDeleted" : "ChangeDeleted",
+            SyncChangeKind.SetAside => preview ? "PreviewSetAside" : "ChangeSetAside",
+            SyncChangeKind.Moved => preview ? "PreviewMoved" : "ChangeMoved",
             _ => "ChangeKeptNewer"
         }];
+
+        /// <summary>
+        /// What a copy, mirror or move would do, from the list rclone writes during a trial run:
+        /// one line per file, "+ path" for a file only at the source, "* path" for one that
+        /// differs, "- path" for one only at the destination, "= path" for one that matches,
+        /// "! path" for one it could not read. That list says which files would be replaced,
+        /// which what rclone prints during a trial run does not: a new file and a changed one
+        /// are both just "Skipped copy" there.
+        /// </summary>
+        public static SyncPreview FromReport(
+            IEnumerable<string> lines, DriveSync.Infrastructure.Services.SyncType mode, bool keepingReplaced, string log)
+        {
+            var changes = new List<SyncChange>();
+            var problems = new List<string>();
+            var isMove = mode == DriveSync.Infrastructure.Services.SyncType.Move;
+            var isMirror = mode == DriveSync.Infrastructure.Services.SyncType.Mirror;
+
+            foreach (var line in lines ?? Array.Empty<string>())
+            {
+                if (line == null || line.Length < 3 || line[1] != ' ')
+                {
+                    continue;
+                }
+
+                var path = line.Substring(2).TrimEnd('\r');
+
+                switch (line[0])
+                {
+                    case '+':
+                        changes.Add(new SyncChange(isMove ? SyncChangeKind.Moved : SyncChangeKind.Added, path));
+                        break;
+
+                    case '*':
+                        changes.Add(new SyncChange(SyncChangeKind.Replaced, path));
+                        break;
+
+                    // Only at the destination: a mirror removes it; a copy or a move leaves it be.
+                    case '-' when isMirror:
+                        changes.Add(new SyncChange(keepingReplaced ? SyncChangeKind.SetAside : SyncChangeKind.Deleted, path));
+                        break;
+
+                    // Already at the destination: a move still takes it away from the source.
+                    case '=' when isMove:
+                        changes.Add(new SyncChange(SyncChangeKind.Moved, path));
+                        break;
+
+                    case '!':
+                        problems.Add(path);
+                        break;
+                }
+            }
+
+            return new SyncPreview
+            {
+                Changes = Ordered(changes),
+                Problems = problems,
+                Log = log ?? string.Empty,
+                WholeFolderMove = isMove && changes.Count == 0 &&
+                                  (log ?? string.Empty).IndexOf("server-side directory move", StringComparison.OrdinalIgnoreCase) >= 0
+            };
+        }
+
+        private static readonly Regex TwoWayHeading = new Regex(
+            @"-\s+Path(?<from>[12])\s+(?<what>Do queued copies to|Resync is copying files to)\s+-\s+Path(?<to>[12])\s*$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex TwoWayDetected = new Regex(
+            @"-\s+Path(?<side>[12])\s+(?<what>File is new|File changed.*?|File was deleted)\s+-\s+(?<path>.+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex TwoWayConflict = new Regex(
+            @"-\s+WARNING\s+New or changed in both paths\s+-\s+(?<path>.+)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex TwoWayHeld = new Regex(
+            @"^(?:[A-Z]+\s*:\s*)?(?<path>.+?): Skipped (?<what>copy|delete) as --dry-run",
+            RegexOptions.Compiled);
+
+        private static readonly Regex Stamp = new Regex(@"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\s+", RegexOptions.Compiled);
+
+        /// <summary>
+        /// What a two way sync would do, read from what rclone says during a trial run, since it
+        /// writes no list for one. It announces which side its copies and deletions go to before
+        /// it names them, "Do queued copies to Path2", so each file is told by that heading which
+        /// side it lands on. Path1 is the source, Path2 the destination.
+        /// </summary>
+        /// <param name="keptAtSource">Whether what goes from the source is kept, rather than deleted.</param>
+        /// <param name="keptAtTarget">The same for the destination.</param>
+        public static SyncPreview FromTwoWayLog(string log, bool keptAtSource, bool keptAtTarget)
+        {
+            var changes = new List<SyncChange>();
+            var changedOn = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var conflicts = new HashSet<string>(StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string? side = null;
+            var firstRun = false;
+
+            foreach (var raw in (log ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = Stamp.Replace(ControlCodes.Replace(raw, string.Empty).Trim(), string.Empty);
+
+                var heading = TwoWayHeading.Match(line);
+                if (heading.Success)
+                {
+                    side = heading.Groups["to"].Value;
+                    firstRun |= heading.Groups["what"].Value.StartsWith("Resync", StringComparison.Ordinal);
+                    continue;
+                }
+
+                var conflict = TwoWayConflict.Match(line);
+                if (conflict.Success)
+                {
+                    var path = conflict.Groups["path"].Value.Trim();
+                    if (conflicts.Add(path))
+                    {
+                        changes.Add(new SyncChange(SyncChangeKind.Replaced, path, LocalizationManager.Instance["PreviewConflict"]));
+                    }
+
+                    continue;
+                }
+
+                var detected = TwoWayDetected.Match(line);
+                if (detected.Success)
+                {
+                    // Which side it changed on, to tell a file sent across because it is new
+                    // from one sent across because it changed.
+                    var what = detected.Groups["what"].Value;
+                    changedOn[detected.Groups["side"].Value + "|" + detected.Groups["path"].Value.Trim()] =
+                        what.StartsWith("File changed", StringComparison.Ordinal);
+                    continue;
+                }
+
+                var held = TwoWayHeld.Match(line);
+                if (!held.Success || side == null)
+                {
+                    continue;
+                }
+
+                var file = held.Groups["path"].Value.Trim();
+                if (conflicts.Contains(file) || !seen.Add(side + "|" + file))
+                {
+                    continue;
+                }
+
+                var toTarget = side == "2";
+                if (held.Groups["what"].Value == "delete")
+                {
+                    changes.Add((toTarget ? keptAtTarget : keptAtSource)
+                        ? new SyncChange(SyncChangeKind.SetAside, file, LocalizationManager.Instance[toTarget ? "PreviewSetAsideAtTarget" : "PreviewSetAsideAtSource"])
+                        : new SyncChange(SyncChangeKind.Deleted, file, LocalizationManager.Instance[toTarget ? "PreviewDeletedFromTarget" : "PreviewDeletedFromSource"]));
+                }
+                else if (firstRun)
+                {
+                    // The first run makes the two sides match and says nothing about why each
+                    // file goes across, new or newer.
+                    changes.Add(new SyncChange(SyncChangeKind.Added, file, LocalizationManager.Instance[toTarget ? "PreviewCopiedToTarget" : "PreviewCopiedToSource"]));
+                }
+                else
+                {
+                    var from = toTarget ? "1" : "2";
+                    var changed = changedOn.TryGetValue(from + "|" + file, out var wasChanged) && wasChanged;
+                    changes.Add(changed
+                        ? new SyncChange(SyncChangeKind.Replaced, file, LocalizationManager.Instance[toTarget ? "PreviewUpdatedAtTarget" : "PreviewUpdatedAtSource"])
+                        : new SyncChange(SyncChangeKind.Added, file, LocalizationManager.Instance[toTarget ? "PreviewAddedToTarget" : "PreviewAddedToSource"]));
+                }
+            }
+
+            return new SyncPreview { Changes = Ordered(changes), Log = log ?? string.Empty };
+        }
+
+        /// <summary>One file a two way sync removed: on which side, "1" the source and "2" the destination, and whether it was kept.</summary>
+        public readonly record struct TwoWayRemoval(string Side, string Path, bool Kept);
+
+        /// <summary>
+        /// What a two way sync that really ran removed, read from what it said. It announces the
+        /// side before acting on it, "Do queued copies to Path2", exactly as in a trial run, and
+        /// then says "Deleted" of each file it removes there, or "Moved into backup dir" of one it
+        /// kept. A file named before any such heading cannot be placed and is left out.
+        /// </summary>
+        public static IReadOnlyList<TwoWayRemoval> RemovalsFromTwoWayLog(string log)
+        {
+            var removals = new List<TwoWayRemoval>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string? side = null;
+
+            foreach (var raw in (log ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var cleaned = ControlCodes.Replace(raw, string.Empty).Trim();
+
+                var heading = TwoWayHeading.Match(Stamp.Replace(cleaned, string.Empty));
+                if (heading.Success)
+                {
+                    side = heading.Groups["to"].Value;
+                    continue;
+                }
+
+                var match = Line.Match(cleaned);
+                if (side == null || !match.Success)
+                {
+                    continue;
+                }
+
+                var path = match.Groups["path"].Value.Trim();
+                var action = match.Groups["action"].Value.Trim();
+                var kept = action.StartsWith("Moved into backup dir", StringComparison.Ordinal);
+
+                if (path.Length == 0 || (!kept && !action.StartsWith("Deleted", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                if (seen.Add(side + "|" + path))
+                {
+                    removals.Add(new TwoWayRemoval(side, path, kept));
+                }
+            }
+
+            return removals;
+        }
+
+        /// <summary>In the order of the kinds, then by heading, then by path.</summary>
+        private static IReadOnlyList<SyncChange> Ordered(IEnumerable<SyncChange> changes) =>
+            changes
+                .OrderBy(change => change.Kind)
+                .ThenBy(change => change.Label ?? string.Empty, StringComparer.CurrentCulture)
+                .ThenBy(change => change.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
         /// <summary>
         /// One line naming what a run did: "4 added, 1 replaced, 2 removed". Empty when there

@@ -92,6 +92,14 @@ namespace DriveSync.WPF.Views
         /// <summary>The schedule being changed, or null when a new one is being made.</summary>
         private string _editingTask;
 
+        // The user typed the name of the location or drive this schedule mirrors into, or syncs
+        // both ways over, the whole of. Stored with the schedule; a run without it is refused.
+        private bool _rootConfirmed;
+
+        // Runs with rsync, and makes snapshots, as checked when the schedule is saved.
+        private bool _useRsync;
+        private bool _snapshots;
+
         /// <summary>
         /// Opens an existing schedule for changing.
         ///
@@ -233,6 +241,66 @@ namespace DriveSync.WPF.Views
         private static string TagOf(ComboBox combo, string fallback) =>
             (combo.SelectedItem as ComboBoxItem)?.Tag as string ?? fallback;
 
+        /// <summary>What the schedule does: "sync", or one of the two kinds of check.</summary>
+        private string ChosenTask => ScheduleTaskCombo == null ? "sync" : TagOf(ScheduleTaskCombo, "sync");
+
+        private bool IsCheckChosen => !string.Equals(ChosenTask, "sync", StringComparison.Ordinal);
+
+        private void ScheduleTaskCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateForTask();
+
+        /// <summary>
+        /// A check changes nothing, so the sync mode and the settings about what a sync may change
+        /// do not apply to it, and are shown as not applying rather than left to look as if they did.
+        /// Its filters, the files it looks at, still do.
+        /// </summary>
+        private void UpdateForTask()
+        {
+            if (SyncModePanel == null || CheckHintText == null || OwnKeepLoserCheckBox == null)
+            {
+                // Still being built.
+                return;
+            }
+
+            var check = IsCheckChosen;
+            SyncModePanel.IsEnabled = !check;
+            CheckHintText.Visibility = check ? Visibility.Visible : Visibility.Collapsed;
+
+            OwnKeepReplacedCheckBox.IsEnabled = !check;
+            OwnMaxDeleteCombo.IsEnabled = !check;
+            OwnBandwidthCombo.IsEnabled = !check;
+            OwnConflictRuleCombo.IsEnabled = !check;
+
+            // As the conflict rule sets it, and never for a check.
+            OwnKeepLoserCheckBox.IsEnabled = !check &&
+                !string.Equals(TagOf(OwnConflictRuleCombo, "none"), "none", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Starts the form as a weekly check of these two places: of everything at the source being
+        /// at the destination, or of both places matching exactly.
+        /// </summary>
+        public void PresetCheck(bool complete)
+        {
+            var tag = complete ? ScheduledRun.TaskCheckComplete : ScheduledRun.TaskCheckMatch;
+            ScheduleTaskCombo.SelectedItem = ScheduleTaskCombo.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(i => string.Equals(i.Tag as string, tag, StringComparison.Ordinal))
+                ?? ScheduleTaskCombo.SelectedItem;
+
+            // Weekly: often enough to catch a problem, rarely enough to stay out of the way.
+            RepeatTypeCombo.SelectedIndex = 2;
+            UpdateForTask();
+        }
+
+        /// <summary>
+        /// Starts the form with the program and the dated folders chosen for the sync on screen.
+        /// </summary>
+        public void PresetEngine(bool useRsync, bool datedFolders)
+        {
+            UseRsyncCheckBox.IsChecked = useRsync;
+            SnapshotsCheckBox.IsChecked = datedFolders;
+        }
+
         /// <summary>
         /// Locations the app's own downloaded rclone builds live in, newest first, so a
         /// task is created against the current version rather than a stale one.
@@ -343,13 +411,20 @@ namespace DriveSync.WPF.Views
             try
             {
                 var remotes = await _rcloneService.ListRemotes();
+                var rsyncServers = RsyncServers.All();
                 AvailableRemotes.Clear();
 
-                if (remotes != null && remotes.Any())
+                if ((remotes != null && remotes.Any()) || rsyncServers.Count > 0)
                 {
-                    foreach (var r in remotes)
+                    foreach (var r in remotes ?? Array.Empty<string>())
                     {
                         AvailableRemotes.Add(r.TrimEnd(':'));
+                    }
+
+                    // The rsync servers the user added, which a schedule runs with rsync.
+                    foreach (var server in rsyncServers)
+                    {
+                        AvailableRemotes.Add(RsyncServers.LocationName(server));
                     }
                 }
                 else
@@ -568,6 +643,18 @@ namespace DriveSync.WPF.Views
                     );
                     return;
                 }
+                // The same folder on both sides, or one inside the other, as the main window refuses:
+                // a schedule did not ask, and mirrored a folder into itself every night.
+                if (MainViewModel.PlacesOverlap(SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath, null))
+                {
+                    ThemedMessageBox.Show(
+                        LocalizationManager.Instance["SummarySamePlace"],
+                        LocalizationManager.Instance["Error"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
                 if (!StartDatePicker.SelectedDate.HasValue)
                 {
                     ThemedMessageBox.Show(
@@ -592,7 +679,7 @@ namespace DriveSync.WPF.Views
                 }
                 var startBoundary = startDate.Date + startTime;
 
-                if (SelectedSyncMode.Value == SyncType.TwoWay && !HasTwoWayBaseline())
+                if (!IsCheckChosen && SelectedSyncMode.Value == SyncType.TwoWay && !HasTwoWayBaseline())
                 {
                     ThemedMessageBox.Show(
                         LocalizationManager.Instance["TwoWayNotSchedulable"],
@@ -602,16 +689,110 @@ namespace DriveSync.WPF.Views
                     return;
                 }
 
+                // rsync, chosen or needed for an rsync server, is checked now rather than failing at
+                // night: it cannot sync both ways, must reach both places, and must be installed.
+                var rsyncServerChosen = RsyncServers.IsServerName(SelectedSourceRemote) || RsyncServers.IsServerName(SelectedTargetRemote);
+                if (IsCheckChosen && rsyncServerChosen)
+                {
+                    ThemedMessageBox.Show(
+                        LocalizationManager.Instance["RsyncServerNoCheck"],
+                        LocalizationManager.Instance["Error"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
+                _useRsync = !IsCheckChosen && (UseRsyncCheckBox.IsChecked == true || rsyncServerChosen);
+                if (_useRsync)
+                {
+                    string? whyNot = null;
+                    if (SelectedSyncMode.Value == SyncType.TwoWay)
+                    {
+                        whyNot = LocalizationManager.Instance["RsyncNoTwoWay"];
+                    }
+                    else if (!RsyncCommands.CanRun(SelectedSourceRemote, SelectedTargetRemote, out var unreachable))
+                    {
+                        whyNot = unreachable;
+                    }
+                    else if (RsyncSetup.Resolve(AppSettings.Load()) == null)
+                    {
+                        whyNot = LocalizationManager.Instance["RsyncNotInstalled"];
+                    }
+
+                    if (whyNot != null)
+                    {
+                        ThemedMessageBox.Show(whyNot, LocalizationManager.Instance["Error"], MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
+                }
+
+                // With rsync for a copy or a mirror, each a whole snapshot; with rclone for a copy,
+                // a full copy now and then and the changes since it in between.
+                _snapshots = !IsCheckChosen && SnapshotsCheckBox.IsChecked == true &&
+                             (_useRsync
+                                 ? SelectedSyncMode.Value is SyncType.Backup or SyncType.Mirror
+                                 : SelectedSyncMode.Value == SyncType.Backup);
+
+                if (!IsCheckChosen && SnapshotsCheckBox.IsChecked == true && !_snapshots)
+                {
+                    ThemedMessageBox.Show(
+                        LocalizationManager.Instance["DatedNeedsCopy"],
+                        LocalizationManager.Instance["Error"],
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
+                var hooksProblem = HooksPanel.Problem();
+                if (hooksProblem != null)
+                {
+                    ThemedMessageBox.Show(hooksProblem, LocalizationManager.Instance["Error"], MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
+                // A mirror into the whole of a location or a drive, or a two way sync over the whole
+                // of one, deletes there on every run, with nobody watching. Confirmed here once, by
+                // typing its name; a scheduled run without that confirmation is refused. A snapshot
+                // run deletes nothing.
+                _rootConfirmed = false;
+                if (!IsCheckChosen && !_snapshots && RcloneService.CoversWholePlace(
+                        SelectedSyncMode.Value, SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath))
+                {
+                    var (wholeRemote, wholePath) = RcloneGuard.IsRoot(SelectedTargetRemote, TargetPath)
+                        ? (SelectedTargetRemote, TargetPath)
+                        : (SelectedSourceRemote, SourcePath);
+
+                    var described = RcloneGuard.DescribeRoot(wholeRemote, wholePath);
+
+                    if (!TypedConfirmation.Ask(
+                            string.Format(LocalizationManager.Instance["RootConfirmTitle"], described),
+                            string.Format(
+                                LocalizationManager.Instance[SelectedSyncMode.Value == SyncType.TwoWay
+                                    ? "ScheduleRootConfirmTwoWay"
+                                    : "ScheduleRootConfirmMirror"],
+                                described,
+                                wholeRemote),
+                            wholeRemote,
+                            LocalizationManager.Instance["RootConfirmAccept"]))
+                    {
+                        return;
+                    }
+
+                    _rootConfirmed = true;
+                }
+
                 using (TaskService ts = new TaskService())
                 {
-                    string rclonePath = GetRclonePath();
-                    _logger.LogInformation($"Using rclone path: {rclonePath}");
+                    // Only noted: a schedule starts DriveSync, which finds rclone itself when it
+                    // runs. Looking for rclone.exe in a few fixed folders here refused every
+                    // schedule where rclone was found only on the system path.
+                    _logger.LogInformation("rclone for this schedule's runs: {Rclone}", AppSettings.ResolveRcloneExecutable());
 
                     // Create descriptive task name
                     string CreateDescriptiveTaskName()
                     {
                         // Base format: DriveSync_[SyncMode]_[SourceRemote]_to_[TargetRemote]_[Timestamp]
-                        string syncModeShorthand = SelectedSyncMode.Value switch
+                        string syncModeShorthand = IsCheckChosen ? "Check" : SelectedSyncMode.Value switch
                         {
                             SyncType.Mirror => "Mirror",
                             SyncType.Backup => "Backup",
@@ -654,13 +835,14 @@ namespace DriveSync.WPF.Views
                     // A schedule being changed keeps its own name, so it is replaced rather
                     // than joined by a second copy of itself.
                     string taskName = _editingTask ?? CreateDescriptiveTaskName();
-                    td.RegistrationInfo.Description = $"Scheduled DriveSync ({SelectedSyncMode.Value}) from {SelectedSourceRemote}:{SourcePath} to {SelectedTargetRemote}:{TargetPath}";
+                    td.RegistrationInfo.Description = IsCheckChosen
+                        ? $"Scheduled DriveSync check ({(ChosenTask == ScheduledRun.TaskCheckComplete ? "complete" : "match")}) of {SelectedSourceRemote}:{SourcePath} against {SelectedTargetRemote}:{TargetPath}"
+                        : $"Scheduled DriveSync ({SelectedSyncMode.Value}) from {SelectedSourceRemote}:{SourcePath} to {SelectedTargetRemote}:{TargetPath}";
                     td.Principal.LogonType = TaskLogonType.InteractiveToken;
-                    // Always elevated. The task starts this application, which asks for
-                    // administrator rights, and a task registered without them would fail
-                    // every time before anything was synced. This is why the choice is no
-                    // longer offered on the form.
-                    td.Principal.RunLevel = TaskRunLevel.Highest;
+                    // With the person's own rights, as the application now runs: an administrator's
+                    // would have DriveSync run, without a prompt, what any program can change in
+                    // the person's folders. See TaskRights.
+                    td.Principal.RunLevel = DriveSync.WPF.Services.TaskRights.Level;
 
                     // Qualified: WPF also defines a Trigger type.
                     Microsoft.Win32.TaskScheduler.Trigger trigger;
@@ -929,7 +1111,10 @@ namespace DriveSync.WPF.Views
                 ["sourcePath"] = SourcePath ?? string.Empty,
                 ["target"] = SelectedTargetRemote ?? string.Empty,
                 ["targetPath"] = TargetPath ?? string.Empty,
-                ["mode"] = (SelectedSyncMode?.Value ?? SyncType.Mirror).ToString()
+                // A check stores no sync mode, so that an older DriveSync refuses it rather than
+                // syncing; what it does is under a key of its own.
+                ["mode"] = IsCheckChosen ? ScheduledRun.CheckMode : (SelectedSyncMode?.Value ?? SyncType.Mirror).ToString(),
+                [ScheduledRun.TaskKey] = ChosenTask
             };
 
             foreach (var element in NamedElements(this))
@@ -974,6 +1159,16 @@ namespace DriveSync.WPF.Views
             // A condition rather than a setting: it applies whether or not the schedule has
             // settings of its own.
             state[ScheduledRun.SkipMeteredKey] = SkipMeteredCheckBox.IsChecked == true ? "1" : "0";
+
+            // Confirmed by typing, when this schedule covers the whole of a location or a drive.
+            state[ScheduledRun.RootConfirmedKey] = _rootConfirmed ? "1" : "0";
+
+            // Which program runs it, and whether each run is a snapshot.
+            state[ScheduledRun.EngineKey] = _useRsync ? ScheduledRun.EngineRsync : "rclone";
+            state[ScheduledRun.SnapshotsKey] = _snapshots ? "1" : "0";
+
+            // What happens before and after each run.
+            state[ScheduledRun.HooksKey] = HooksPanel.Read().ToJson();
 
             return JsonSerializer.Serialize(state);
         }
@@ -1078,6 +1273,30 @@ namespace DriveSync.WPF.Views
                         break;
                 }
             }
+
+            // From the key the run reads, not from how the box was left: a box ticked while rsync
+            // was chosen and left ticked when it was not meant nothing then, and would now make
+            // dated folders with rclone on the next save.
+            if (state.TryGetValue(ScheduledRun.SnapshotsKey, out var snapshotsSaved))
+            {
+                SnapshotsCheckBox.IsChecked = snapshotsSaved == "1";
+            }
+
+            // What happens before and after each run, from its own key.
+            HooksPanel.Load(state.TryGetValue(ScheduledRun.HooksKey, out var hooksJson)
+                ? JobHooks.FromJson(hooksJson)
+                : new JobHooks());
+
+            // What the schedule does is read from its own key, whatever the form's layout was.
+            if (state.TryGetValue(ScheduledRun.TaskKey, out var doing))
+            {
+                ScheduleTaskCombo.SelectedItem = ScheduleTaskCombo.Items
+                    .OfType<ComboBoxItem>()
+                    .FirstOrDefault(i => string.Equals(i.Tag as string, doing, StringComparison.Ordinal))
+                    ?? ScheduleTaskCombo.Items[0];
+            }
+
+            UpdateForTask();
         }
 
         /// <summary>

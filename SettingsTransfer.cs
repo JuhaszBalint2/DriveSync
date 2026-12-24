@@ -26,6 +26,12 @@ namespace DriveSync.WPF.Services
         public List<string> SchedulesKept { get; } = new List<string>();
         public List<string> Problems { get; } = new List<string>();
 
+        /// <summary>Jobs and schedules whose commands before and after a run were left out.</summary>
+        public List<string> CommandsLeftOut { get; } = new List<string>();
+
+        /// <summary>Locations whose settings naming a program for rclone to start were left out.</summary>
+        public List<string> LocationCommandsLeftOut { get; } = new List<string>();
+
         /// <summary>The language the other computer used, to switch to once the import is done.</summary>
         public Localization.AppLanguage? Language { get; set; }
     }
@@ -132,7 +138,7 @@ namespace DriveSync.WPF.Services
                 var plain = JsonSerializer.SerializeToUtf8Bytes(bundle);
                 var sealedBytes = Seal(plain, password);
 
-                var temporary = path + ".tmp";
+                var temporary = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
                 await File.WriteAllBytesAsync(temporary, sealedBytes);
                 File.Move(temporary, path, overwrite: true);
 
@@ -234,7 +240,14 @@ namespace DriveSync.WPF.Services
                     else
                     {
                         outcome.LocationsAdded.Add(name);
-                        toAdd.AppendLine(text.TrimEnd()).AppendLine();
+
+                        // Nor the settings that have rclone start a program, for the same reason.
+                        if (WithoutPrograms(text, out var cleanedText))
+                        {
+                            outcome.LocationCommandsLeftOut.Add(name);
+                        }
+
+                        toAdd.AppendLine(cleanedText.TrimEnd()).AppendLine();
                     }
                 }
 
@@ -281,6 +294,15 @@ namespace DriveSync.WPF.Services
                         // Run times belong to the other computer.
                         job.LastRunUtc = null;
                         job.LastRunSucceeded = null;
+
+                        // Commands are not brought over: a file from elsewhere is no place to take
+                        // them from unseen.
+                        if (WithoutCommands(job.Hooks, out var cleaned))
+                        {
+                            outcome.CommandsLeftOut.Add(job.Name);
+                        }
+
+                        job.Hooks = cleaned;
                         here.Add(job);
                         outcome.JobsAdded++;
                     }
@@ -299,25 +321,64 @@ namespace DriveSync.WPF.Services
         }
 
         /// <summary>
-        /// The other computer's settings, less what only made sense there: an rclone program at
-        /// a path that does not exist here, and which pairs had had their first two way sync,
-        /// since the record rclone keeps of those stayed behind on the other computer.
+        /// The other computer's settings, less what only made sense there or is not the file's
+        /// to decide: which rclone and rsync programs run, and which pairs had had their first
+        /// two way sync, since the record rclone keeps of those stayed behind on the other
+        /// computer.
+        ///
+        /// The programs stay this computer's own: a settings file could name any program that
+        /// exists, one on a network share among them, as the rclone or rsync to run, and it used
+        /// to be taken whenever the path was there.
         /// </summary>
         private static void ImportSettings(string json)
         {
             var incoming = JsonSerializer.Deserialize<AppSettings>(json) ?? throw new InvalidDataException("settings");
 
-            if (!string.IsNullOrWhiteSpace(incoming.RcloneExecutablePath) &&
-                Path.IsPathRooted(incoming.RcloneExecutablePath) &&
-                !File.Exists(incoming.RcloneExecutablePath))
-            {
-                incoming.RcloneExecutablePath = AppSettings.Load().RcloneExecutablePath;
-            }
+            var here = AppSettings.Load();
+            incoming.RcloneExecutablePath = here.RcloneExecutablePath;
+            incoming.RsyncExecutablePath = here.RsyncExecutablePath;
 
             incoming.TwoWayBaselines = new List<string>();
             incoming.LastScheduledCheckUtc = DateTime.UtcNow;
             incoming.LastStaleNoticeUtc = DateTime.MinValue;
             incoming.Save();
+        }
+
+        /// <summary>
+        /// A location's lines less any setting that has rclone start a program on this computer:
+        /// an SFTP location's own ssh command, and WebDAV's command for its sign in token, with
+        /// any other "..._command" that rclone adds. A location from a file was a way to have any
+        /// program run, the first time the location was opened. The commands an SFTP location sends to its server for checksums run there,
+        /// not here, and stay. True when something was left out.
+        /// </summary>
+        internal static bool WithoutPrograms(string section, out string cleaned)
+        {
+            var kept = new StringBuilder();
+            var removed = false;
+
+            foreach (var line in section.Replace("\r\n", "\n").Split('\n'))
+            {
+                var setting = Regex.Match(line, @"^\s*([A-Za-z0-9_\-]+)\s*=");
+                if (setting.Success)
+                {
+                    var key = setting.Groups[1].Value.Replace('-', '_').ToLowerInvariant();
+                    if (key == "ssh" ||
+                        (key.EndsWith("_command", StringComparison.Ordinal) &&
+                         key != "md5sum_command" && key != "sha1sum_command"))
+                    {
+                        removed = true;
+                        continue;
+                    }
+                }
+
+                if (line.Length > 0)
+                {
+                    kept.Append(line).Append('\n');
+                }
+            }
+
+            cleaned = kept.ToString();
+            return removed;
         }
 
         /// <summary>The locations in rclone's settings text, each with its own lines.</summary>
@@ -405,9 +466,19 @@ namespace DriveSync.WPF.Services
                         continue;
                     }
 
+                    // Its commands before and after a run left out, as for saved jobs.
+                    var state = ScheduledRun.ReadSettings(definition.Data)!;
+                    if (state.TryGetValue(ScheduledRun.HooksKey, out var hooksJson) &&
+                        WithoutCommands(JobHooks.FromJson(hooksJson), out var cleanedHooks))
+                    {
+                        state[ScheduledRun.HooksKey] = cleanedHooks.ToJson();
+                        definition.Data = System.Text.Json.JsonSerializer.Serialize(state);
+                        outcome.CommandsLeftOut.Add(schedule.Name);
+                    }
+
                     definition.Principal.UserId = account;
                     definition.Principal.LogonType = TaskSched.TaskLogonType.InteractiveToken;
-                    definition.Principal.RunLevel = TaskSched.TaskRunLevel.Highest;
+                    definition.Principal.RunLevel = TaskRights.Level;
 
                     foreach (var trigger in definition.Triggers.OfType<TaskSched.LogonTrigger>())
                     {
@@ -435,6 +506,19 @@ namespace DriveSync.WPF.Services
                     outcome.Problems.Add(schedule.Name + ": " + ex.Message.Split('\n')[0].Trim());
                 }
             }
+        }
+
+        /// <summary>
+        /// The same, without the commands before and after a run; waking a machine and sleep or
+        /// shutting down stay. True when there were commands to leave out.
+        /// </summary>
+        internal static bool WithoutCommands(JobHooks? hooks, out JobHooks cleaned)
+        {
+            cleaned = (hooks ?? new JobHooks()).Cleaned();
+            var had = cleaned.BeforeCommand.Length > 0 || cleaned.AfterCommand.Length > 0;
+            cleaned.BeforeCommand = string.Empty;
+            cleaned.AfterCommand = string.Empty;
+            return had;
         }
 
         /// <summary>rclone's standard output kept apart from what it says on its error stream.</summary>

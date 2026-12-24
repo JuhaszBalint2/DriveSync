@@ -164,11 +164,27 @@ namespace DriveSync.WPF.Views
         private static Services.SavedJob? JobOf(object sender) =>
             (sender as System.Windows.FrameworkElement)?.DataContext as Services.SavedJob;
 
+        private void JobOptions_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            if (JobOf(sender) is { } job)
+            {
+                _viewModel?.OpenJobOptionsCommand.Execute(job);
+            }
+        }
+
         private void JobWatch_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             if (JobOf(sender) is { } job)
             {
                 _viewModel?.ToggleWatchJobCommand.Execute(job);
+            }
+        }
+
+        private void JobCheck_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            if (JobOf(sender) is { } job)
+            {
+                _viewModel?.ScheduleJobCheckCommand.Execute(job);
             }
         }
 

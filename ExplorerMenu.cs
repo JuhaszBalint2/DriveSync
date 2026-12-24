@@ -76,6 +76,16 @@ namespace DriveSync.WPF.Services
                     return;
                 }
 
+                // Left with another copy of DriveSync that is still there: taken over only from one
+                // that has gone. Every start of a second copy used to point the menu at itself.
+                var named = NamedExecutable();
+                if (named != null && File.Exists(named) &&
+                    !string.Equals(Path.GetFullPath(named), Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(Path.GetFileName(named), Path.GetFileName(executable), StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
                 var label = LocalizationManager.Instance["ExplorerMenuLabel"];
 
                 foreach (var place in Places)
@@ -93,6 +103,26 @@ namespace DriveSync.WPF.Services
             catch (Exception ex)
             {
                 logger?.LogWarning(ex, "Could not {Change} the Explorer menu entry", wanted ? "add" : "remove");
+            }
+        }
+
+        /// <summary>The program the menu entry starts now, or null when there is no entry.</summary>
+        private static string? NamedExecutable()
+        {
+            try
+            {
+                using var command = Registry.CurrentUser.OpenSubKey(Places[0] + @"\command");
+                if (command?.GetValue(string.Empty) is not string value || !value.StartsWith("\"", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                var end = value.IndexOf('"', 1);
+                return end > 1 ? value.Substring(1, end - 1) : null;
+            }
+            catch
+            {
+                return null;
             }
         }
 

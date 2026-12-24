@@ -76,6 +76,9 @@ namespace DriveSync.WPF.Services
 
         internal RcloneRemoteControl Control { get; } = new RcloneRemoteControl();
 
+        /// <summary>Its place in the speed limit shared by everything DriveSync moves.</summary>
+        internal BandwidthMember? Bandwidth { get; set; }
+
         internal Queue<string> RecentLines { get; } = new Queue<string>();
 
         /// <summary>Set once stopping has been asked for, so its ending is not taken for a failure.</summary>
@@ -149,7 +152,7 @@ namespace DriveSync.WPF.Services
         /// <summary>
         /// Where a location is opened: a folder of its own in the user's home folder.
         ///
-        /// A folder rather than a drive letter on purpose. This application runs as
+        /// A folder rather than a drive letter on purpose. This application can be started as
         /// administrator, and Windows keeps a drive letter made by such a program out of sight
         /// of the ordinary Explorer, so a drive letter would open nowhere anyone could see.
         /// A folder is part of the file system itself and is seen by everything.
@@ -210,7 +213,7 @@ namespace DriveSync.WPF.Services
                 "-v"
             };
 
-            AddBandwidthLimit(arguments);
+            AddBandwidthLimit(arguments, remote);
 
             await StartAsync(
                 live,
@@ -413,7 +416,7 @@ namespace DriveSync.WPF.Services
                 "-v"
             };
 
-            AddBandwidthLimit(arguments);
+            AddBandwidthLimit(arguments, remote);
 
             var environment = new Dictionary<string, string>();
 
@@ -464,18 +467,28 @@ namespace DriveSync.WPF.Services
 
         /// <summary>
         /// The speed limits from the settings, as for a sync: an open folder or a share moves
-        /// files too, and used to do it at full speed whatever the limits said. Fixed for as long
-        /// as it runs, except a timetable, which rclone itself follows through the day.
+        /// files too, and used to do it at full speed whatever the limits said. This is what it
+        /// starts with; from then on the coordinator keeps it to its share as the settings change.
         /// </summary>
-        private static void AddBandwidthLimit(List<string> arguments)
+        private static void AddBandwidthLimit(List<string> arguments, string remote)
         {
             try
             {
-                var limit = Bandwidth.ArgumentFor(AppSettings.Load());
+                var settings = AppSettings.Load();
+
+                // In the form this location takes: none for a disk in this computer, upload and
+                // download apart for cloud storage.
+                var limit = Bandwidth.StartingArgument(settings, RemoteKinds.ForLocation(remote));
                 if (!string.IsNullOrWhiteSpace(limit))
                 {
                     arguments.Add("--bwlimit");
                     arguments.Add(limit);
+                }
+
+                // Bigger pieces for large uploads through an open folder too, when asked for.
+                if (settings.FasterLargeUploads)
+                {
+                    arguments.AddRange(new[] { "--drive-chunk-size", "64M", "--onedrive-chunk-size", "50M", "--dropbox-chunk-size", "128M" });
                 }
             }
             catch (Exception ex)
@@ -523,6 +536,10 @@ namespace DriveSync.WPF.Services
             CancellationToken cancellationToken)
         {
             live.Control.AddArguments(arguments);
+
+            // A share or an opened folder of a location with a one-letter name would be of the drive
+            // of that letter, which rclone reads it as; never started.
+            RcloneGuard.CheckArguments(arguments);
 
             var startInfo = new ProcessStartInfo
             {
@@ -581,6 +598,10 @@ namespace DriveSync.WPF.Services
             {
                 ready.TrySetResult(false);
 
+                // What it held of the speed limit goes back to the rest.
+                live.Bandwidth?.Dispose();
+                live.Bandwidth = null;
+
                 bool removed;
                 lock (Gate)
                 {
@@ -598,10 +619,15 @@ namespace DriveSync.WPF.Services
                 }
             };
 
-            Log.Information("Starting {Kind} for {Remote}: rclone {Arguments}", live.Kind, live.Remote, string.Join(" ", arguments));
+            Log.Information("Starting {Kind} for {Remote}: rclone {Arguments}", live.Kind, live.Remote, CommandLog.Of(arguments));
 
             process.Start();
             live.Process = process;
+
+            // Held to its share of the limit while it moves files, and to the settings as they change.
+            live.Bandwidth = BandwidthCoordinator.Join(
+                live.Control, live.Kind == LiveKind.Folder ? "open folder" : "share", use: RemoteKinds.ForLocation(live.Remote));
+
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
@@ -666,6 +692,18 @@ namespace DriveSync.WPF.Services
                 Live.Add(live);
             }
 
+            // Ended between answering and being added: its "ended" notice found nothing to take
+            // out, and it would have stayed listed as open for good.
+            if (process.HasExited)
+            {
+                lock (Gate)
+                {
+                    Live.Remove(live);
+                }
+
+                throw new RcloneEndedException(LastWords(live));
+            }
+
             // Noted, so it is opened again the next time DriveSync starts.
             Remember(live);
 
@@ -724,7 +762,7 @@ namespace DriveSync.WPF.Services
                     return;
                 }
 
-                var temporary = RememberedFile + ".tmp";
+                var temporary = RememberedFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
                 File.WriteAllText(temporary, JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporary, RememberedFile, overwrite: true);
             }

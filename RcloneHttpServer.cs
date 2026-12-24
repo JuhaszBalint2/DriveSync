@@ -44,7 +44,22 @@ namespace DriveSync.WPF.Services
             _logger = logger;
         }
 
-        public bool IsRunning => _process != null && !_process.HasExited;
+        public bool IsRunning
+        {
+            get
+            {
+                // Read once: Dispose can clear or dispose the process at any moment.
+                var process = _process;
+                try
+                {
+                    return process != null && !process.HasExited;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            }
+        }
 
         /// <summary>
         /// Starts the server if needed and returns an authenticated loopback URL for a
@@ -114,13 +129,18 @@ namespace DriveSync.WPF.Services
                     StandardErrorEncoding = Encoding.UTF8
                 };
 
-                foreach (var argument in new[]
+                var serveArguments = new[]
                 {
                     "serve", "http", _remote + ":",
                     "--addr", "127.0.0.1:" + _port,
                     "--baseurl", "/" + _pathToken,
                     "--read-only"
-                })
+                };
+
+                // A location with a one-letter name would be served as the drive of that letter.
+                RcloneGuard.CheckArguments(serveArguments);
+
+                foreach (var argument in serveArguments)
                 {
                     process.StartInfo.ArgumentList.Add(argument);
                 }

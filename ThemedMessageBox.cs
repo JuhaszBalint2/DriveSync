@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -193,9 +194,55 @@ namespace DriveSync.WPF.Views
             mainBorder.Child = contentGrid;
             messageWindow.Content = mainBorder;
 
+            // Kept in front of the window it is about. WPF does not do that by itself: a dialog
+            // given no owner is a window of its own, so going back to the application, whose
+            // windows are locked while it is open, could leave it behind them, and the
+            // application then seemed to have stopped answering.
+            var owner = WindowToStayInFrontOf(messageWindow);
+            if (owner != null)
+            {
+                messageWindow.Owner = owner;
+                messageWindow.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            }
+
             messageWindow.ShowDialog();
 
             return result;
+        }
+
+        /// <summary>
+        /// The application's window in front, or else its main window: only one that is on
+        /// screen, since a window owned by one put away beside the clock or minimised would be
+        /// hidden with it. Null when there is none, and the message then opens on its own.
+        /// </summary>
+        private static Window? WindowToStayInFrontOf(Window message)
+        {
+            try
+            {
+                var application = Application.Current;
+                if (application == null || !application.Dispatcher.CheckAccess())
+                {
+                    return null;
+                }
+
+                static bool OnScreen(Window window) =>
+                    window.IsLoaded && window.IsVisible && window.WindowState != WindowState.Minimized;
+
+                foreach (var window in application.Windows.OfType<Window>())
+                {
+                    if (!ReferenceEquals(window, message) && window.IsActive && OnScreen(window))
+                    {
+                        return window;
+                    }
+                }
+
+                var main = application.MainWindow;
+                return main != null && !ReferenceEquals(main, message) && OnScreen(main) ? main : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>

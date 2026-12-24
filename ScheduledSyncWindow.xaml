@@ -662,27 +662,75 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- SYNC MODE -->
+                    <!-- WHAT IT DOES, AND HOW IT SYNCS. A check compares the two places on its
+                         schedule and changes nothing; its sync mode does not apply. -->
                     <StackPanel Grid.Row="1" Margin="0,13,0,0">
-                        <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncMode]}" 
-                   Style="{DynamicResource BodyTextStyle}"
-                   FontSize="12"/>
-                        <ComboBox ItemsSource="{Binding AvailableSyncModes}"
-                  SelectedItem="{Binding SelectedSyncMode}"
-                  Height="32" 
-                  Width="190"
-                  Margin="0,3,0,0"
-                  HorizontalAlignment="Left"
-                  Style="{StaticResource CenteredComboBoxStyle}">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Value, Converter={StaticResource LocalizationConverter}}"
-                               FontSize="12"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"/>
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
+                        <StackPanel Orientation="Horizontal">
+                            <StackPanel Margin="0,0,20,0">
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleDoes]}"
+                                           Style="{DynamicResource BodyTextStyle}"
+                                           FontSize="12"/>
+                                <ComboBox x:Name="ScheduleTaskCombo"
+                                          Height="32"
+                                          Width="340"
+                                          Margin="0,3,0,0"
+                                          HorizontalAlignment="Left"
+                                          SelectedIndex="0"
+                                          SelectionChanged="ScheduleTaskCombo_SelectionChanged"
+                                          Style="{StaticResource CenteredComboBoxStyle}">
+                                    <ComboBoxItem Tag="sync" FontSize="12" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleDoesSync]}"/>
+                                    <ComboBoxItem Tag="checkComplete" FontSize="12" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleDoesCheckComplete]}"/>
+                                    <ComboBoxItem Tag="checkMatch" FontSize="12" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleDoesCheckMatch]}"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel x:Name="SyncModePanel">
+                                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SyncMode]}"
+                                           Style="{DynamicResource BodyTextStyle}"
+                                           FontSize="12"/>
+                                <ComboBox ItemsSource="{Binding AvailableSyncModes}"
+                                          SelectedItem="{Binding SelectedSyncMode}"
+                                          Height="32"
+                                          Width="190"
+                                          Margin="0,3,0,0"
+                                          HorizontalAlignment="Left"
+                                          Style="{StaticResource CenteredComboBoxStyle}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Value, Converter={StaticResource LocalizationConverter}}"
+                                                       FontSize="12"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock x:Name="CheckHintText"
+                                   Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ScheduleCheckHint]}"
+                                   Visibility="Collapsed"
+                                   TextWrapping="Wrap"
+                                   FontSize="11"
+                                   Margin="0,6,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                        <!-- rsync for this schedule, where it can reach both places; an rsync server
+                             always needs it. Checked when the schedule is saved. -->
+                        <CheckBox x:Name="UseRsyncCheckBox"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncUseChoice]}"
+                                  ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncUseHint]}"
+                                  FontSize="12"
+                                  Margin="0,10,0,0"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
+                        <!-- With rsync each run a whole snapshot; with rclone, for a copy, a full
+                             copy now and then and the changes since it in between. -->
+                        <CheckBox x:Name="SnapshotsCheckBox"
+                                  Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DatedFoldersChoice]}"
+                                  ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DatedFoldersScheduleHint]}"
+                                  FontSize="12"
+                                  Margin="0,6,0,0"
+                                  Style="{StaticResource ThemedCheckBoxStyle}"/>
                     </StackPanel>
 
                     <!-- SCHEDULE OPTIONS -->
@@ -1255,6 +1303,15 @@
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
+                    </Border>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- BEFORE AND AFTER: waking a NAS, a command either side, sleep or shut down. -->
+            <TabItem Header="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[HooksTab]}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Border Style="{StaticResource SectionCardStyle}" Margin="7">
+                        <views:JobHooksPanel x:Name="HooksPanel"/>
                     </Border>
                 </ScrollViewer>
             </TabItem>

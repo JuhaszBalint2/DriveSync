@@ -40,6 +40,9 @@ namespace DriveSync.WPF.ViewModels
 
         public bool IsRunning { get; private set; }
 
+        /// <summary>A check of two places rather than a sync.</summary>
+        public bool IsCheck { get; private set; }
+
         [ObservableProperty]
         private bool isEnabled;
 
@@ -73,11 +76,35 @@ namespace DriveSync.WPF.ViewModels
                                  && result != ResultNeverRun;
 
             // A run that chose not to sync ends without an error too, and is not a success.
-            if (result == ResultSuccess &&
+            var skipped = result == ResultSuccess &&
                 DriveSync.WPF.Services.ScheduleRecords.LastRunWasSkipped(
-                    DriveSync.WPF.Services.ScheduleRecords.Read(task.Name), SafeLastRun(task)))
+                    DriveSync.WPF.Services.ScheduleRecords.Read(task.Name), SafeLastRun(task));
+
+            if (skipped)
             {
                 item.LastResultText = LocalizationManager.Instance["TaskResultSkippedMetered"];
+            }
+
+            // A check says what it found in words, not as a failure code: finding differences is
+            // its job, and the number is in its record.
+            if (DriveSync.WPF.Services.ScheduledRun.IsCheckSchedule(task))
+            {
+                item.IsCheck = true;
+                var record = DriveSync.WPF.Services.ScheduleRecords.Read(task.Name);
+
+                if (result == DriveSync.WPF.Services.ScheduledRun.CheckMatched && !skipped)
+                {
+                    item.LastResultText = LocalizationManager.Instance["CheckResultMatched"];
+                }
+                else if (result == DriveSync.WPF.Services.ScheduledRun.CheckFoundDifferences)
+                {
+                    item.LastResultText = string.Format(
+                        LocalizationManager.Instance["CheckResultDifferences"], record?.LastCheckProblems ?? 0);
+                }
+                else if (result == DriveSync.WPF.Services.ScheduledRun.CheckCouldNotCompare)
+                {
+                    item.LastResultText = LocalizationManager.Instance["CheckResultCouldNotCompare"];
+                }
             }
 
             return item;

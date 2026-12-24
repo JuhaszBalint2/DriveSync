@@ -202,9 +202,23 @@ namespace DriveSync.WPF.Views
         /// <summary>Pre-fills the form with what the remote is set to today.</summary>
         private async Task LoadExistingAsync()
         {
+            var read = false;
             try
             {
                 _existingSettings = await _rcloneService.GetRemoteConfig(_editingRemote!, CancellationToken.None);
+                read = true;
+
+                // The folder inside the location this one wraps, "Encrypted" in "Gdrive:Encrypted",
+                // shown in its own box. The box used to start on the default folder instead, and
+                // saving without touching it pointed the location somewhere else.
+                if (_existingSettings.TryGetValue("remote", out var wrapped) &&
+                    !RemoteDefinitions.IsLocalFolder("alias", _existingSettings))
+                {
+                    var colon = (wrapped ?? string.Empty).IndexOf(':');
+                    _existingSettings[RemoteDefinitions.PathFieldKey] = colon >= 0
+                        ? wrapped!.Substring(colon + 1).Trim('/')
+                        : string.Empty;
+                }
             }
             catch (Exception ex)
             {
@@ -212,6 +226,14 @@ namespace DriveSync.WPF.Views
             }
 
             BuildForm();
+
+            // Not saved over settings that could not be read: the form would hold defaults, and
+            // saving them would change what the location is, how an encrypted one scrambles its
+            // names among them, without anyone having touched it.
+            if (!read)
+            {
+                CreateButton.IsEnabled = false;
+            }
         }
 
         /// <summary>Name of the remote once it has been created.</summary>
@@ -407,8 +429,11 @@ namespace DriveSync.WPF.Views
                     {
                         combo.SelectedItem = storedRemote;
                     }
-                    else if (combo.Items.Count > 0)
+                    else if (combo.Items.Count > 0 && _editingRemote == null)
                     {
+                        // Only for a new location. One being changed whose location underneath has
+                        // gone is left with nothing chosen, so it is chosen on purpose rather than
+                        // pointed at whatever happens to be first in the list.
                         combo.SelectedIndex = 0;
                     }
 
@@ -703,6 +728,10 @@ namespace DriveSync.WPF.Views
                 "webdav" => "WebDAV",
                 "crypt" => "Encrypted",
                 "combine" => "AllStorage",
+                "union" => "Pool",
+                "compress" => "Compressed",
+                "chunker" => "Chunked",
+                "hasher" => "WithChecksums",
                 "alias" => "Shortcut",
                 _ => char.ToUpperInvariant(type[0]) + type.Substring(1)
             };
@@ -740,7 +769,9 @@ namespace DriveSync.WPF.Views
                 Grid grid => FolderIn(grid),
                 StackPanel panel => string.Join(" ", panel.Children.OfType<CheckBox>()
                     .Where(c => c.IsChecked.GetValueOrDefault())
-                    .Select(c => FormatUpstream(c.Tag as string ?? string.Empty))),
+                    .Select(c => field.PlainRemoteList
+                        ? FormatPlainUpstream(c.Tag as string ?? string.Empty)
+                        : FormatUpstream(c.Tag as string ?? string.Empty))),
                 _ => string.Empty
             };
         }
@@ -756,6 +787,24 @@ namespace DriveSync.WPF.Views
             var text = grid.Children.OfType<TextBox>().FirstOrDefault()?.Text?.Trim() ?? string.Empty;
 
             return text.Length > 3 ? text.TrimEnd('\\', '/') : text;
+        }
+
+        /// <summary>
+        /// One entry of a union's list: the location's root, written as rclone reads it, quoted
+        /// when its name has a space. A path stored with an entry already is kept as it was.
+        /// </summary>
+        private string FormatPlainUpstream(string remote)
+        {
+            if (string.IsNullOrEmpty(remote))
+            {
+                return string.Empty;
+            }
+
+            var entry = CombineMembers.Split(StoredValue("upstreams"))
+                .FirstOrDefault(e => string.Equals(CombineMembers.TargetOf(e), remote, StringComparison.OrdinalIgnoreCase))
+                ?? remote + ":";
+
+            return entry.Contains(' ') ? "\"" + entry + "\"" : entry;
         }
 
         /// <summary>
@@ -809,6 +858,17 @@ namespace DriveSync.WPF.Views
             if (!IsUsableName(name))
             {
                 ErrorMessage = LocalizationManager.Instance["RemoteNameInvalid"];
+                return;
+            }
+
+            // "f" would be read by rclone as drive F: of this computer, and everything done to
+            // the new location would be done to that drive instead.
+            if (_editingRemote == null && DriveSync.WPF.Services.RcloneGuard.IsDriveLetterName(name))
+            {
+                ErrorMessage = string.Format(
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    LocalizationManager.Instance["RemoteNameDriveLetter"],
+                    name.ToUpperInvariant());
                 return;
             }
 
@@ -869,6 +929,22 @@ namespace DriveSync.WPF.Views
             foreach (var fixedOption in definition.FixedOptions)
             {
                 options[fixedOption.Key] = fixedOption.Value;
+            }
+
+            // A new password for an existing encrypted location does not re-encrypt anything: what
+            // is stored there was encrypted with the old one and can no longer be read with the new.
+            if (_editingRemote != null &&
+                string.Equals(definition.Type, "crypt", StringComparison.OrdinalIgnoreCase) &&
+                (options.ContainsKey("password") || options.ContainsKey("password2") ||
+                 (options.TryGetValue("filename_encryption", out var naming) &&
+                  !string.Equals(naming, StoredValue("filename_encryption").Length == 0 ? "standard" : StoredValue("filename_encryption"), StringComparison.OrdinalIgnoreCase))) &&
+                !TypedConfirmation.Ask(
+                    string.Format(LocalizationManager.Instance["CryptPasswordChangeTitle"], _editingRemote),
+                    LocalizationManager.Instance["CryptPasswordChangeExplain"],
+                    _editingRemote,
+                    LocalizationManager.Instance["CryptPasswordChangeAccept"]))
+            {
+                return;
             }
 
             CreateButton.IsEnabled = false;

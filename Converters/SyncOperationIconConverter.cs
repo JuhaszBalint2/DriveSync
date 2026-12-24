@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows.Data;
 using System.Text.Json;
 using FontAwesome.Sharp;
+using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.Localization;
 
 namespace DriveSync.WPF.Converters
@@ -11,6 +12,29 @@ namespace DriveSync.WPF.Converters
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
+            // A file being worked on: its mark comes from the kind of work, never from words in
+            // the file's name, which used to make "Deleted scenes.mp4" look like a deletion.
+            if (value is string line &&
+                ProgressLine.TryRead(line, out var kind, out var operationText, out _, out _))
+            {
+                switch (kind)
+                {
+                    case ProgressLine.Copy: return IconChar.Copy;
+                    case ProgressLine.Move: return IconChar.FileImport;
+                    case ProgressLine.Delete: return IconChar.TrashAlt;
+                    case ProgressLine.Skip: return IconChar.Ban;
+                    case ProgressLine.Check: return IconChar.Search;
+                }
+
+                // Without a kind, by the words of the operation alone.
+                var words = operationText.ToUpperInvariant();
+                if (words.Contains("COPY") || words.Contains("MÁSOLÁS")) return IconChar.Copy;
+                if (words.Contains("DELET") || words.Contains("TÖRLÉS")) return IconChar.TrashAlt;
+                if (words.Contains("SKIP") || words.Contains("KIHAGYÁS")) return IconChar.Ban;
+                if (words.Contains("MOV") || words.Contains("ÁTHELYEZÉS")) return IconChar.FileImport;
+                return IconChar.QuestionCircle;
+            }
+
             if (value is string jsonString)
             {
                 // Special handling for scanning text

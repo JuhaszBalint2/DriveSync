@@ -91,12 +91,12 @@ namespace DriveSync.WPF.Services
 
                 if (!_icon.IsShown)
                 {
-                    // Windows refused it, which happens while the notification area is
-                    // restarting. Better to behave as though the setting were off than to let
-                    // the window be closed to somewhere the user cannot get it back from.
-                    _logger?.LogWarning("Windows would not take the notification area icon");
-                    _icon.Dispose();
-                    _icon = null;
+                    // Windows refused it, which happens at sign-in before the notification area
+                    // is ready and while Explorer is restarting. It is kept, and appears once
+                    // Windows says the notification area is there; until then the window acts
+                    // as though the setting were off, so it is never closed to somewhere the
+                    // user cannot get it back from.
+                    _logger?.LogWarning("Windows would not take the notification area icon yet");
                 }
             }
             catch (Exception ex)
@@ -146,7 +146,7 @@ namespace DriveSync.WPF.Services
 
         private void OnWindowStateChanged(object? sender, EventArgs e)
         {
-            if (_icon != null && _window.WindowState == WindowState.Minimized)
+            if (_icon?.IsShown == true && _window.WindowState == WindowState.Minimized)
             {
                 // Out of the task bar as well, which is what was asked for: a window minimised
                 // to the tray that is also still in the task bar is in two places at once.
@@ -156,7 +156,8 @@ namespace DriveSync.WPF.Services
 
         private void OnWindowClosing(object? sender, CancelEventArgs e)
         {
-            if (_icon == null || _closingForGood)
+            // Only while the icon is really there to come back through.
+            if (_icon?.IsShown != true || _closingForGood)
             {
                 return;
             }

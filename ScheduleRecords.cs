@@ -19,6 +19,57 @@ namespace DriveSync.WPF.Services
         public DateTime? LastSkippedUtc { get; set; }
 
         public string? SkipReason { get; set; }
+
+        /// <summary>When a check schedule last ran, how many files did not match, and whether it compared at all.</summary>
+        public DateTime? LastCheckUtc { get; set; }
+
+        public int LastCheckProblems { get; set; }
+
+        public bool LastCheckCompared { get; set; }
+    }
+
+    /// <summary>
+    /// What a check found, file by file, from the list rclone writes: "* path" differs, "+ path"
+    /// is missing at the destination, "- path" is only at the destination, "! path" could not be
+    /// read, "= path" matches.
+    /// </summary>
+    public sealed class CheckFindings
+    {
+        public List<string> Differ { get; } = new();
+
+        public List<string> MissingAtTarget { get; } = new();
+
+        /// <summary>Counted only by a check that both places match: a copy leaves such files on purpose.</summary>
+        public List<string> OnlyAtTarget { get; } = new();
+
+        public List<string> Unreadable { get; } = new();
+
+        public int Total => Differ.Count + MissingAtTarget.Count + OnlyAtTarget.Count + Unreadable.Count;
+
+        public static CheckFindings From(IEnumerable<string> lines, bool oneWay)
+        {
+            var findings = new CheckFindings();
+
+            foreach (var line in lines ?? Array.Empty<string>())
+            {
+                if (line == null || line.Length < 3 || line[1] != ' ')
+                {
+                    continue;
+                }
+
+                var path = line.Substring(2).TrimEnd('\r');
+
+                switch (line[0])
+                {
+                    case '*': findings.Differ.Add(path); break;
+                    case '+': findings.MissingAtTarget.Add(path); break;
+                    case '-' when !oneWay: findings.OnlyAtTarget.Add(path); break;
+                    case '!': findings.Unreadable.Add(path); break;
+                }
+            }
+
+            return findings;
+        }
     }
 
     /// <summary>
@@ -68,6 +119,14 @@ namespace DriveSync.WPF.Services
         public static void NoteSuccess(string taskName) =>
             Update(taskName, record => record.LastSuccessUtc = DateTime.UtcNow);
 
+        public static void NoteCheck(string taskName, int problems, bool compared) =>
+            Update(taskName, record =>
+            {
+                record.LastCheckUtc = DateTime.UtcNow;
+                record.LastCheckProblems = problems;
+                record.LastCheckCompared = compared;
+            });
+
         public static void NoteSkipped(string taskName, string reason) =>
             Update(taskName, record =>
             {
@@ -97,7 +156,7 @@ namespace DriveSync.WPF.Services
 
             try
             {
-                gate = new Mutex(false, MutexName);
+                gate = SharedNames.Mutex(MutexName);
 
                 try
                 {
@@ -122,7 +181,7 @@ namespace DriveSync.WPF.Services
 
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
 
-                var temporary = FilePath + ".tmp";
+                var temporary = FilePath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
                 File.WriteAllText(temporary, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporary, FilePath, overwrite: true);
             }
@@ -267,7 +326,9 @@ namespace DriveSync.WPF.Services
         {
             // Only schedules that sync. A helper task sharing the name, such as an older
             // version's wake-up task, has no backup to fall behind on.
-            if (!task.Enabled || !task.Definition.Settings.Enabled || !ScheduledRun.IsSyncSchedule(task))
+            // Nor checks: a check that has not run leaves no backup behind.
+            if (!task.Enabled || !task.Definition.Settings.Enabled || !ScheduledRun.IsSyncSchedule(task) ||
+                ScheduledRun.IsCheckSchedule(task))
             {
                 return null;
             }

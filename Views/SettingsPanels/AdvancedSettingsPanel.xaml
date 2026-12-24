@@ -245,5 +245,145 @@
                            Margin="0,16,0,0"/>
             </StackPanel>
         </Border>
+
+        <!-- More of what rclone can do, each off until chosen. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MoreRcloneOptions]}"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,16"/>
+
+                <CheckBox x:Name="PreserveMetadataCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PreserveMetadata]}"
+                          Margin="0,0,0,2"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PreserveMetadataHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="NeverChangeExistingCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NeverChangeExisting]}"
+                          Margin="0,0,0,2"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[NeverChangeExistingHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="FixNameCaseCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FixNameCase]}"
+                          Margin="0,0,0,2"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FixNameCaseHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="24,0,0,12"/>
+
+                <CheckBox x:Name="ServerSideAcrossCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ServerSideAcrossAccounts]}"
+                          Margin="0,0,0,2"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[ServerSideAcrossAccountsHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="24,0,0,12"/>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LinkHandling]}"
+                           Style="{DynamicResource BodyTextStyle}" Margin="0,4,0,6"/>
+                <ComboBox x:Name="LinkHandlingCombo" Width="320" Height="30" HorizontalAlignment="Left" Style="{StaticResource CenteredComboBoxStyle}">
+                    <ComboBoxItem Tag="" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LinkHandlingDefault]}"/>
+                    <ComboBoxItem Tag="skip" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LinkHandlingSkip]}"/>
+                    <ComboBoxItem Tag="follow" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LinkHandlingFollow]}"/>
+                    <ComboBoxItem Tag="keep" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LinkHandlingKeep]}"/>
+                </ComboBox>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[LinkHandlingHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferOrder]}"
+                           Style="{DynamicResource BodyTextStyle}" Margin="0,4,0,6"/>
+                <ComboBox x:Name="TransferOrderCombo" Width="320" Height="30" HorizontalAlignment="Left" Style="{StaticResource CenteredComboBoxStyle}">
+                    <ComboBoxItem Tag="" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferOrderDefault]}"/>
+                    <ComboBoxItem Tag="smallest" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferOrderSmallest]}"/>
+                    <ComboBoxItem Tag="largest" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferOrderLargest]}"/>
+                    <ComboBoxItem Tag="newest" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferOrderNewest]}"/>
+                    <ComboBoxItem Tag="oldest" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[TransferOrderOldest]}"/>
+                </ComboBox>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MinFileSize]}"
+                           Style="{DynamicResource BodyTextStyle}" Margin="0,16,0,6"/>
+                <ComboBox x:Name="MinFileSizeCombo" Width="320" Height="30" HorizontalAlignment="Left" Style="{StaticResource CenteredComboBoxStyle}"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[MinFileSizeHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[GoogleDocsAs]}"
+                           Style="{DynamicResource BodyTextStyle}" Margin="0,4,0,6"/>
+                <ComboBox x:Name="GoogleDocsCombo" Width="320" Height="30" HorizontalAlignment="Left" Style="{StaticResource CenteredComboBoxStyle}">
+                    <ComboBoxItem Tag="" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[GoogleDocsDefault]}"/>
+                    <ComboBoxItem Tag="office" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[GoogleDocsOffice]}"/>
+                    <ComboBoxItem Tag="open" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[GoogleDocsOpen]}"/>
+                    <ComboBoxItem Tag="pdf" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[GoogleDocsPdf]}"/>
+                    <ComboBoxItem Tag="skip" Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[GoogleDocsSkip]}"/>
+                </ComboBox>
+                <CheckBox x:Name="SkipShortcutsCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SkipDriveShortcuts]}"
+                          Margin="0,12,0,0"/>
+
+                <!-- Copies kept as dated folders: how often a new full copy starts. -->
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DatedFullEvery]}"
+                           Style="{DynamicResource BodyTextStyle}" Margin="0,16,0,6"/>
+                <ComboBox x:Name="DatedFullEveryCombo" Width="320" Height="30" HorizontalAlignment="Left" Style="{StaticResource CenteredComboBoxStyle}"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[DatedFullEveryHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- rsync: where it comes from and how it runs. Which syncs use it is chosen with each sync. -->
+        <Border Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="24"
+                Margin="0,24,0,0">
+            <StackPanel>
+                <TextBlock Text="rsync"
+                           Style="{DynamicResource SubheadingStyle}"
+                           Margin="0,0,0,8"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncSectionLede]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <TextBlock x:Name="RsyncStatusText"
+                               Style="{DynamicResource BodyTextStyle}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               MaxWidth="420"/>
+                    <Button x:Name="InstallRsyncButton"
+                            Style="{DynamicResource QuietButtonStyle}"
+                            Padding="12,6"
+                            Margin="12,0,0,0"
+                            Click="InstallRsync_Click"/>
+                </StackPanel>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncOwnPath]}"
+                           Style="{DynamicResource BodyTextStyle}" Margin="0,0,0,6"/>
+                <TextBox x:Name="RsyncPathBox"
+                        
+                         Height="30"
+                         Width="420"
+                         HorizontalAlignment="Left"
+                         VerticalContentAlignment="Center"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncOwnPathHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+
+                <CheckBox x:Name="RsyncCompressCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncCompress]}"
+                          Margin="0,0,0,8"/>
+                <CheckBox x:Name="RsyncResumeCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncResume]}"
+                          Margin="0,0,0,8"/>
+                <CheckBox x:Name="RsyncHardLinksCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncHardLinks]}"
+                          Margin="0,0,0,8"/>
+                <CheckBox x:Name="RsyncPermissionsCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncPermissions]}"
+                          Margin="0,0,0,2"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncPermissionsHint]}"
+                           Style="{DynamicResource MutedTextStyle}" TextWrapping="Wrap" Margin="24,0,0,0"/>
+            </StackPanel>
+        </Border>
     </StackPanel>
 </UserControl>

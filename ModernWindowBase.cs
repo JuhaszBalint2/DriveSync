@@ -9,7 +9,11 @@ using DriveSync.WPF.Localization;
 
 namespace DriveSync.WPF.Views
 {
-    public class ModernWindowBase : Window
+    /// <summary>
+    /// Every window of DriveSync's: Windows 11's Fluent window, with Mica behind it and the
+    /// system's own title bar behaviour, as a WinUI 3 app has. See Themes/WindowChrome.xaml.
+    /// </summary>
+    public class ModernWindowBase : Wpf.Ui.Controls.FluentWindow
     {
         public static RoutedCommand DragMoveCommand { get; } = new RoutedCommand();
         public static RoutedCommand MinimizeCommand { get; } = new RoutedCommand();
@@ -43,7 +47,7 @@ namespace DriveSync.WPF.Views
         {
             base.OnApplyTemplate();
 
-            if (GetTemplateChild("HomeButton") is Button home)
+            if (GetTemplateChild("HomeButton") is FrameworkElement home)
             {
                 home.Visibility = ShowsHomeButton ? Visibility.Visible : Visibility.Collapsed;
                 home.ToolTip = LocalizationManager.Instance["BackToMainScreen"];

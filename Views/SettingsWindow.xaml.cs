@@ -126,18 +126,15 @@ namespace DriveSync.WPF.Views
             var listBoxItem = SettingsNavigation.SelectedItem as ListBoxItem;
             if (listBoxItem == null) return;
 
-            // Find the text content in the Grid's TextBlock
-            var textBlock = listBoxItem.Content as TextBlock;
-            string selectedText = textBlock?.Text ?? string.Empty;
-
-            // Determine localization key based on the selected panel
-            string localizationKey = selectedText switch
+            // By the page's place in the list, as the page itself is chosen below. Matched against
+            // the shown text, it missed after the language changed with the window open.
+            string localizationKey = SettingsNavigation.SelectedIndex switch
             {
-                var s when s == _localizationManager["PanelGeneral"] => "PanelGeneral",
-                var s when s == _localizationManager["PanelInterface"] => "PanelInterface",
-                var s when s == _localizationManager["PanelSync"] => "PanelSync",
-                var s when s == _localizationManager["PanelPerformance"] => "PanelPerformance",
-                var s when s == _localizationManager["PanelAdvanced"] => "PanelAdvanced",
+                0 => "PanelGeneral",
+                1 => "PanelInterface",
+                2 => "PanelSync",
+                3 => "PanelPerformance",
+                4 => "PanelAdvanced",
                 _ => "ApplicationSettings"
             };
 
@@ -204,8 +201,8 @@ namespace DriveSync.WPF.Views
                 _performancePanel.SaveSettings(_settings);
                 _advancedPanel.SaveSettings(_settings);
 
-                // Save to file
-                _settings.Save();
+                // Save to file, keeping what DriveSync noted for itself while the window was open.
+                _settings.SaveChosen();
 
                 // The setting only means something once Windows has been told.
                 DriveSync.WPF.Services.StartupRegistration.Apply(_settings.LaunchAtStartup, null);

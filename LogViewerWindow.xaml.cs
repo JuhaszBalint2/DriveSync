@@ -15,11 +15,11 @@ namespace DriveSync.WPF.Views
     /// <summary>One file in the list of what a sync did.</summary>
     public sealed class ChangeRow
     {
-        public ChangeRow(SyncChange change)
+        public ChangeRow(SyncChange change, bool preview = false)
         {
             Kind = change.Kind;
             Path = change.Path;
-            KindLabel = SyncChanges.Describe(change.Kind);
+            KindLabel = change.Label ?? SyncChanges.Describe(change.Kind, preview);
 
             // The folder is kept apart from the file's own name so the name can be the part
             // that stands out. Most of a long list is the same few folders repeated.
@@ -86,6 +86,12 @@ namespace DriveSync.WPF.Views
         private readonly bool _wasMove;
         private bool _showingLog;
 
+        // Set when this shows what a sync would do, before it runs.
+        private SyncPreview? _preview;
+        private string _previewDescription = string.Empty;
+        private string? _previewWarning;
+        private bool _previewCanSync;
+
         public LogViewerWindow(string log, DateTime timestamp, bool wasMove = false)
         {
             InitializeComponent();
@@ -97,24 +103,69 @@ namespace DriveSync.WPF.Views
             Loaded += Window_Loaded;
         }
 
+        /// <summary>
+        /// What a sync would do, before it runs, from a trial run that changed nothing: the same
+        /// list as afterwards, with "Sync now" to go ahead. Shown as a dialog, which says true
+        /// when the user chose to sync.
+        /// </summary>
+        /// <param name="description">Which places, and how, for the line at the bottom.</param>
+        /// <param name="warning">Something to read before going ahead, or null.</param>
+        /// <param name="canSync">False when going ahead would not do what the list shows.</param>
+        public static LogViewerWindow ForPreview(SyncPreview preview, string description, string? warning, bool canSync)
+        {
+            var window = new LogViewerWindow(preview?.Log ?? string.Empty, DateTime.Now)
+            {
+                _preview = preview,
+                _previewDescription = description ?? string.Empty,
+                _previewWarning = warning,
+                _previewCanSync = canSync
+            };
+
+            window.Title = LocalizationManager.Instance["PreviewTitle"];
+            return window;
+        }
+
+        private bool IsPreview => _preview != null;
+
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            Show(SyncChanges.Parse(_rawLog, _wasMove));
+            if (_preview != null)
+            {
+                // What could not be read is listed too: it is part of the answer.
+                var problems = _preview.Problems.Select(path =>
+                    new SyncChange(SyncChangeKind.KeptNewer, path, LocalizationManager.Instance["PreviewProblems"]));
+                Show(_preview.Changes.Concat(problems).ToList());
+
+                if (!string.IsNullOrWhiteSpace(_previewWarning))
+                {
+                    WarningText.Text = _previewWarning;
+                    WarningPanel.Visibility = Visibility.Visible;
+                }
+
+                SyncNowButton.Visibility = Visibility.Visible;
+                SyncNowButton.IsEnabled = _previewCanSync && _preview.Changes.Count > 0;
+            }
+            else
+            {
+                Show(SyncChanges.Parse(_rawLog, _wasMove));
+            }
 
             LogTextBlock.Text = string.IsNullOrWhiteSpace(_rawLog)
                 ? LocalizationManager.Instance["NoLogForSync"]
                 : _rawLog.Replace("\r\n", "\n").Trim();
 
-            TimestampText.Text = string.Format(
-                LocalizationManager.Instance["WhatChangedWhen"],
-                _timestamp.ToString("yyyy-MM-dd HH:mm:ss"));
+            TimestampText.Text = IsPreview
+                ? _previewDescription
+                : string.Format(
+                    LocalizationManager.Instance["WhatChangedWhen"],
+                    _timestamp.ToString("yyyy-MM-dd HH:mm:ss"));
 
             ShowView(showingLog: false);
         }
 
         private void Show(IReadOnlyList<SyncChange> changes)
         {
-            var rows = changes.Select(change => new ChangeRow(change)).ToList();
+            var rows = changes.Select(change => new ChangeRow(change, IsPreview)).ToList();
 
             // Grouped by what happened, in the order the kinds are declared, which runs from
             // what arrived to what was left alone.
@@ -122,16 +173,22 @@ namespace DriveSync.WPF.Views
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ChangeRow.KindLabel)));
             ChangeList.ItemsSource = view.View;
 
+            // Before a sync the counts are said to be of a trial run: "2 removed" alone reads as
+            // something already done.
+            var counts = SyncChanges.Summarise(changes.Where(c => c.Label == null || c.Kind != SyncChangeKind.KeptNewer).ToList());
             SummaryText.Text = rows.Count == 0
-                ? LocalizationManager.Instance["WhatChangedNothingShort"]
-                : SyncChanges.Summarise(changes);
+                ? LocalizationManager.Instance[IsPreview ? "PreviewNothingShort" : "WhatChangedNothingShort"]
+                : IsPreview ? string.Format(LocalizationManager.Instance["PreviewSummary"], counts) : counts;
 
             if (rows.Count == 0)
             {
                 // A run can legitimately change nothing, and a log can also be missing or hold
-                // nothing readable. Those are different things to be told.
+                // nothing readable. Those are different things to be told. Before a sync, a move
+                // done in one step lists no files, which is not the same as doing nothing.
                 NothingChangedText.Text = LocalizationManager.Instance[
-                    string.IsNullOrWhiteSpace(_rawLog) ? "NoLogForSync" : "WhatChangedNothing"];
+                    IsPreview
+                        ? (_preview!.WholeFolderMove ? "PreviewWholeFolderMove" : "PreviewNothing")
+                        : string.IsNullOrWhiteSpace(_rawLog) ? "NoLogForSync" : "WhatChangedNothing"];
                 NothingChangedText.Visibility = Visibility.Visible;
                 ChangeList.Visibility = Visibility.Collapsed;
             }
@@ -150,7 +207,7 @@ namespace DriveSync.WPF.Views
             LogScroller.Visibility = showingLog ? Visibility.Visible : Visibility.Collapsed;
 
             HeadingText.Text = LocalizationManager.Instance[
-                showingLog ? "SyncLogTitle" : "WhatChangedTitle"];
+                showingLog ? "SyncLogTitle" : IsPreview ? "PreviewTitle" : "WhatChangedTitle"];
             SummaryText.Visibility = showingLog ? Visibility.Collapsed : Visibility.Visible;
             ViewToggleButton.Content = LocalizationManager.Instance[
                 showingLog ? "WhatChangedShowList" : "WhatChangedShowLog"];
@@ -225,12 +282,19 @@ namespace DriveSync.WPF.Views
         {
             var lines = new List<string>
             {
-                LocalizationManager.Instance["WhatChangedTitle"],
-                string.Format(
-                    LocalizationManager.Instance["WhatChangedWhen"],
-                    _timestamp.ToString("yyyy-MM-dd HH:mm:ss")),
+                LocalizationManager.Instance[IsPreview ? "PreviewTitle" : "WhatChangedTitle"],
+                IsPreview
+                    ? _previewDescription
+                    : string.Format(
+                        LocalizationManager.Instance["WhatChangedWhen"],
+                        _timestamp.ToString("yyyy-MM-dd HH:mm:ss")),
                 string.Empty
             };
+
+            if (IsPreview && !string.IsNullOrWhiteSpace(_previewWarning))
+            {
+                lines.Insert(2, _previewWarning);
+            }
 
             var rows = ChangeList.ItemsSource?.OfType<ChangeRow>().ToList() ?? new List<ChangeRow>();
 
@@ -251,6 +315,20 @@ namespace DriveSync.WPF.Views
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
+            Close();
+        }
+
+        private void SyncNowButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                DialogResult = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Not opened as a dialog; nothing waits for the answer.
+            }
+
             Close();
         }
     }

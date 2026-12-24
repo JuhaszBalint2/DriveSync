@@ -61,6 +61,12 @@ namespace DriveSync.WPF.Services
 
         /// <summary>Localization keys matching <see cref="Choices"/> one for one.</summary>
         public string[] ChoiceLabelKeys { get; set; } = System.Array.Empty<string>();
+
+        /// <summary>
+        /// For <see cref="RemoteFieldKind.RemoteList"/>: the locations are written as "remote:"
+        /// entries, as a union takes them, rather than "folder=remote:" as a combined one does.
+        /// </summary>
+        public bool PlainRemoteList { get; set; }
     }
 
     public class RemoteTypeDefinition
@@ -422,6 +428,123 @@ namespace DriveSync.WPF.Services
                     {
                         Key = "upstreams", LabelKey = "FieldIncludeRemotes",
                         Kind = RemoteFieldKind.RemoteList, Required = true
+                    }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
+                // Several locations seen as one, their folders merged: drives pooled together, or a
+                // cloud account and a disk read as one. New files go where the policy says.
+                Type = "union",
+                LabelKey = "RemoteTypeUnion",
+                DescriptionKey = "RemoteTypeUnionDescription",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition
+                    {
+                        Key = "upstreams", LabelKey = "FieldUnionMembers",
+                        Kind = RemoteFieldKind.RemoteList, Required = true, PlainRemoteList = true
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = "create_policy", LabelKey = "FieldUnionCreate",
+                        Kind = RemoteFieldKind.Choice, DefaultValue = "epmfs",
+                        Choices = new[] { "epmfs", "mfs", "ff", "lus" },
+                        ChoiceLabelKeys = new[] { "UnionCreateExisting", "UnionCreateMostFree", "UnionCreateFirst", "UnionCreateLeastUsed" }
+                    }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
+                // Files kept compressed in another location, and read back as they were.
+                Type = "compress",
+                LabelKey = "RemoteTypeCompress",
+                DescriptionKey = "RemoteTypeCompressDescription",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition
+                    {
+                        Key = "remote", LabelKey = "FieldStoreInside",
+                        Kind = RemoteFieldKind.Remote, Required = true
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = PathFieldKey, LabelKey = "FieldFolder",
+                        Kind = RemoteFieldKind.Text, DefaultValue = "Compressed"
+                    },
+                    // Always written: a location saved without a level stored files uncompressed
+                    // with rclone 1.76, whatever its help says the default is.
+                    new RemoteFieldDefinition
+                    {
+                        Key = "level", LabelKey = "FieldCompressLevel",
+                        Kind = RemoteFieldKind.Choice, DefaultValue = "-1",
+                        Choices = new[] { "-1", "9", "1" },
+                        ChoiceLabelKeys = new[] { "CompressLevelDefault", "CompressLevelBest", "CompressLevelFast" }
+                    }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
+                // Large files kept in pieces in another location, for a provider with a limit on
+                // the size of one file, and read back whole.
+                Type = "chunker",
+                LabelKey = "RemoteTypeChunker",
+                DescriptionKey = "RemoteTypeChunkerDescription",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition
+                    {
+                        Key = "remote", LabelKey = "FieldStoreInside",
+                        Kind = RemoteFieldKind.Remote, Required = true
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = PathFieldKey, LabelKey = "FieldFolder", Kind = RemoteFieldKind.Text
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = "chunk_size", LabelKey = "FieldChunkSize",
+                        Kind = RemoteFieldKind.Choice, DefaultValue = "2G",
+                        Choices = new[] { "100M", "500M", "1G", "2G", "4G" },
+                        ChoiceLabelKeys = new[] { "ChunkSize100M", "ChunkSize500M", "ChunkSize1G", "ChunkSize2G", "ChunkSize4G" }
+                    }
+                }
+            },
+
+            new RemoteTypeDefinition
+            {
+                // Another location, with the checksums of its files remembered here, for one that
+                // keeps none of its own: checks and comparisons then need not read the files again.
+                Type = "hasher",
+                LabelKey = "RemoteTypeHasher",
+                DescriptionKey = "RemoteTypeHasherDescription",
+                Fields = new[]
+                {
+                    new RemoteFieldDefinition
+                    {
+                        Key = "remote", LabelKey = "FieldStoreInside",
+                        Kind = RemoteFieldKind.Remote, Required = true
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = PathFieldKey, LabelKey = "FieldFolder", Kind = RemoteFieldKind.Text
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = "hashes", LabelKey = "FieldHasherKinds",
+                        Kind = RemoteFieldKind.Choice, DefaultValue = "md5,sha1",
+                        Choices = new[] { "md5,sha1", "sha256", "md5", "sha1" },
+                        ChoiceLabelKeys = new[] { "HasherMd5Sha1", "HasherSha256", "HasherMd5", "HasherSha1" }
+                    },
+                    new RemoteFieldDefinition
+                    {
+                        Key = "max_age", LabelKey = "FieldHasherKeep",
+                        Kind = RemoteFieldKind.Choice, DefaultValue = "off",
+                        Choices = new[] { "off", "30d", "7d", "0" },
+                        ChoiceLabelKeys = new[] { "HasherKeepForever", "HasherKeep30", "HasherKeep7", "HasherKeepNever" }
                     }
                 }
             },

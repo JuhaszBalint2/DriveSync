@@ -19,6 +19,7 @@
     <Grid Margin="13">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -71,8 +72,33 @@
             </StackPanel>
         </DockPanel>
 
-        <!-- What changed -->
+        <!-- Before a sync: something to know before going ahead, such as the limit on
+             deletions stopping it. Hidden otherwise. -->
         <Border Grid.Row="1"
+                x:Name="WarningPanel"
+                Visibility="Collapsed"
+                Margin="0,0,0,10"
+                Padding="12,8"
+                CornerRadius="6"
+                BorderThickness="1"
+                BorderBrush="{DynamicResource WarningBrush}"
+                Background="{DynamicResource SurfaceBrush}">
+            <DockPanel>
+                <fas:IconBlock Icon="TriangleExclamation"
+                               DockPanel.Dock="Left"
+                               FontSize="14"
+                               Margin="0,1,10,0"
+                               VerticalAlignment="Top"
+                               Foreground="{DynamicResource WarningBrush}"/>
+                <TextBlock x:Name="WarningText"
+                           TextWrapping="Wrap"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- What changed -->
+        <Border Grid.Row="2"
                 x:Name="ChangesPanel"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderDefaultBrush}"
@@ -153,7 +179,7 @@
         </Border>
 
         <!-- The whole of what rclone wrote, for when the list is not enough -->
-        <ScrollViewer Grid.Row="1"
+        <ScrollViewer Grid.Row="2"
                      x:Name="LogScroller"
                      Visibility="Collapsed"
                      HorizontalScrollBarVisibility="Auto"
@@ -170,14 +196,9 @@
         </ScrollViewer>
 
         <!-- Footer -->
-        <DockPanel Grid.Row="2"
+        <DockPanel Grid.Row="3"
                    Margin="0,13,0,0"
-                   LastChildFill="False">
-            <TextBlock x:Name="TimestampText"
-                       DockPanel.Dock="Left"
-                       VerticalAlignment="Center"
-                       Style="{DynamicResource BodyTextStyle}"
-                       FontSize="12"/>
+                   LastChildFill="True">
             <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[Close]}"
                     Style="{DynamicResource ButtonBaseStyle}"
                     MinWidth="102"
@@ -187,6 +208,28 @@
                     IsCancel="True"
                     DockPanel.Dock="Right"
                     Click="CloseButton_Click"/>
+            <!-- Before a sync only: go ahead with what is listed. -->
+            <Button x:Name="SyncNowButton"
+                    Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PreviewSyncNow]}"
+                    Style="{DynamicResource PrimaryActionStyle}"
+                    MinWidth="102"
+                    Height="32"
+                    Padding="14,0"
+                    FontSize="13"
+                    VerticalContentAlignment="Center"
+                    HorizontalContentAlignment="Center"
+                    Margin="0,0,8,0"
+                    Visibility="Collapsed"
+                    DockPanel.Dock="Right"
+                    Click="SyncNowButton_Click"/>
+            <!-- When it ran, or before a sync, what would run: wrapped, since a description of
+                 two places can be long. -->
+            <TextBlock x:Name="TimestampText"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap"
+                       Margin="0,0,12,0"
+                       Style="{DynamicResource BodyTextStyle}"
+                       FontSize="12"/>
         </DockPanel>
     </Grid>
 </views:ModernWindowBase>

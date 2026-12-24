@@ -88,6 +88,12 @@
                         Padding="14,10"
                         Margin="0,0,8,0"
                         Click="RefreshButton_Click"/>
+                <!-- Servers that offer rsync modules directly, which only rsync can reach. -->
+                <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[RsyncServersButton]}"
+                        Style="{DynamicResource QuietButtonStyle}"
+                        Padding="14,10"
+                        Margin="0,0,8,0"
+                        Click="RsyncServersButton_Click"/>
                 <Button Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[AddStorage]}"
                         Style="{DynamicResource PrimaryActionStyle}"
                         Padding="16,10"

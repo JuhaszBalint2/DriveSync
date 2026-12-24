@@ -10,6 +10,12 @@
 		<RootNamespace>DriveSync.WPF</RootNamespace>
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 		<ApplicationIcon>DriveSync.ico</ApplicationIcon>
+
+		<!-- The one place the version is set: the installer is built with it as well. -->
+		<Version>2.2.0</Version>
+		<Product>DriveSync</Product>
+		<Company>Juhász Bálint József</Company>
+		<Copyright>© 2026 Juhász Bálint József</Copyright>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -26,8 +32,15 @@
 		<PackageReference Include="Serilog.Extensions.Hosting" Version="8.0.0" />
 		<PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
 		<PackageReference Include="TaskScheduler" Version="2.12.2" />
+		<!-- Windows 11's Fluent design for WPF, as WinUI 3 draws it: Mica, the title bar with
+		     snap layouts, and the controls. -->
+		<PackageReference Include="WPF-UI" Version="4.3.0" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<!-- Shown in the title bar of every window. -->
+		<Resource Include="DriveSync.ico" />
+	</ItemGroup>
 	<ItemGroup>
 		<Page Update="Styles\Colors.xaml">
 			<SubType>Designer</SubType>

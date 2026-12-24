@@ -73,9 +73,8 @@ namespace DriveSync.WPF
                     return DriveSync.Infrastructure.Services.SyncType.Backup;
             }
         }
-        // Start when the user signs in to Windows; carried out by a sign in task, since the
-        // application asks for administrator rights and Windows will not start such a
-        // program from its ordinary startup list.
+        // Start when the user signs in to Windows; carried out by a sign in task, which every
+        // installation from when the application asked for administrator rights already has.
         public bool LaunchAtStartup { get; set; } = false;
         public bool MinimizeToTray { get; set; } = false;
 
@@ -231,6 +230,115 @@ namespace DriveSync.WPF
 
         public string BandwidthTo { get; set; } = "19:00";
 
+        /// <summary>
+        /// Before a mirror deletes anything, a trial run lists what would go and asks. It lists both
+        /// places once more, which on a large cloud folder can take as long as the sync itself.
+        /// </summary>
+        public bool AskBeforeMirrorDeletes { get; set; } = true;
+
+        /// <summary>
+        /// Whether a mirror into this place asks first. Not when the question is switched off, and
+        /// not while replaced files are kept, since nothing it deletes is lost then; a destination
+        /// at a location's root keeps nothing, so it still asks there. The limit on deletions
+        /// stops a mirror that would delete too many either way.
+        /// </summary>
+        public bool MirrorNeedsQuestion(string? targetPath) =>
+            AskBeforeMirrorDeletes &&
+            !(BackupReplacedFiles && (targetPath ?? string.Empty).Trim().Trim('/').Length > 0);
+
+        /// <summary>
+        /// Large files are uploaded to Google Drive, OneDrive and Dropbox in bigger pieces: fewer
+        /// requests and faster uploads, for more memory, since each piece is held in memory while
+        /// it is sent, for each file sent at once.
+        /// </summary>
+        public bool FasterLargeUploads { get; set; } = false;
+
+        // ------------------------------------------------------------------ more of rclone
+
+        /// <summary>
+        /// File attributes, permissions and other metadata go along with the files, where both
+        /// places can keep them (--metadata).
+        /// </summary>
+        public bool PreserveMetadata { get; set; } = false;
+
+        /// <summary>
+        /// What happens to shortcuts and links on a disk in this computer (symbolic links and
+        /// junctions): "skip" leaves them out, "follow" copies what they point to, "keep" stores
+        /// the link itself. Empty for rclone's own way, which is to leave them out with a notice.
+        /// </summary>
+        public string LinkHandling { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The order files are sent in: "smallest", "largest", "newest", "oldest", or empty
+        /// for rclone's own (--order-by).
+        /// </summary>
+        public string TransferOrder { get; set; } = string.Empty;
+
+        /// <summary>
+        /// A file already at the destination is never changed: one that differs there is
+        /// reported, not overwritten (--immutable). For archives that must stay as written.
+        /// </summary>
+        public bool NeverChangeExisting { get; set; } = false;
+
+        /// <summary>Files smaller than this, in KB, are left out; 0 for no limit (--min-size).</summary>
+        public int MinFileSizeKb { get; set; } = 0;
+
+        /// <summary>
+        /// A file whose name differs at the destination only in upper and lower case is renamed
+        /// there to match the source (--fix-case).
+        /// </summary>
+        public bool FixNameCase { get; set; } = false;
+
+        /// <summary>
+        /// Copies between two accounts of the same provider are made by the provider itself,
+        /// without the data passing through this computer, where it allows that
+        /// (--server-side-across-configs).
+        /// </summary>
+        public bool ServerSideAcrossAccounts { get; set; } = false;
+
+        /// <summary>
+        /// How Google Docs, Sheets and Slides are copied out of Google Drive: "office" as Word,
+        /// Excel and PowerPoint files, "open" as OpenDocument files, "pdf", "skip" to leave them
+        /// out; empty for rclone's own, which is the Office formats.
+        /// </summary>
+        public string GoogleDocsAs { get; set; } = string.Empty;
+
+        /// <summary>Shortcuts in Google Drive are left out instead of followed (--drive-skip-shortcuts).</summary>
+        public bool SkipDriveShortcuts { get; set; } = false;
+
+        // ------------------------------------------------------------------ rsync
+
+        /// <summary>
+        /// An rsync.exe of the user's own; empty for the cwRsync DriveSync downloads and keeps in
+        /// its own folder.
+        /// </summary>
+        public string RsyncExecutablePath { get; set; } = string.Empty;
+
+        /// <summary>Data sent over the network by rsync is compressed on the way (-z).</summary>
+        public bool RsyncCompress { get; set; } = true;
+
+        /// <summary>
+        /// A file only partly sent when a run stops is kept aside and carried on from the next
+        /// time, instead of being sent again from the start (--partial-dir).
+        /// </summary>
+        public bool RsyncResumePartial { get; set; } = true;
+
+        /// <summary>Files that are hard links of one another stay so at the destination (-H).</summary>
+        public bool RsyncHardLinks { get; set; } = false;
+
+        /// <summary>
+        /// Permissions are kept on a server or NAS (-p). Never on a disk in this computer, where
+        /// they would come out as Windows permissions nobody chose.
+        /// </summary>
+        public bool RsyncPermissions { get; set; } = false;
+
+        /// <summary>
+        /// The limits are lifted while nobody is using the computer: after a few minutes without
+        /// keyboard or mouse, and no video playing. Off by default: a limit is often there for
+        /// the other people on the connection, who are not this computer's user.
+        /// </summary>
+        public bool BandwidthFullWhenAway { get; set; } = false;
+
         /// <summary>A limit in KiB/s for whenever the connection is metered, 0 for none.</summary>
         public int BandwidthMeteredKiB { get; set; } = 0;
 
@@ -289,6 +397,55 @@ namespace DriveSync.WPF
 
         /// <summary>When the user was last told about backups that have fallen behind, so it is at most daily.</summary>
         public DateTime LastStaleNoticeUtc { get; set; } = DateTime.MinValue;
+
+        /// <summary>
+        /// When the person last said no to lowering older tasks' rights, so it is asked at most
+        /// weekly. See <see cref="Services.TaskRights"/>.
+        /// </summary>
+        public DateTime TaskRightsDeclinedUtc { get; set; } = DateTime.MinValue;
+
+        /// <summary>A summary of the week's runs once a week, as a Windows notification.</summary>
+        public bool WeeklyReport { get; set; } = true;
+
+        /// <summary>The weekly report sent by the email and web address set up for alerts as well.</summary>
+        public bool WeeklyReportByAlert { get; set; } = false;
+
+        /// <summary>When the last weekly report went out; the next is due a week after.</summary>
+        public DateTime LastWeeklyReportUtc { get; set; } = DateTime.MinValue;
+
+        // ------------------------------------------------------------------ alerts when away
+
+        /// <summary>
+        /// When a run nobody started by hand is reported by email or to a web address: "" never,
+        /// "failures" when it fails, "always" after every one.
+        /// </summary>
+        public string AlertWhen { get; set; } = string.Empty;
+
+        /// <summary>Where alerts are mailed, several separated by commas; empty for no email.</summary>
+        public string AlertEmailTo { get; set; } = string.Empty;
+
+        public string AlertSmtpHost { get; set; } = string.Empty;
+        public int AlertSmtpPort { get; set; } = 587;
+        public bool AlertSmtpSsl { get; set; } = true;
+        public string AlertSmtpUser { get; set; } = string.Empty;
+
+        /// <summary>The mail password, encrypted for this Windows account; read it through <see cref="Services.Alerts"/>.</summary>
+        public string AlertSmtpPasswordProtected { get; set; } = string.Empty;
+
+        /// <summary>The sender's address; empty for the user name.</summary>
+        public string AlertSmtpFrom { get; set; } = string.Empty;
+
+        /// <summary>A web address alerts are posted to: ntfy, Discord, Slack or any other; empty for none.</summary>
+        public string AlertWebhookUrl { get; set; } = string.Empty;
+
+        // ------------------------------------------------------------------ dated folders with rclone
+
+        /// <summary>
+        /// With "keep each run in a new dated folder" on a copy made with rclone: a new full copy
+        /// after this many days, changes since the last full copy in between. 0 never starts
+        /// another full copy.
+        /// </summary>
+        public int IncrementalFullEveryDays { get; set; } = 30;
 
         public string GetEffectiveTheme()
         {
@@ -399,6 +556,8 @@ namespace DriveSync.WPF
         /// a fresh install, so without this a damaged file takes every setting with it and
         /// leaves nothing behind to show what happened.
         /// </summary>
+        private static bool _unreadableKept;
+
         private static void PreserveUnreadableSettings()
         {
             try
@@ -408,8 +567,23 @@ namespace DriveSync.WPF
                     return;
                 }
 
-                var kept = SettingsFile + ".unreadable";
-                File.Copy(SettingsFile, kept, overwrite: true);
+                // Under a name of its own each time: a second failure used to write over the copy
+                // of the first, which is the one holding the settings as they were.
+                // Once per run: the settings are read often, and each read of the same damaged
+                // file would otherwise leave another copy.
+                if (_unreadableKept)
+                {
+                    return;
+                }
+
+                var kept = SettingsFile + ".unreadable-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture);
+                if (File.Exists(kept))
+                {
+                    return;
+                }
+
+                File.Copy(SettingsFile, kept, overwrite: false);
+                _unreadableKept = true;
                 Console.WriteLine($"Kept the unreadable settings file as {kept}");
             }
             catch (Exception)
@@ -489,17 +663,22 @@ namespace DriveSync.WPF
 
                 // Written beside the real file and then swapped in, so a reader always
                 // sees one whole version. Writing straight over it meant an interrupted
-                // save left half a file, which the next start could not read.
-                var temporary = SettingsFile + ".tmp";
+                // save left half a file, which the next start could not read. Under a name
+                // of its own: two saves at once, from two threads or two processes, used to
+                // share one and fail.
+                var temporary = SettingsFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
                 File.WriteAllText(temporary, json);
 
-                if (File.Exists(SettingsFile))
+                lock (SaveGate)
                 {
-                    File.Replace(temporary, SettingsFile, null);
-                }
-                else
-                {
-                    File.Move(temporary, SettingsFile);
+                    if (File.Exists(SettingsFile))
+                    {
+                        File.Replace(temporary, SettingsFile, null);
+                    }
+                    else
+                    {
+                        File.Move(temporary, SettingsFile, overwrite: true);
+                    }
                 }
             }
             catch (Exception ex)
@@ -509,10 +688,95 @@ namespace DriveSync.WPF
             }
         }
 
+        private static readonly object SaveGate = new object();
+
+        /// <summary>
+        /// Changes the settings as they are on disk now, one change at a time across every
+        /// DriveSync process. For anything that changes one or two settings in the background:
+        /// loading them, changing one and saving the whole lot later used to put back whatever
+        /// had been saved in between, a change made in Settings meanwhile included.
+        /// </summary>
+        public static void Update(Action<AppSettings> change)
+        {
+            WithFileLock(() =>
+            {
+                var settings = Load();
+                change(settings);
+                settings.Save();
+            });
+        }
+
+        /// <summary>
+        /// Saves what was chosen in Settings, keeping what DriveSync keeps for itself as it is on
+        /// disk now: which pairs have had their first two way sync, and when schedules and
+        /// backups were last reported. Saved from the window's copy, those went back to how they
+        /// were when the window opened, and a two way pair that had its first run meanwhile was
+        /// asked about it again.
+        /// </summary>
+        public void SaveChosen()
+        {
+            WithFileLock(() =>
+            {
+                var onDisk = Load();
+                TwoWayBaselines = new List<string>(onDisk.TwoWayBaselines ?? new List<string>());
+                LastScheduledCheckUtc = onDisk.LastScheduledCheckUtc;
+                LastStaleNoticeUtc = onDisk.LastStaleNoticeUtc;
+                TaskRightsDeclinedUtc = onDisk.TaskRightsDeclinedUtc;
+                LastWeeklyReportUtc = onDisk.LastWeeklyReportUtc;
+                Save();
+            });
+        }
+
+        private static void WithFileLock(Action work)
+        {
+            using var gate = Services.SharedNames.Mutex(@"Local\DriveSync.Settings");
+            var held = false;
+
+            try
+            {
+                try
+                {
+                    held = gate.WaitOne(TimeSpan.FromSeconds(10));
+                }
+                catch (System.Threading.AbandonedMutexException)
+                {
+                    // A process that ended without letting go; the file is whole, being replaced in one step.
+                    held = true;
+                }
+
+                lock (SaveGate)
+                {
+                    work();
+                }
+            }
+            finally
+            {
+                if (held)
+                {
+                    gate.ReleaseMutex();
+                }
+            }
+        }
+
         /// <summary>
         /// A file name for --exclude-if-present: a name, not a path or a pattern, since rclone
         /// looks for exactly that name in each folder.
         /// </summary>
+        /// <summary>The value if it is one of those allowed, compared without case; otherwise empty.</summary>
+        private static string OneOf(string? value, params string[] allowed)
+        {
+            var trimmed = (value ?? string.Empty).Trim();
+            foreach (var candidate in allowed)
+            {
+                if (string.Equals(candidate, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+            }
+
+            return string.Empty;
+        }
+
         public static string CleanMarkerName(string? name)
         {
             var cleaned = (name ?? string.Empty).Trim().Trim('"');
@@ -544,6 +808,14 @@ namespace DriveSync.WPF
             MaxDeleteLimit = Math.Max(0, Math.Min(MaxDeleteLimit, 100000));
             ModifyWindowSeconds = Math.Max(0, Math.Min(ModifyWindowSeconds, 60));
 
+            // Anything a newer or older version wrote that this one does not know goes back to
+            // rclone's own behaviour rather than to a guess.
+            MinFileSizeKb = Math.Clamp(MinFileSizeKb, 0, 100 * 1024 * 1024);
+            LinkHandling = OneOf(LinkHandling, "skip", "follow", "keep");
+            TransferOrder = OneOf(TransferOrder, "smallest", "largest", "newest", "oldest");
+            GoogleDocsAs = OneOf(GoogleDocsAs, "office", "open", "pdf", "skip");
+            RsyncExecutablePath = (RsyncExecutablePath ?? string.Empty).Trim().Trim('"');
+
             // Bandwidth settings validation. The single limit of older versions becomes the
             // upload and the download limit, once, and is then cleared so it is not applied twice.
             BandwidthLimit = Math.Max(0, BandwidthLimit);
@@ -572,6 +844,16 @@ namespace DriveSync.WPF
             {
                 BandwidthTo = "19:00";
             }
+
+            AlertWhen = OneOf(AlertWhen, Services.Alerts.WhenFailures, Services.Alerts.WhenAlways);
+            AlertEmailTo = (AlertEmailTo ?? string.Empty).Trim();
+            AlertSmtpHost = (AlertSmtpHost ?? string.Empty).Trim();
+            AlertSmtpPort = AlertSmtpPort is > 0 and < 65536 ? AlertSmtpPort : 587;
+            AlertSmtpUser = (AlertSmtpUser ?? string.Empty).Trim();
+            AlertSmtpPasswordProtected ??= string.Empty;
+            AlertSmtpFrom = (AlertSmtpFrom ?? string.Empty).Trim();
+            AlertWebhookUrl = (AlertWebhookUrl ?? string.Empty).Trim();
+            IncrementalFullEveryDays = Math.Clamp(IncrementalFullEveryDays, 0, 3650);
 
             MaxTransferGB = Math.Clamp(MaxTransferGB, 0, 1_000_000);
             MaxDurationMinutes = Math.Clamp(MaxDurationMinutes, 0, 7 * 24 * 60);

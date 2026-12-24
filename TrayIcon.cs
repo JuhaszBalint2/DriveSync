@@ -30,7 +30,16 @@ namespace DriveSync.WPF.Services
         private const int WM_RBUTTONUP = 0x0205;
         private const int WM_CONTEXTMENU = 0x007B;
 
-        private static readonly IntPtr HWND_MESSAGE = new IntPtr(-3);
+        private const int WS_POPUP = unchecked((int)0x80000000);
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const uint MSGFLT_ALLOW = 1;
+
+        /// <summary>
+        /// What Windows sends every window when the notification area is made again, after
+        /// Explorer has restarted or when it first starts at sign-in: every icon that was in
+        /// it is gone, and each program is expected to put its own back.
+        /// </summary>
+        private static readonly int TaskbarCreated = (int)RegisterWindowMessage("TaskbarCreated");
 
         private readonly HwndSource _window;
         private readonly uint _id;
@@ -47,29 +56,62 @@ namespace DriveSync.WPF.Services
 
         public TrayIcon(string tooltip)
         {
-            // A window that is never shown and exists only to receive the icon's messages.
-            // Parented to the message-only window, so it can never appear on screen or in the
-            // task bar however the rest of the application is arranged.
+            // A window that is never shown and exists only to receive the icon's messages: a tool
+            // window that is never made visible, so it can never appear on screen, in the task
+            // bar or in Alt+Tab. It used to be a message-only window, but those hear nothing
+            // Windows sends to every window, and so never learnt that the notification area had
+            // been made again: after Explorer restarted the icon was simply gone, and with the
+            // window put away there was nothing left to bring it back with.
             _window = new HwndSource(new HwndSourceParameters("DriveSyncTrayIcon")
             {
                 Width = 0,
                 Height = 0,
-                ParentWindow = HWND_MESSAGE,
-                WindowStyle = 0
+                WindowStyle = WS_POPUP,
+                ExtendedWindowStyle = WS_EX_TOOLWINDOW
             });
 
             _window.AddHook(OnMessage);
+
+            // DriveSync can be started as administrator, and Windows then keeps messages from
+            // programs that are not, Explorer among them, away from its windows unless each one
+            // is let through.
+            try
+            {
+                ChangeWindowMessageFilterEx(_window.Handle, (uint)TaskbarCreated, MSGFLT_ALLOW, IntPtr.Zero);
+            }
+            catch (Exception)
+            {
+                // Without it the icon is still put there now, only not again after a restart.
+            }
 
             _id = 1;
             _icon = CurrentProgramIcon();
             _tooltip = Shorten(tooltip);
 
-            var data = Describe(NIF_MESSAGE | NIF_ICON | NIF_TIP);
-            _shown = Shell_NotifyIcon(NIM_ADD, ref data);
+            Add();
         }
 
-        /// <summary>Whether Windows accepted the icon. Everything else is harmless if it did not.</summary>
+        /// <summary>
+        /// Whether Windows took the icon, when last asked to: at the start, and each time the
+        /// notification area was made again since.
+        /// </summary>
         public bool IsShown => _shown;
+
+        private void Add()
+        {
+            var data = Describe(NIF_MESSAGE | NIF_ICON | NIF_TIP);
+            var added = Shell_NotifyIcon(NIM_ADD, ref data);
+
+            if (!added)
+            {
+                // Windows also says the notification area was made again when only the screen's
+                // scale changed, and then the icon is still there and cannot be added twice.
+                data = Describe(NIF_MESSAGE | NIF_ICON | NIF_TIP);
+                added = Shell_NotifyIcon(NIM_MODIFY, ref data);
+            }
+
+            _shown = added;
+        }
 
         /// <summary>
         /// What the icon says when the pointer rests on it. Windows allows 127 characters, and
@@ -82,12 +124,19 @@ namespace DriveSync.WPF.Services
             {
                 var text = Shorten(value);
 
-                if (_disposed || !_shown || text == _tooltip)
+                if (_disposed || text == _tooltip)
                 {
                     return;
                 }
 
+                // Kept while the icon is away too, so it comes back saying what is true now.
                 _tooltip = text;
+
+                if (!_shown)
+                {
+                    return;
+                }
+
                 var data = Describe(NIF_TIP);
                 Shell_NotifyIcon(NIM_MODIFY, ref data);
             }
@@ -142,6 +191,16 @@ namespace DriveSync.WPF.Services
 
         private IntPtr OnMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if (message == TaskbarCreated && TaskbarCreated != 0)
+            {
+                if (!_disposed)
+                {
+                    Add();
+                }
+
+                return IntPtr.Zero;
+            }
+
             if (message != CallbackMessage)
             {
                 return IntPtr.Zero;
@@ -230,5 +289,11 @@ namespace DriveSync.WPF.Services
 
         [DllImport("user32.dll")]
         private static extern bool DestroyIcon(IntPtr icon);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint RegisterWindowMessage(string name);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(IntPtr window, uint message, uint action, IntPtr changeInfo);
     }
 }

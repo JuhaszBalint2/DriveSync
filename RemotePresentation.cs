@@ -132,11 +132,15 @@ namespace DriveSync.WPF.Services
                 ["sftp"]      = new Look("StorageKindSftp",         IconChar.Server,      "#4A4458"),
                 ["ftp"]       = new Look("StorageKindFtp",          IconChar.Server,      "#4A4458"),
                 ["webdav"]    = new Look("StorageKindWebdav",       IconChar.Server,      "#3F4E63"),
+                ["rsyncd"]    = new Look("StorageKindRsyncServer",  IconChar.Server,      "#3E4F3A"),
                 ["http"]      = new Look("StorageKindHttp",         IconChar.Server,      "#3F4E63"),
 
                 ["crypt"]     = new Look("StorageKindCrypt",        IconChar.Lock,        "#4A3F63"),
                 ["combine"]   = new Look("StorageKindCombine",      IconChar.LayerGroup,  "#2E3A3C"),
                 ["union"]     = new Look("StorageKindUnion",        IconChar.LayerGroup,  "#2E3A3C"),
+                ["compress"]  = new Look("StorageKindCompress",     IconChar.FileZipper,  "#3F4A5C"),
+                ["chunker"]   = new Look("StorageKindChunker",      IconChar.PuzzlePiece, "#3F4A5C"),
+                ["hasher"]    = new Look("StorageKindHasher",       IconChar.Fingerprint, "#3C4A44"),
                 ["alias"]     = new Look("StorageKindAlias",        IconChar.Link,        "#3C4A44"),
                 ["local"]     = new Look("StorageKindLocal",        IconChar.HardDrive,   "#3A4446"),
             };

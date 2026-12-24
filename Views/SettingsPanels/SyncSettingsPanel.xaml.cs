@@ -25,6 +25,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             NeverOverwriteNewerCheckBox.IsChecked = settings.NeverOverwriteNewer;
             BackupReplacedCheckBox.IsChecked = settings.BackupReplacedFiles;
             CopyFilesInUseCheckBox.IsChecked = settings.CopyFilesInUse;
+            AskBeforeMirrorCheckBox.IsChecked = settings.AskBeforeMirrorDeletes;
             UseServerModTimeCheckBox.IsChecked = settings.UseServerModTime;
             CreateEmptyDirsCheckBox.IsChecked = settings.CreateEmptyDirs;
             SelectRetention(settings.KeepReplacedDays);
@@ -72,6 +73,7 @@ namespace DriveSync.WPF.Views.SettingsPanels
             settings.NeverOverwriteNewer = NeverOverwriteNewerCheckBox.IsChecked ?? false;
             settings.BackupReplacedFiles = BackupReplacedCheckBox.IsChecked ?? false;
             settings.CopyFilesInUse = CopyFilesInUseCheckBox.IsChecked ?? false;
+            settings.AskBeforeMirrorDeletes = AskBeforeMirrorCheckBox.IsChecked ?? true;
             settings.UseServerModTime = UseServerModTimeCheckBox.IsChecked ?? false;
             settings.CreateEmptyDirs = CreateEmptyDirsCheckBox.IsChecked ?? false;
 

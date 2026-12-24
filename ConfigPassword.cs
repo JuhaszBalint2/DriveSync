@@ -97,7 +97,7 @@ namespace DriveSync.WPF.Services
             var protectedBytes = ProtectedData.Protect(
                 Encoding.UTF8.GetBytes(password), Entropy, DataProtectionScope.CurrentUser);
 
-            var temporary = StoredPasswordFile + ".tmp";
+            var temporary = StoredPasswordFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
             File.WriteAllBytes(temporary, protectedBytes);
             File.Move(temporary, StoredPasswordFile, overwrite: true);
         }
@@ -154,7 +154,7 @@ namespace DriveSync.WPF.Services
                 return Localization.LocalizationManager.Instance["ConfigFileNotFound"];
             }
 
-            var backup = file + ".drivesync-backup";
+            var backup = BackupNameFor(file);
             File.Copy(file, backup, overwrite: true);
             var safe = true;
 
@@ -199,6 +199,22 @@ namespace DriveSync.WPF.Services
             }
         }
 
+        /// <summary>
+        /// A name for the copy taken before the settings file is changed, never one already used.
+        /// It used to be the same every time, written over: a copy kept because an earlier change
+        /// could not be undone, the one good copy there was, went with the next attempt.
+        /// </summary>
+        private static string BackupNameFor(string file)
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture);
+            var name = file + ".drivesync-backup-" + stamp;
+            for (var n = 2; File.Exists(name); n++)
+            {
+                name = file + ".drivesync-backup-" + stamp + "-" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return name;
+        }
         /// <summary>Puts the copy back over the settings file. False if that failed.</summary>
         private static bool PutBack(string backup, string file)
         {
@@ -235,7 +251,7 @@ namespace DriveSync.WPF.Services
                 return Localization.LocalizationManager.Instance["ConfigFileNotFound"];
             }
 
-            var backup = file + ".drivesync-backup";
+            var backup = BackupNameFor(file);
             File.Copy(file, backup, overwrite: true);
             var safe = true;
 
@@ -322,7 +338,7 @@ namespace DriveSync.WPF.Services
             }
 
             var existed = File.Exists(file);
-            var backup = file + ".drivesync-backup";
+            var backup = BackupNameFor(file);
             var password = status == ConfigProtection.Protected ? ReadStored() : null;
             var safe = true;
 
@@ -528,7 +544,7 @@ namespace DriveSync.WPF.Services
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Could not run rclone {Arguments}", string.Join(" ", arguments));
+                Log.Warning(ex, "Could not run rclone {Arguments}", CommandLog.Of(arguments));
                 return new RunResult { ExitCode = -1, Output = ex.Message };
             }
         }

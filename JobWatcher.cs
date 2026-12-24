@@ -89,6 +89,21 @@ namespace DriveSync.WPF.Services
                     continue;
                 }
 
+                // Each run of such a job goes into a new dated folder; copies made in between
+                // would land loose beside those folders, outside any of them.
+                if (job.Snapshots)
+                {
+                    problems[job.Id] = LocalizationManager.Instance["JobWatchDated"];
+                    continue;
+                }
+
+                // Copies made while watching are made with rclone, which cannot reach an rsync server.
+                if (RsyncServers.IsServerName(job.TargetRemote))
+                {
+                    problems[job.Id] = LocalizationManager.Instance["JobWatchRsyncServer"];
+                    continue;
+                }
+
                 if (!localRoots.TryGetValue(job.SourceRemote, out var root))
                 {
                     problems[job.Id] = LocalizationManager.Instance["JobWatchNotLocal"];
@@ -281,7 +296,15 @@ namespace DriveSync.WPF.Services
                 arguments.Add("--log-level");
                 arguments.Add("INFO");
 
-                _logger.LogInformation("Copying changes for the job {Job}: rclone {Arguments}", job.Name, string.Join(" ", arguments));
+                // Shares the speed limit with whatever else DriveSync is moving.
+                var control = new RcloneRemoteControl();
+                control.AddArgumentsOnFreePort(arguments);
+
+                // Nothing that names a place by a one-letter location name, which rclone would read
+                // as a drive of this computer. Refused here shows as the job's problem.
+                RcloneGuard.CheckArguments(arguments);
+
+                _logger.LogInformation("Copying changes for the job {Job}: rclone {Arguments}", job.Name, CommandLog.Of(arguments));
 
                 using var process = new Process
                 {
@@ -298,7 +321,14 @@ namespace DriveSync.WPF.Services
                     process.StartInfo.ArgumentList.Add(argument);
                 }
 
+                control.AddEnvironment(process.StartInfo);
+
                 process.Start();
+
+                using var bandwidth = BandwidthCoordinator.Join(
+                    control,
+                    "watched folder",
+                    use: RemoteKinds.ForTransfer($"{job.SourceRemote}:{job.SourcePath}", $"{job.TargetRemote}:{job.TargetPath}"));
 
                 using (cancellationToken.Register(() =>
                 {

@@ -75,6 +75,81 @@ namespace DriveSync.WPF.Services
         }
 
         /// <summary>
+        /// A name from a location made into one file or folder name on this computer, changed the
+        /// way rclone itself changes it when it copies a whole folder here. Other storage allows
+        /// names that Windows does not: Google Drive, S3 and SFTP servers take a backslash or a
+        /// colon in a name, and a name made only of dots. Put beside a folder as it stood, such
+        /// a name was read as a path, and "..\..\x" or "C:\Windows\x" sent a download out of the
+        /// folder that was chosen for it, to anywhere on the computer.
+        /// </summary>
+        public static string FileNameFor(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return "_";
+            }
+
+            if (name == "." || name == "..")
+            {
+                return new string('\uFF0E', name.Length);
+            }
+
+            var built = new System.Text.StringBuilder(name.Length);
+
+            foreach (var c in name)
+            {
+                built.Append(c switch
+                {
+                    '/' => '\uFF0F',
+                    '\\' => '\uFF3C',
+                    ':' => '\uFF1A',
+                    '*' => '\uFF0A',
+                    '?' => '\uFF1F',
+                    '"' => '\uFF02',
+                    '<' => '\uFF1C',
+                    '>' => '\uFF1E',
+                    '|' => '\uFF5C',
+                    < ' ' => (char)(0x2400 + c),
+                    _ => c
+                });
+            }
+
+            // Windows drops a space or a dot at the end of a name, which would make it another
+            // name; rclone keeps the last one by changing it, and so does this.
+            var last = built[built.Length - 1];
+            if (last == ' ')
+            {
+                built[built.Length - 1] = '\u2420';
+            }
+            else if (last == '.')
+            {
+                built[built.Length - 1] = '\uFF0E';
+            }
+
+            return built.ToString();
+        }
+
+        /// <summary>
+        /// Where something of that name goes inside a folder on this computer: always directly
+        /// in that folder, whatever the name says. Throws rather than give any other place.
+        /// </summary>
+        public static string ChildPath(string folder, string name)
+        {
+            var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            var child = Path.GetFullPath(Path.Combine(parent + "\\", FileNameFor(name)));
+            var childParent = Path.GetDirectoryName(child);
+
+            if (childParent == null ||
+                !string.Equals(Path.TrimEndingDirectorySeparator(childParent), parent, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException(string.Format(
+                    Localization.LocalizationManager.Instance["DownloadNameOutside"], name, folder));
+            }
+
+            return child;
+        }
+
+        /// <summary>
         /// Opens a folder in Windows Explorer, or opens a file's folder with the file already
         /// highlighted. Returns false when there is nothing at that path any more, which is
         /// worth saying rather than opening a window on some unrelated folder, and which is
@@ -103,7 +178,11 @@ namespace DriveSync.WPF.Services
                     ? "/select,\"" + fullPath + "\""
                     : "\"" + fullPath + "\"";
 
-                using var process = Process.Start(new ProcessStartInfo("explorer.exe", arguments)
+                // Named in full: a bare name is looked for in the current folder too, where
+                // anything called explorer.exe would run, as an administrator if DriveSync is one.
+                var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
+                using var process = Process.Start(new ProcessStartInfo(explorer, arguments)
                 {
                     UseShellExecute = true
                 });

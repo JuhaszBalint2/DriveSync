@@ -212,6 +212,15 @@
                            TextWrapping="Wrap"
                            Margin="0,4,0,0"/>
 
+                <!-- Bigger upload pieces for the big three providers, for more memory. -->
+                <CheckBox x:Name="FasterLargeUploadsCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FasterLargeUploads]}"
+                          Margin="0,16,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[FasterLargeUploadsHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="26,0,0,0"/>
+
                 <CheckBox x:Name="UseMemoryMappingCheckBox"
                           Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseMemoryMapping]}"
                           ToolTip="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[UseMemoryMappingTooltip]}"
@@ -287,6 +296,15 @@
                                VerticalAlignment="Center"
                                Margin="12,0,0,0"/>
                 </StackPanel>
+
+                <!-- The limits lifted while nobody is at the computer, back the moment someone is. -->
+                <CheckBox x:Name="FullWhenAwayCheckBox"
+                          Content="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedFullWhenAway]}"
+                          Margin="0,16,0,4"/>
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedFullWhenAwayHint]}"
+                           Style="{DynamicResource MutedTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="26,0,0,0"/>
 
                 <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[SpeedMeteredLabel]}"
                            Style="{DynamicResource BodyTextStyle}"

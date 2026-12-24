@@ -10,10 +10,10 @@ namespace DriveSync.WPF.Services
     /// <summary>
     /// Starts the application when the user signs in to Windows, if they asked for that.
     ///
-    /// The usual place for this, the Run key in the registry, does not work here: the
-    /// application asks for administrator rights, and Windows refuses to start such a program
-    /// from the Run key at sign in. A task that runs at sign in with the highest privileges is
-    /// the way Windows provides for it, and it starts without a prompt.
+    /// A task that runs at sign in, rather than the Run key in the registry: the application
+    /// used to ask for administrator rights, which Windows will not grant a program started
+    /// from the Run key, and the task is what every existing installation already has. It now
+    /// starts the application with the person's own rights; see <see cref="TaskRights"/>.
     ///
     /// Its name deliberately does not start with the prefix the schedules use, so it is never
     /// listed among them, read as a sync's result, or touched by the schedule migration.
@@ -53,10 +53,18 @@ namespace DriveSync.WPF.Services
                     return;
                 }
 
+                // Another copy of DriveSync that is still there keeps the task: only a copy that
+                // has gone, a moved installation, is replaced by this one. Otherwise every start
+                // of a second copy, one being tried out beside the installed one, took it over.
+                if (existing != null && StartsCopyThatExists(existing))
+                {
+                    return;
+                }
+
                 var definition = service.NewTask();
                 definition.RegistrationInfo.Description = "Starts DriveSync when you sign in to Windows.";
                 definition.Principal.LogonType = TaskSched.TaskLogonType.InteractiveToken;
-                definition.Principal.RunLevel = TaskSched.TaskRunLevel.Highest;
+                definition.Principal.RunLevel = TaskRights.Level;
 
                 definition.Triggers.Add(new TaskSched.LogonTrigger
                 {
@@ -93,6 +101,21 @@ namespace DriveSync.WPF.Services
             }
         }
 
+        private static bool StartsCopyThatExists(TaskSched.Task task)
+        {
+            try
+            {
+                var path = task.Definition.Actions.OfType<TaskSched.ExecAction>().FirstOrDefault()?.Path?.Trim().Trim('"');
+                return !string.IsNullOrEmpty(path) && File.Exists(path) &&
+                       string.Equals(Path.GetFileName(path), Path.GetFileName(ScheduledRun.CurrentExecutable), StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(Path.GetFullPath(path), Path.GetFullPath(ScheduledRun.CurrentExecutable), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool Matches(TaskSched.Task task, string executable)
         {
             try
@@ -105,7 +128,7 @@ namespace DriveSync.WPF.Services
                            Path.GetFullPath(action.Path.Trim().Trim('"')),
                            Path.GetFullPath(executable),
                            StringComparison.OrdinalIgnoreCase) &&
-                       task.Definition.Principal.RunLevel == TaskSched.TaskRunLevel.Highest;
+                       task.Definition.Principal.RunLevel == TaskRights.Level;
             }
             catch
             {

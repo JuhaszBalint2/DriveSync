@@ -165,6 +165,11 @@ namespace DriveSync.WPF.ViewModels
         [NotifyPropertyChangedFor(nameof(IsSamePlace))]
         [NotifyPropertyChangedFor(nameof(CanStartRun))]
         [NotifyPropertyChangedFor(nameof(CanUseSyncButton))]
+        [NotifyPropertyChangedFor(nameof(CanUseRsync))]
+        [NotifyPropertyChangedFor(nameof(RsyncRequired))]
+        [NotifyPropertyChangedFor(nameof(UsesRsync))]
+        [NotifyPropertyChangedFor(nameof(ShowEngineChoice))]
+        [NotifyPropertyChangedFor(nameof(ShowSnapshotChoice))]
         private string _selectedSourceRemote;
 
         [ObservableProperty]
@@ -179,6 +184,11 @@ namespace DriveSync.WPF.ViewModels
         [NotifyPropertyChangedFor(nameof(IsSamePlace))]
         [NotifyPropertyChangedFor(nameof(CanStartRun))]
         [NotifyPropertyChangedFor(nameof(CanUseSyncButton))]
+        [NotifyPropertyChangedFor(nameof(CanUseRsync))]
+        [NotifyPropertyChangedFor(nameof(RsyncRequired))]
+        [NotifyPropertyChangedFor(nameof(UsesRsync))]
+        [NotifyPropertyChangedFor(nameof(ShowEngineChoice))]
+        [NotifyPropertyChangedFor(nameof(ShowSnapshotChoice))]
         private string _selectedTargetRemote;
 
         [ObservableProperty]
@@ -275,7 +285,109 @@ namespace DriveSync.WPF.ViewModels
         [NotifyPropertyChangedFor(nameof(SyncConsequence))]
         [NotifyPropertyChangedFor(nameof(SyncConsequenceIsWarning))]
         [NotifyPropertyChangedFor(nameof(CanPause))]
+        [NotifyPropertyChangedFor(nameof(ShowSnapshotChoice))]
         private SyncTypeOption _selectedSyncMode;
+
+        /// <summary>rsync chosen for this sync instead of rclone, where it can do it.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(UsesRsync))]
+        [NotifyPropertyChangedFor(nameof(ShowSnapshotChoice))]
+        private bool _useRsync;
+
+        /// <summary>With rsync, each run into a new dated folder, unchanged files as hard links to the last.</summary>
+        [ObservableProperty]
+        private bool _makeSnapshots;
+
+        /// <summary>Whether rsync can do this sync: both places within its reach, one of them on this computer.</summary>
+        public bool CanUseRsync =>
+            HasSource && HasTarget && RsyncCommands.CanRun(SelectedSourceRemote, SelectedTargetRemote, out _);
+
+        /// <summary>An rsync server is one of the places, which only rsync can reach.</summary>
+        public bool RsyncRequired =>
+            RsyncServers.IsServerName(SelectedSourceRemote) || RsyncServers.IsServerName(SelectedTargetRemote);
+
+        /// <summary>This sync will run with rsync.</summary>
+        public bool UsesRsync => RsyncRequired || (UseRsync && CanUseRsync);
+
+        /// <summary>The choice between rclone and rsync is offered: rsync could do it, and rclone could too.</summary>
+        public bool ShowEngineChoice => CanUseRsync && !RsyncRequired;
+
+        /// <summary>
+        /// Dated folders are offered for a copy or a mirror run with rsync, each a whole snapshot,
+        /// and for a copy run with rclone, a full copy now and then with the changes in between.
+        /// </summary>
+        public bool ShowSnapshotChoice =>
+            UsesRsync
+                ? SelectedSyncMode?.Value is SyncType.Backup or SyncType.Mirror
+                : SelectedSyncMode?.Value == SyncType.Backup;
+
+        /// <summary>What the dated folder choice is called, for the program that will run it.</summary>
+        public string SnapshotChoiceText => LocalizationManager.Instance[UsesRsync ? "RsyncSnapshots" : "DatedFoldersChoice"];
+
+        public string SnapshotChoiceHint => UsesRsync
+            ? LocalizationManager.Instance["RsyncSnapshotsHint"]
+            : string.Format(LocalizationManager.Instance["DatedFoldersRcloneHint"], AppSettings.Load().IncrementalFullEveryDays);
+
+        /// <summary>The dated folder a paused run was writing into, to carry on there.</summary>
+        private RcloneIncremental.Plan? _datedPlanInProgress;
+
+        /// <summary>This run is a copy with rclone into a new dated folder.</summary>
+        private bool UsesRcloneDatedFolders =>
+            !UsesRsync && ShowSnapshotChoice && MakeSnapshots && SelectedSyncMode?.Value == SyncType.Backup;
+
+        /// <summary>A run's mode as the history names it, saying when it ran with rsync or made a snapshot.</summary>
+        private static string RunName(string mode, bool viaRsync, bool snapshot) =>
+            !viaRsync ? mode
+            : snapshot ? string.Format(LocalizationManager.Instance["HistoryRsyncSnapshot"], mode)
+            : string.Format(LocalizationManager.Instance["HistoryRsync"], mode);
+
+        /// <summary>
+        /// Whether what a mirror deletes at the destination on screen is kept aside: as rclone keeps
+        /// it, except that nothing is kept on an rsync server.
+        /// </summary>
+        private bool KeepsReplacedHere(AppSettings settings) =>
+            RcloneService.KeepsReplaced(settings, SelectedTargetRemote, TargetPath) &&
+            !(UsesRsync && RsyncServers.IsServerName(SelectedTargetRemote));
+
+        /// <summary>What an rsync run of what is on screen is to do.</summary>
+        private RsyncJob RsyncJobFor(
+            string sourceRemote, string sourcePath, string targetRemote, string targetPath, SyncType syncType, bool dryRun = false) =>
+            new RsyncJob
+            {
+                SourceRemote = sourceRemote,
+                SourcePath = sourcePath ?? string.Empty,
+                TargetRemote = targetRemote,
+                TargetPath = targetPath ?? string.Empty,
+                Mode = syncType,
+                Snapshots = ShowSnapshotChoice && MakeSnapshots,
+                Settings = AppSettings.Load(),
+                DryRun = dryRun
+            };
+
+        /// <summary>
+        /// Whether rsync is there to run, offering to download it first when DriveSync has none yet.
+        /// When it is not, the status line says why.
+        /// </summary>
+        private async Task<bool> EnsureRsyncReadyAsync()
+        {
+            string? said = null;
+            var rsync = await RsyncServersWindow.EnsureRsyncAsync(
+                Application.Current?.MainWindow,
+                text =>
+                {
+                    said = text;
+                    StatusMessage = text;
+                });
+
+            if (rsync != null)
+            {
+                return true;
+            }
+
+            StatusMessage = said ?? LocalizationManager.Instance["RsyncNotInstalled"];
+            StatusIndicatorBrush = ColorSkip;
+            return false;
+        }
 
         /// <summary>The storage locations offered when the user opens a chooser.</summary>
         [ObservableProperty]
@@ -361,6 +473,9 @@ namespace DriveSync.WPF.ViewModels
             if (value)
             {
                 _runStartedUtc = DateTime.UtcNow;
+
+                // Its progress and its Cancel are on the sync screen, wherever it was started from.
+                CurrentPage = PageSync;
 
                 // A new run is not covered by an earlier agreement to stop for closing, such as
                 // one given as Windows began a sign out that was then called off.
@@ -485,6 +600,11 @@ namespace DriveSync.WPF.ViewModels
 
         private string TypeOf(string remote)
         {
+            if (RsyncServers.IsServerName(remote))
+            {
+                return "rsyncd";
+            }
+
             if (!string.IsNullOrWhiteSpace(remote) && _remoteTypes.TryGetValue(remote, out var type))
             {
                 return type;
@@ -562,14 +682,54 @@ namespace DriveSync.WPF.ViewModels
             !string.IsNullOrWhiteSpace(TargetPath) &&
             !IsSamePlace;
 
-        /// <summary>True when the source and the destination are the very same folder.</summary>
+        /// <summary>
+        /// True when the source and the destination are the same folder, or one lies inside the
+        /// other: on the same location, or on two locations of this computer that reach the same
+        /// folders. Only the very same folder used to count, and a mirror of a folder into a folder
+        /// of its own, or out of one, ran over its own files.
+        /// </summary>
         public bool IsSamePlace =>
             !string.IsNullOrWhiteSpace(SelectedSourceRemote) &&
-            string.Equals(SelectedSourceRemote, SelectedTargetRemote, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(
-                (SourcePath ?? string.Empty).Trim().Trim('/'),
-                (TargetPath ?? string.Empty).Trim().Trim('/'),
-                StringComparison.OrdinalIgnoreCase);
+            !string.IsNullOrWhiteSpace(SelectedTargetRemote) &&
+            PlacesOverlap(SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath, _localRoots);
+
+        /// <summary>Whether two places are the same folder or one holds the other.</summary>
+        internal static bool PlacesOverlap(
+            string sourceRemote, string? sourcePath, string targetRemote, string? targetPath,
+            IReadOnlyDictionary<string, string>? localRoots)
+        {
+            static bool Nested(string a, string b, char separator, StringComparison comparison) =>
+                string.Equals(a, b, comparison) ||
+                (a.Length == 0 || b.Length == 0) ||
+                a.StartsWith(b + separator, comparison) ||
+                b.StartsWith(a + separator, comparison);
+
+            var source = (sourcePath ?? string.Empty).Trim().Trim('/');
+            var target = (targetPath ?? string.Empty).Trim().Trim('/');
+
+            if (string.Equals(sourceRemote, targetRemote, StringComparison.OrdinalIgnoreCase))
+            {
+                return Nested(source, target, '/', StringComparison.OrdinalIgnoreCase);
+            }
+
+            // Two locations of this computer, compared by where their folders really are: from the
+            // list the window keeps, or else from rclone's settings, which also follow a location
+            // that points at another.
+            string? Folder(string remote, string path) =>
+                localRoots != null && localRoots.TryGetValue(remote, out var root)
+                    ? LocalSnapshot.LocalPathOf(root, path)
+                    : RemoteKinds.WindowsPathOf(remote, path);
+
+            var sourceFolder = Folder(sourceRemote, source);
+            var targetFolder = Folder(targetRemote, target);
+            if (sourceFolder != null && targetFolder != null)
+            {
+                return Nested(
+                    sourceFolder.Replace('/', '\\').TrimEnd('\\'), targetFolder.Replace('/', '\\').TrimEnd('\\'), '\\', StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Opens the list of storage locations for the source. Picking one leads straight
@@ -890,6 +1050,50 @@ namespace DriveSync.WPF.ViewModels
         /// Compares the two places file by file and reports what differs. A backup is only
         /// worth having if it can be checked, and nothing here writes anything.
         /// </summary>
+        /// <summary>
+        /// The newest folder at a destination kept as dated folders that holds a whole copy: with
+        /// rsync the newest snapshot; with rclone the newest run, when that was a full copy. Null,
+        /// with the reason, when there is none.
+        /// </summary>
+        private async Task<(string? Folder, string Why)> NewestWholeCopyAsync(string remote, string path, bool viaRsync)
+        {
+            string[] listed;
+            try
+            {
+                listed = await _rcloneService.ListDirectories(remote, path ?? string.Empty);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not list the dated folders at {Remote}:{Path}", remote, path);
+                listed = Array.Empty<string>();
+            }
+
+            var names = listed.Select(n => n.Trim().TrimEnd('/')).Where(n => n.Length > 0).ToList();
+
+            if (viaRsync)
+            {
+                var snapshot = names.Where(RsyncCommands.IsSnapshotName).OrderByDescending(n => n, StringComparer.Ordinal).FirstOrDefault();
+                return snapshot != null ? (snapshot, string.Empty) : (null, LocalizationManager.Instance["VerifyDatedNone"]);
+            }
+
+            var newest = names
+                .Select(n => (Name: n,
+                              Full: RcloneIncremental.StampOf(n, RcloneIncremental.FullPrefix),
+                              Changes: RcloneIncremental.StampOf(n, RcloneIncremental.ChangesPrefix)))
+                .Where(x => x.Full != null || x.Changes != null)
+                .OrderByDescending(x => x.Full ?? x.Changes)
+                .FirstOrDefault();
+
+            if (newest.Name == null)
+            {
+                return (null, LocalizationManager.Instance["VerifyDatedNone"]);
+            }
+
+            return newest.Full != null
+                ? (newest.Name, string.Empty)
+                : (null, string.Format(LocalizationManager.Instance["VerifyDatedChanges"], newest.Name));
+        }
+
         [RelayCommand]
         private async Task Verify()
         {
@@ -914,14 +1118,34 @@ namespace DriveSync.WPF.ViewModels
 
                 _syncCancellationTokenSource = new CancellationTokenSource();
 
+                // A destination kept as dated folders holds no one folder that should match the
+                // source: compared at its top, everything looked different. The newest whole
+                // copy is compared with instead, or it is said why there is none.
+                var verifyTargetPath = TargetPath;
+                var comparedWith = string.Empty;
+                if (ShowSnapshotChoice && MakeSnapshots)
+                {
+                    var (folder, why) = await NewestWholeCopyAsync(SelectedTargetRemote, TargetPath, UsesRsync);
+                    if (folder == null)
+                    {
+                        StatusMessage = why;
+                        CurrentFile = string.Empty;
+                        StatusIndicatorBrush = ColorSkip;
+                        return;
+                    }
+
+                    verifyTargetPath = RcloneIncremental.Join(TargetPath, folder);
+                    comparedWith = string.Format(LocalizationManager.Instance["VerifyAgainstDated"], folder) + " ";
+                }
+
                 var outcome = await _rcloneService.CompareDirectories(
                     SelectedSourceRemote,
                     SourcePath,
                     SelectedTargetRemote,
-                    TargetPath,
+                    verifyTargetPath,
                     _syncCancellationTokenSource.Token);
 
-                var message = DescribeVerification(outcome);
+                var message = comparedWith + DescribeVerification(outcome);
 
                 // Files only their sizes could be compared for were counted as matching, which
                 // is not the same as being the same. Said, and the slow way of really comparing
@@ -1381,8 +1605,16 @@ namespace DriveSync.WPF.ViewModels
                     };
 
                     process.Start();
-                    string output = process.StandardOutput.ReadToEnd();
-                    process.WaitForExit();
+
+                    // With a limit, as anywhere a program is asked something on the window's thread.
+                    var reading = process.StandardOutput.ReadToEndAsync();
+                    if (!process.WaitForExit(5000) || !reading.Wait(2000))
+                    {
+                        try { process.Kill(entireProcessTree: true); } catch { }
+                        return "Unknown";
+                    }
+
+                    string output = reading.Result;
 
                     var versionMatch = Regex.Match(output, @"rclone\s+v(\d+\.\d+\.\d+)");
                     if (versionMatch.Success)
@@ -1507,10 +1739,12 @@ namespace DriveSync.WPF.ViewModels
                 using var service = new TaskSched.TaskService();
 
                 // Sync schedules only: a helper task sharing the name is not a sync, and its
-                // results were entered in the history as failed syncs.
+                // results were entered in the history as failed syncs. Nor checks, which change
+                // nothing and are listed with the schedules instead.
                 var ours = service.RootFolder.AllTasks
                     .Where(t => t.Name.StartsWith("DriveSync_", StringComparison.OrdinalIgnoreCase) &&
-                                ScheduledRun.IsSyncSchedule(t));
+                                ScheduledRun.IsSyncSchedule(t) &&
+                                !ScheduledRun.IsCheckSchedule(t));
 
                 var added = false;
                 var records = ScheduleRecords.ReadAll();
@@ -1609,7 +1843,13 @@ namespace DriveSync.WPF.ViewModels
                     return string.Empty;
                 }
 
-                var text = File.ReadAllText(path);
+                // Only the end is read, and the file is shared: a run going on writes to it, and
+                // reading the whole of it, up to ten megabytes, failed while it did and left the
+                // entry with no log at all.
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                stream.Seek(Math.Max(0, stream.Length - 32 * 1024), SeekOrigin.Begin);
+                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+                var text = reader.ReadToEnd();
 
                 return text.Length <= 8000 ? text : text.Substring(text.Length - 8000);
             }
@@ -1627,7 +1867,7 @@ namespace DriveSync.WPF.ViewModels
                 string json = JsonSerializer.Serialize(SyncHistory);
 
                 // Swapped in rather than written over, for the same reason as the settings.
-                var temporary = filePath + ".tmp";
+                var temporary = filePath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
                 File.WriteAllText(temporary, json);
 
                 if (File.Exists(filePath))
@@ -1688,9 +1928,10 @@ namespace DriveSync.WPF.ViewModels
         }
 
         /// <summary>
-        /// Runs the whole operation with rclone told to change nothing, then reports what it
-        /// would have done. This exists because of the mirroring mode: it is the only way to
-        /// see what a sync is about to delete before it deletes it.
+        /// Runs the whole operation with rclone told to change nothing, then shows which files it
+        /// would add, replace or delete, with "Sync now" to go ahead. This exists because of the
+        /// mirroring mode: it is the only way to see what a sync is about to delete before it
+        /// deletes it. It used to give only two numbers.
         /// </summary>
         [RelayCommand]
         private async Task DryRun()
@@ -1704,6 +1945,22 @@ namespace DriveSync.WPF.ViewModels
             {
                 StatusMessage = LocalizationManager.Instance["InvalidSourceTarget"];
                 StatusIndicatorBrush = ColorDelete;
+                return;
+            }
+
+            SyncPreview? preview = null;
+            var mode = SelectedSyncMode.Value;
+            var signature = RunSignature();
+
+            if (UsesRsync && mode == SyncType.TwoWay)
+            {
+                StatusMessage = LocalizationManager.Instance["RsyncNoTwoWay"];
+                StatusIndicatorBrush = ColorSkip;
+                return;
+            }
+
+            if (UsesRsync && !await EnsureRsyncReadyAsync())
+            {
                 return;
             }
 
@@ -1721,31 +1978,39 @@ namespace DriveSync.WPF.ViewModels
                 _syncCancellationTokenSource = new CancellationTokenSource();
                 var progress = new Progress<SyncProgress>(OnSyncProgress);
 
-                string log = await _rcloneService.SyncDirectories(
+                // A copy into dated folders is shown against what it will be compared with: the
+                // newest full copy, so the list is the changes the run will copy; or, when a new
+                // full copy is due, a folder not there yet, so the list is everything.
+                var previewTargetPath = TargetPath;
+                if (UsesRcloneDatedFolders)
+                {
+                    var plan = await RcloneIncremental.DecideAsync(
+                        _rcloneService, SelectedTargetRemote, TargetPath, DateTime.Now, AppSettings.Load().IncrementalFullEveryDays);
+                    previewTargetPath = RcloneIncremental.Join(TargetPath, plan.CompareWith ?? plan.Folder);
+                }
+
+                // A two way pair never synced before would have its first run; that is what is
+                // shown, rather than rclone refusing for want of a first run.
+                preview = UsesRsync
+                    ? await RsyncSync.PreviewAsync(
+                        _rcloneService,
+                        RsyncJobFor(SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath, mode),
+                        progress,
+                        _syncCancellationTokenSource.Token)
+                    : await _rcloneService.PreviewSync(
                     SelectedSourceRemote,
                     SourcePath,
                     SelectedTargetRemote,
-                    TargetPath,
-                    SelectedSyncMode.Value,
+                    previewTargetPath,
+                    mode,
                     progress,
                     _syncCancellationTokenSource.Token,
-                    dryRun: true);
+                    twoWayFirstRun: mode == SyncType.TwoWay && !TwoWayPairReady());
 
-                var (copies, deletes) = CountDryRunActions(
-                    log, SelectedSyncMode.Value, AppSettings.Load().BackupReplacedFiles);
-
-                var message = copies == 0 && deletes == 0
+                StatusMessage = preview.Changes.Count == 0
                     ? LocalizationManager.Instance["DryRunNoChanges"]
-                    : string.Format(LocalizationManager.Instance["DryRunSummary"], copies, deletes);
-
-                StatusMessage = message;
+                    : string.Format(LocalizationManager.Instance["PreviewStatus"], SyncChanges.Summarise(preview.Changes));
                 StatusIndicatorBrush = ColorCheck;
-
-                ThemedMessageBox.Show(
-                    message,
-                    LocalizationManager.Instance["DryRunTitle"],
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
             }
             catch (OperationCanceledException)
             {
@@ -1767,6 +2032,73 @@ namespace DriveSync.WPF.ViewModels
                 _syncCancellationTokenSource?.Dispose();
                 _syncCancellationTokenSource = null;
             }
+
+            // Shown once the window is back to normal, and the sync, if chosen, started from
+            // there: the places on screen are still the ones the list is about.
+            if (preview != null && ShowPreview(preview, mode, question: null) &&
+                string.Equals(signature, RunSignature(), StringComparison.Ordinal))
+            {
+                _approvedByPreview = signature;
+                await SyncAsync();
+            }
+        }
+
+        /// <summary>
+        /// A sync just looked over in its preview, by source, destination and mode. The question
+        /// a mirror asks before deleting is not asked again for it: its answer was "Sync now".
+        /// </summary>
+        private string? _approvedByPreview;
+
+        /// <summary>Shows what a sync would do and says whether the user chose to go ahead.</summary>
+        /// <param name="question">Put above the list, when the preview is a question before a mirror.</param>
+        private bool ShowPreview(SyncPreview preview, SyncType mode, string? question)
+        {
+            var warnings = new List<string>();
+            if (!string.IsNullOrWhiteSpace(question))
+            {
+                warnings.Add(question);
+            }
+
+            var canSync = true;
+            var settings = AppSettings.Load();
+
+            // The limit on deletions stops a real mirror before it deletes anything, so going
+            // ahead from here would not do what the list shows. A two way sync is held to the same
+            // limit, by DriveSync since rclone has none by count; its first run deletes nothing.
+            var limited = mode == SyncType.Mirror || (mode == SyncType.TwoWay && TwoWayPairReady());
+            if (limited && settings.MaxDeleteLimit > 0 && preview.Removals > settings.MaxDeleteLimit)
+            {
+                warnings.Add(string.Format(
+                    LocalizationManager.Instance[mode == SyncType.Mirror ? "PreviewOverDeleteLimit" : "PreviewOverDeleteLimitTwoWay"],
+                    preview.Removals,
+                    settings.MaxDeleteLimit));
+                canSync = false;
+            }
+
+            if (mode == SyncType.TwoWay && !TwoWayPairReady())
+            {
+                warnings.Add(LocalizationManager.Instance["PreviewTwoWayFirstRun"]);
+            }
+
+            if (preview.Problems.Count > 0)
+            {
+                warnings.Add(string.Format(LocalizationManager.Instance["PreviewProblemsNote"], preview.Problems.Count));
+            }
+
+            var description = string.Format(
+                LocalizationManager.Instance["PreviewDescription"],
+                SelectedSyncMode?.DisplayName ?? mode.ToString(),
+                $"{SelectedSourceRemote}:{SourcePath}",
+                $"{SelectedTargetRemote}:{TargetPath}");
+
+            var window = LogViewerWindow.ForPreview(
+                preview,
+                description,
+                warnings.Count == 0 ? null : string.Join(Environment.NewLine + Environment.NewLine, warnings),
+                canSync);
+
+            window.Owner = Application.Current?.MainWindow;
+            return window.ShowDialog() == true;
         }
 
         /// <summary>
@@ -1835,56 +2167,6 @@ namespace DriveSync.WPF.ViewModels
         }
 
         /// <summary>
-        /// Counts what a trial run reported. rclone names every action it held back with
-        /// "Skipped ... as --dry-run is set", so those lines are the tally.
-        /// </summary>
-        private static (int Copies, int Deletes) CountDryRunActions(
-            string log, SyncType syncType, bool keepingReplacedFiles)
-        {
-            if (string.IsNullOrEmpty(log))
-            {
-                return (0, 0);
-            }
-
-            int copies = 0;
-            int deletes = 0;
-
-            foreach (var line in log.Split('\n'))
-            {
-                if (line.IndexOf("--dry-run", StringComparison.Ordinal) < 0)
-                {
-                    continue;
-                }
-
-                // With replaced files being kept, a deletion is reported as a move into
-                // the backup folder rather than as a delete. Counting on the word "move"
-                // alone would file it as something arriving instead of leaving.
-                if (line.IndexOf("into backup dir", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    line.IndexOf("Skipped delete", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    line.IndexOf("Skipped remove", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    deletes++;
-                }
-                else if (line.IndexOf("Skipped copy", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("Skipped update", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    copies++;
-                }
-                else if (line.IndexOf("Skipped move", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    // While replaced files are being kept, this is the old version being set
-                    // aside before the new one lands, and the new one is counted already.
-                    if (!keepingReplacedFiles || syncType == SyncType.Move)
-                    {
-                        copies++;
-                    }
-                }
-            }
-
-            return (copies, deletes);
-        }
-
-        /// <summary>
         /// Counts what a mirror would remove, and asks about it.
         ///
         /// True means carry on: either nothing is being removed, or the user said yes, or the
@@ -1893,6 +2175,24 @@ namespace DriveSync.WPF.ViewModels
         /// </summary>
         private async Task<bool> ConfirmMirrorAsync()
         {
+            // The trial run lists both places once more, which on a large cloud folder can take as
+            // long as the mirror itself. Not done when the question is switched off, nor while
+            // replaced files are kept, since nothing a mirror deletes is lost then. The limit on
+            // deletions still stops a mirror that would delete too many.
+            // A folder on this computer always keeps what a mirror deletes, so it counts as keeping.
+            try
+            {
+                var settings = AppSettings.Load();
+                if (!settings.AskBeforeMirrorDeletes || KeepsReplacedHere(settings))
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read whether to ask before mirroring; asking");
+            }
+
             _syncCancellationTokenSource = new CancellationTokenSource();
 
             try
@@ -1905,24 +2205,29 @@ namespace DriveSync.WPF.ViewModels
                 var keepingReplaced = false;
                 try
                 {
-                    keepingReplaced = AppSettings.Load().BackupReplacedFiles;
+                    keepingReplaced = KeepsReplacedHere(AppSettings.Load());
                 }
                 catch (Exception ex)
                 {
                     _logger.LogDebug(ex, "Could not read the settings for the trial run");
                 }
 
-                var log = await _rcloneService.SyncDirectories(
+                var preview = UsesRsync
+                    ? await RsyncSync.PreviewAsync(
+                        _rcloneService,
+                        RsyncJobFor(SelectedSourceRemote, SourcePath, SelectedTargetRemote, TargetPath, SyncType.Mirror),
+                        new Progress<SyncProgress>(_ => { }),
+                        _syncCancellationTokenSource.Token)
+                    : await _rcloneService.PreviewSync(
                     SelectedSourceRemote,
                     SourcePath,
                     SelectedTargetRemote,
                     TargetPath,
                     SyncType.Mirror,
                     new Progress<SyncProgress>(_ => { }),
-                    _syncCancellationTokenSource.Token,
-                    dryRun: true);
+                    _syncCancellationTokenSource.Token);
 
-                var (copies, deletes) = CountDryRunActions(log, SyncType.Mirror, keepingReplaced);
+                var deletes = preview.Removals;
 
                 if (deletes == 0)
                 {
@@ -1930,18 +2235,16 @@ namespace DriveSync.WPF.ViewModels
                     return true;
                 }
 
+                // The files themselves, not only how many: the list of what would be deleted,
+                // with the question above it. It used to be a count in a message box.
                 var question = string.Format(
-                    LocalizationManager.Instance[
-                        keepingReplaced ? "MirrorWillDeleteKept" : "MirrorWillDelete"],
+                    LocalizationManager.Instance[keepingReplaced ? "MirrorWillDeleteKept" : "MirrorWillDelete"],
                     deletes,
-                    copies,
+                    preview.Changes.Count - deletes,
                     SelectedTargetRemote);
 
-                return ThemedMessageBox.Show(
-                    question,
-                    LocalizationManager.Instance["MirrorConfirmTitle"],
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning) == MessageBoxResult.Yes;
+                IsSyncing = false;
+                return ShowPreview(preview, SyncType.Mirror, question);
             }
             catch (OperationCanceledException)
             {
@@ -1962,6 +2265,100 @@ namespace DriveSync.WPF.ViewModels
                 _syncCancellationTokenSource?.Dispose();
                 _syncCancellationTokenSource = null;
             }
+        }
+
+        /// <summary>
+        /// Asks for the name of the location to be typed before a mirror into the whole of it, or a
+        /// two way sync over the whole of it. Named as a drive when the location is one.
+        /// </summary>
+        private bool ConfirmWholePlace(
+            SyncType syncType, string sourceRemote, string sourcePath, string targetRemote, string targetPath)
+        {
+            var (remote, path) = RcloneGuard.IsRoot(targetRemote, targetPath)
+                ? (targetRemote, targetPath)
+                : (sourceRemote, sourcePath);
+
+            var described = RcloneGuard.DescribeRoot(remote, path);
+
+            return TypedConfirmation.Ask(
+                string.Format(LocalizationManager.Instance["RootConfirmTitle"], described),
+                string.Format(
+                    LocalizationManager.Instance[syncType == SyncType.TwoWay ? "RootConfirmTwoWay" : "RootConfirmMirror"],
+                    described,
+                    remote),
+                remote,
+                LocalizationManager.Instance["RootConfirmAccept"]);
+        }
+
+        /// <summary>
+        /// Whether a two way sync would delete no more than the limit allows, from a trial run that
+        /// changes nothing. When it would, the list is shown with the reason and nothing is started.
+        /// A first run deletes nothing, and a trial run that fails is no reason to refuse: the real
+        /// run meets the same problem and says so, and rclone's own safeguard still applies.
+        /// </summary>
+        private async Task<bool> TwoWayWithinDeleteLimitAsync(
+            string sourceRemote, string sourcePath, string targetRemote, string targetPath)
+        {
+            int limit;
+            try
+            {
+                limit = AppSettings.Load().MaxDeleteLimit;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read the limit on deletions for a two way sync");
+                return true;
+            }
+
+            if (limit <= 0 || !TwoWayPairReady())
+            {
+                return true;
+            }
+
+            _syncCancellationTokenSource = new CancellationTokenSource();
+            SyncPreview? preview = null;
+
+            try
+            {
+                IsSyncing = true;
+                StatusIndicatorBrush = ColorScanning;
+                StatusMessage = LocalizationManager.Instance["CheckingTwoWayDeletes"];
+                CurrentFile = LocalizationManager.Instance["CheckingTwoWayDeletes"];
+
+                preview = await _rcloneService.PreviewSync(
+                    sourceRemote, sourcePath, targetRemote, targetPath, SyncType.TwoWay,
+                    new Progress<SyncProgress>(_ => { }),
+                    _syncCancellationTokenSource.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                StatusIndicatorBrush = ColorSkip;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not count what the two way sync would delete; the run goes ahead");
+                return true;
+            }
+            finally
+            {
+                IsSyncing = false;
+                CurrentFile = string.Empty;
+                _syncCancellationTokenSource?.Dispose();
+                _syncCancellationTokenSource = null!;
+            }
+
+            if (preview.Removals <= limit)
+            {
+                return true;
+            }
+
+            StatusMessage = string.Format(
+                LocalizationManager.Instance["PreviewOverDeleteLimitTwoWay"], preview.Removals, limit);
+            StatusIndicatorBrush = ColorSkip;
+            ShowPreview(preview, SyncType.TwoWay, question: null);
+            return false;
         }
 
         /// <summary>
@@ -2079,6 +2476,26 @@ namespace DriveSync.WPF.ViewModels
             var syncType = mode.Value;
             var twoWayPair = AppSettings.TwoWayPair(sourceRemote, sourcePath, targetRemote, targetPath);
 
+            // rsync, when chosen for this sync or needed for an rsync server. A snapshot run makes a
+            // new folder each time and deletes nothing, so the questions about deleting are not for it.
+            var viaRsync = UsesRsync;
+            var snapshots = viaRsync && ShowSnapshotChoice && MakeSnapshots;
+
+            // A copy with rclone into a new dated folder: a full copy, or the changes since it.
+            var dated = UsesRcloneDatedFolders;
+
+            if (viaRsync && syncType == SyncType.TwoWay)
+            {
+                StatusMessage = LocalizationManager.Instance["RsyncNoTwoWay"];
+                StatusIndicatorBrush = ColorSkip;
+                return;
+            }
+
+            if (viaRsync && !await EnsureRsyncReadyAsync())
+            {
+                return;
+            }
+
             // Mirroring is the one mode that removes files at the destination, and the person
             // starting it usually has no idea how many. Finding out first costs a trial run,
             // which changes nothing, and turns the one mistake that actually loses files into
@@ -2086,9 +2503,41 @@ namespace DriveSync.WPF.ViewModels
             //
             // Not asked again when carrying on with a run that was paused: the question was
             // answered when it started, and the files it named are already gone.
+            // Nor when the user has just looked over this very sync in its preview and chose
+            // "Sync now" there: the list they saw is the answer to the question.
+            var approved = string.Equals(_approvedByPreview, RunSignature(), StringComparison.Ordinal);
+            _approvedByPreview = null;
+
             if (!carryingOn &&
+                !approved &&
+                !snapshots &&
                 syncType == SyncType.Mirror &&
                 !await ConfirmMirrorAsync())
+            {
+                return;
+            }
+
+            // A mirror into the whole of a location or a drive, or a two way sync with either side
+            // one, is confirmed by typing its name: a click is given without reading. A run being
+            // carried on was confirmed when it started.
+            var rootConfirmed = carryingOn;
+            if (!carryingOn && !snapshots && RcloneService.CoversWholePlace(syncType, sourceRemote, sourcePath, targetRemote, targetPath))
+            {
+                if (!ConfirmWholePlace(syncType, sourceRemote, sourcePath, targetRemote, targetPath))
+                {
+                    StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                    StatusIndicatorBrush = ColorSkip;
+                    return;
+                }
+
+                rootConfirmed = true;
+            }
+
+            // A two way sync is held to the limit on deletions too. rclone's own safeguard for it
+            // is a share of all files, half by default, so a count is had from a trial run first.
+            // Not when the preview just shown was within the limit, which is what "Sync now" there means.
+            if (syncType == SyncType.TwoWay && !approved &&
+                !await TwoWayWithinDeleteLimitAsync(sourceRemote, sourcePath, targetRemote, targetPath))
             {
                 return;
             }
@@ -2096,6 +2545,13 @@ namespace DriveSync.WPF.ViewModels
             // Files a two way sync kept both versions of. Offered once the sync has ended and
             // the window is back to normal, rather than while it still shows a sync running.
             IReadOnlyList<TwoWayConflict>? conflictsFound = null;
+
+            // Where the files actually went: the destination, or a new dated folder in it.
+            var runTargetPath = targetPath;
+
+            // For the record of runs, which the statistics and the weekly report are made from.
+            var runStartedUtc = DateTime.UtcNow;
+            string? runLog = null;
 
             try
             {
@@ -2116,86 +2572,131 @@ namespace DriveSync.WPF.ViewModels
 
                 string syncLog;
 
-                try
+                if (viaRsync)
                 {
+                    // rsync, held to the same guards: the deletion limit, the whole of a place
+                    // confirmed by typing, kept copies, and the list of what it deleted.
+                    syncLog = await RsyncSync.RunAsync(
+                        _rcloneService,
+                        RsyncJobFor(sourceRemote, sourcePath, targetRemote, targetPath, syncType),
+                        progress,
+                        _syncCancellationTokenSource.Token,
+                        rootConfirmed,
+                        DeletionJob.ForSync(syncType));
+                }
+                else if (dated)
+                {
+                    // Into a folder no run has written before, so nothing there is replaced or
+                    // deleted; a changes folder leaves out what the full copy already has.
+                    // A paused run carries on into the folder it started, not into a new one.
+                    var plan = carryingOn && _datedPlanInProgress != null
+                        ? _datedPlanInProgress
+                        : await RcloneIncremental.DecideAsync(
+                            _rcloneService, targetRemote, targetPath, DateTime.Now, AppSettings.Load().IncrementalFullEveryDays);
+                    _datedPlanInProgress = plan;
+                    runTargetPath = RcloneIncremental.Join(targetPath, plan.Folder);
+                    CurrentSyncOperation = string.Format(
+                        LocalizationManager.Instance[plan.IsFull ? "DatedRunFull" : "DatedRunChanges"],
+                        plan.Folder,
+                        plan.CompareWith ?? string.Empty);
+
                     syncLog = await _rcloneService.SyncDirectories(
                         sourceRemote,
                         sourcePath,
                         targetRemote,
-                        targetPath,
+                        runTargetPath,
                         syncType,
                         progress,
-                        _syncCancellationTokenSource.Token);
+                        _syncCancellationTokenSource.Token,
+                        rootConfirmed: rootConfirmed,
+                        extraArguments: RcloneIncremental.CompareArguments(targetRemote, targetPath, plan));
                 }
-                catch (Exception ex) when (
-                    syncType == SyncType.TwoWay &&
-                    RcloneService.NeedsTwoWayFirstRun(ex.Message))
+                else
                 {
-                    // Whatever was known about this pair no longer holds.
-                    SetTwoWayPairReady(twoWayPair, false);
-
-                    // These two places have never been synced both ways together, so rclone
-                    // has no record of how they looked last time and cannot tell a new file
-                    // from a deleted one. The first run has to make them match, which means
-                    // deciding what "match" means, so it is put to the user rather than
-                    // assumed. Nothing has been changed at this point.
-                    var answer = ThemedMessageBox.Show(
-                        string.Format(
-                            LocalizationManager.Instance["TwoWayFirstRunQuestion"],
+                    try
+                    {
+                        syncLog = await _rcloneService.SyncDirectories(
                             sourceRemote,
-                            targetRemote),
-                        LocalizationManager.Instance["TwoWayFirstRunTitle"],
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning);
-
-                    if (answer != MessageBoxResult.Yes)
-                    {
-                        StatusMessage = LocalizationManager.Instance["SyncCancelled"];
-                        StatusIndicatorBrush = ColorSkip;
-                        return;
+                            sourcePath,
+                            targetRemote,
+                            targetPath,
+                            syncType,
+                            progress,
+                            _syncCancellationTokenSource.Token,
+                            rootConfirmed: rootConfirmed);
                     }
+                    catch (Exception ex) when (
+                        syncType == SyncType.TwoWay &&
+                        RcloneService.NeedsTwoWayFirstRun(ex.Message))
+                    {
+                        // Whatever was known about this pair no longer holds.
+                        SetTwoWayPairReady(twoWayPair, false);
 
-                    syncLog = await _rcloneService.SyncDirectories(
-                        sourceRemote,
-                        sourcePath,
-                        targetRemote,
-                        targetPath,
-                        syncType,
-                        progress,
-                        _syncCancellationTokenSource.Token,
-                        dryRun: false,
-                        twoWayFirstRun: true);
-                }
-                catch (Exception ex) when (
-                    syncType == SyncType.TwoWay &&
-                    RcloneService.TwoWayAllChanged(ex.Message))
-                {
-                    // rclone stops when every file on one side changed, which is how a wrong
-                    // folder or a damaged drive tends to look. It can also just be a small
-                    // folder where everything was edited, so the user decides. Nothing has
-                    // been changed at this point.
-                    if (ThemedMessageBox.Show(
-                            LocalizationManager.Instance["TwoWayAllChangedQuestion"],
-                            LocalizationManager.Instance["TwoWayAllChangedTitle"],
+                        // These two places have never been synced both ways together, so rclone
+                        // has no record of how they looked last time and cannot tell a new file
+                        // from a deleted one. The first run has to make them match, which means
+                        // deciding what "match" means, so it is put to the user rather than
+                        // assumed. Nothing has been changed at this point.
+                        var answer = ThemedMessageBox.Show(
+                            string.Format(
+                                LocalizationManager.Instance["TwoWayFirstRunQuestion"],
+                                sourceRemote,
+                                targetRemote),
+                            LocalizationManager.Instance["TwoWayFirstRunTitle"],
                             MessageBoxButton.YesNo,
-                            MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                    {
-                        StatusMessage = LocalizationManager.Instance["SyncCancelled"];
-                        StatusIndicatorBrush = ColorSkip;
-                        return;
-                    }
+                            MessageBoxImage.Warning);
 
-                    syncLog = await _rcloneService.SyncDirectories(
-                        sourceRemote,
-                        sourcePath,
-                        targetRemote,
-                        targetPath,
-                        syncType,
-                        progress,
-                        _syncCancellationTokenSource.Token,
-                        dryRun: false,
-                        twoWayFirstRun: false,
-                        twoWayForce: true);
+                        if (answer != MessageBoxResult.Yes)
+                        {
+                            StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                            StatusIndicatorBrush = ColorSkip;
+                            return;
+                        }
+
+                        syncLog = await _rcloneService.SyncDirectories(
+                            sourceRemote,
+                            sourcePath,
+                            targetRemote,
+                            targetPath,
+                            syncType,
+                            progress,
+                            _syncCancellationTokenSource.Token,
+                            dryRun: false,
+                            twoWayFirstRun: true,
+                            rootConfirmed: rootConfirmed);
+                    }
+                    catch (Exception ex) when (
+                        syncType == SyncType.TwoWay &&
+                        RcloneService.TwoWayAllChanged(ex.Message))
+                    {
+                        // rclone stops when every file on one side changed, which is how a wrong
+                        // folder or a damaged drive tends to look. It can also just be a small
+                        // folder where everything was edited, so the user decides. Nothing has
+                        // been changed at this point.
+                        if (ThemedMessageBox.Show(
+                                LocalizationManager.Instance["TwoWayAllChangedQuestion"],
+                                LocalizationManager.Instance["TwoWayAllChangedTitle"],
+                                MessageBoxButton.YesNo,
+                                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                        {
+                            StatusMessage = LocalizationManager.Instance["SyncCancelled"];
+                            StatusIndicatorBrush = ColorSkip;
+                            return;
+                        }
+
+                        syncLog = await _rcloneService.SyncDirectories(
+                            sourceRemote,
+                            sourcePath,
+                            targetRemote,
+                            targetPath,
+                            syncType,
+                            progress,
+                            _syncCancellationTokenSource.Token,
+                            dryRun: false,
+                            twoWayFirstRun: false,
+                            twoWayForce: true,
+                            rootConfirmed: rootConfirmed);
+                    }
                 }
 
                 if (syncType == SyncType.TwoWay)
@@ -2206,6 +2707,7 @@ namespace DriveSync.WPF.ViewModels
                 }
 
                 _lastRunOutcome = RunOutcome.Succeeded;
+                runLog = syncLog;
 
                 var historyItem = new SyncHistoryItem
                 {
@@ -2213,8 +2715,8 @@ namespace DriveSync.WPF.ViewModels
                     Description = string.Format(
                         LocalizationManager.Instance["HistorySynced"],
                         $"{sourceRemote}:{sourcePath}",
-                        $"{targetRemote}:{targetPath}",
-                        mode.DisplayName),
+                        $"{targetRemote}:{runTargetPath}",
+                        RunName(mode.DisplayName, viaRsync, snapshots)),
                     Log = syncLog,
 
                     // Kept because a move cannot be told from a replacement by reading the log
@@ -2327,6 +2829,7 @@ namespace DriveSync.WPF.ViewModels
                 // failure, and said as what it is: the rest follows with the next run.
                 _lastRunOutcome = RunOutcome.Succeeded;
                 _pausing = false;
+                runLog = limit.Log;
 
                 SyncHistory.Insert(0, new SyncHistoryItem
                 {
@@ -2334,8 +2837,8 @@ namespace DriveSync.WPF.ViewModels
                     Description = string.Format(
                         LocalizationManager.Instance["HistoryStoppedAtLimit"],
                         $"{sourceRemote}:{sourcePath}",
-                        $"{targetRemote}:{targetPath}",
-                        mode.DisplayName),
+                        $"{targetRemote}:{runTargetPath}",
+                        RunName(mode.DisplayName, viaRsync, snapshots)),
                     Log = limit.Log,
                     Mode = syncType.ToString()
                 });
@@ -2375,9 +2878,29 @@ namespace DriveSync.WPF.ViewModels
                 CurrentSyncOperation = "";
                 _syncCancellationTokenSource?.Dispose();
                 _syncCancellationTokenSource = null;
+
+                // Kept only for a run that is paused, to carry on into the same folder.
+                if (!IsPaused)
+                {
+                    _datedPlanInProgress = null;
+                }
             }
 
             NoteRunOnJobs(sourceRemote, sourcePath, targetRemote, targetPath, syncType);
+
+            if (_lastRunOutcome != RunOutcome.Declined)
+            {
+                var outcome = _lastRunOutcome switch
+                {
+                    RunOutcome.Succeeded => RunRecord.Succeeded,
+                    RunOutcome.Cancelled => RunRecord.Cancelled,
+                    _ => RunRecord.Failed
+                };
+
+                var record = (Source: $"{sourceRemote}:{sourcePath}", Target: $"{targetRemote}:{runTargetPath}", Mode: syncType.ToString(), Log: runLog);
+                _ = Task.Run(() => RunLedger.RecordRun(record.Source, record.Target, record.Mode, outcome, record.Log, runStartedUtc));
+                RefreshHomeSoon();
+            }
 
             if (conflictsFound?.Count > 0)
             {
@@ -2503,14 +3026,35 @@ namespace DriveSync.WPF.ViewModels
                     _logger.LogWarning(ex, "Could not read the kinds of the storage locations");
                 }
 
-                if (remotes != null && remotes.Any())
+                // The rsync servers the user added, under names no rclone location can have.
+                var rsyncServers = RsyncServers.All();
+
+                if ((remotes != null && remotes.Any()) || rsyncServers.Count > 0)
                 {
-                    foreach (var remote in remotes)
+                    foreach (var remote in remotes ?? Array.Empty<string>())
                     {
                         var name = remote.TrimEnd(':');
                         AvailableRemotes.Add(name);
                         RemoteChoices.Add(RemotePresentations.For(
                             name, TypeOf(name), _localFolders.Contains(name)));
+                    }
+
+                    foreach (var server in rsyncServers)
+                    {
+                        var name = RsyncServers.LocationName(server);
+                        AvailableRemotes.Add(name);
+                        RemoteChoices.Add(RemotePresentations.For(name, "rsyncd"));
+                    }
+
+                    // A location with a one-letter name, made outside DriveSync, is read by rclone as
+                    // the drive of that letter. Nothing is ever done with it; said here rather than
+                    // only when something is refused.
+                    var driveLike = AvailableRemotes.FirstOrDefault(RcloneGuard.IsDriveLetterName);
+                    if (driveLike != null)
+                    {
+                        StatusMessage = string.Format(
+                            LocalizationManager.Instance["OneLetterRemoteWarning"], driveLike, driveLike.ToUpperInvariant());
+                        StatusIndicatorBrush = ColorSkip;
                     }
 
                     OnPropertyChanged(nameof(SourceLook));
@@ -2521,6 +3065,14 @@ namespace DriveSync.WPF.ViewModels
                     // config has been read, which happens after they were first chosen.
                     OnPropertyChanged(nameof(IsSourceLocal));
                     OnPropertyChanged(nameof(IsTargetLocal));
+
+                    // Whether the two chosen places overlap can depend on where the folders of
+                    // this computer are, which is known only now.
+                    OnPropertyChanged(nameof(IsSamePlace));
+                    OnPropertyChanged(nameof(IsValid));
+                    OnPropertyChanged(nameof(SyncSummary));
+                    OnPropertyChanged(nameof(CanStartRun));
+                    OnPropertyChanged(nameof(CanUseSyncButton));
 
                     ForgetMissingChoices();
 
@@ -2548,6 +3100,9 @@ namespace DriveSync.WPF.ViewModels
                     );
 
                     StatusIndicatorBrush = ColorCheck;
+
+                    // A job asked for from a shortcut before the locations were known.
+                    ApplyCommandLineJobs();
                 }
                 else
                 {
@@ -2629,7 +3184,13 @@ namespace DriveSync.WPF.ViewModels
             public string? SourcePath { get; set; }
             public string? TargetRemote { get; set; }
             public string? TargetPath { get; set; }
+            public bool UseRsync { get; set; }
+            public bool Snapshots { get; set; }
         }
+
+        partial void OnUseRsyncChanged(bool value) => RememberJob();
+
+        partial void OnMakeSnapshotsChanged(bool value) => RememberJob();
 
         private static string LastJobFilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -2658,7 +3219,9 @@ namespace DriveSync.WPF.ViewModels
                     SourceRemote = SelectedSourceRemote,
                     SourcePath = SourcePath,
                     TargetRemote = SelectedTargetRemote,
-                    TargetPath = TargetPath
+                    TargetPath = TargetPath,
+                    UseRsync = UseRsync,
+                    Snapshots = MakeSnapshots
                 }));
             }
             catch (Exception ex)
@@ -2717,6 +3280,9 @@ namespace DriveSync.WPF.ViewModels
                 TargetPath = job.TargetPath ?? string.Empty;
                 _ = RefreshSpaceAsync(target, forSource: false);
             }
+
+            UseRsync = job.UseRsync;
+            MakeSnapshots = job.Snapshots;
         }
 
         /// <summary>
@@ -2824,24 +3390,24 @@ namespace DriveSync.WPF.ViewModels
         {
             try
             {
-                var settings = AppSettings.Load();
-                var known = settings.TwoWayBaselines.Contains(pair);
-
-                if (ready == known)
+                if (AppSettings.Load().TwoWayBaselines.Contains(pair) == ready)
                 {
                     return;
                 }
 
-                if (ready)
+                // Changed on the settings as they are on disk at that moment, so nothing saved
+                // meanwhile is put back.
+                AppSettings.Update(settings =>
                 {
-                    settings.TwoWayBaselines.Add(pair);
-                }
-                else
-                {
-                    settings.TwoWayBaselines.Remove(pair);
-                }
-
-                settings.Save();
+                    if (ready && !settings.TwoWayBaselines.Contains(pair))
+                    {
+                        settings.TwoWayBaselines.Add(pair);
+                    }
+                    else if (!ready)
+                    {
+                        settings.TwoWayBaselines.Remove(pair);
+                    }
+                });
             }
             catch (Exception ex)
             {
@@ -2852,6 +3418,11 @@ namespace DriveSync.WPF.ViewModels
         [RelayCommand]
         private void ScheduleSync()
         {
+            if (SelectedSyncMode == null)
+            {
+                return;
+            }
+
             // A two way sync has to be run once with someone watching, because its first run
             // for a pair of places asks a question only a person can answer. Until that has
             // happened there is nothing for an unattended run to build on, so it is refused
@@ -2878,6 +3449,10 @@ namespace DriveSync.WPF.ViewModels
             {
                 scheduleWindow.Owner = Application.Current.MainWindow;
             }
+
+            // The program and the dated folders as chosen on screen, so the schedule does what the
+            // sync it was made from does; it used to start as a plain copy with rclone.
+            scheduleWindow.PresetEngine(UsesRsync, ShowSnapshotChoice && MakeSnapshots);
 
             scheduleWindow.ShowDialog();
         }
@@ -2907,6 +3482,20 @@ namespace DriveSync.WPF.ViewModels
         /// Opens the list of schedules this app has already created, so they can be run,
         /// paused or removed without going to the Windows Task Scheduler.
         /// </summary>
+        /// <summary>Everything DriveSync deleted or set aside, newest first.</summary>
+        [RelayCommand]
+        private void OpenDeletionLog()
+        {
+            var window = new DeletionLogWindow();
+
+            if (Application.Current?.MainWindow != null)
+            {
+                window.Owner = Application.Current.MainWindow;
+            }
+
+            window.ShowDialog();
+        }
+
         /// <summary>
         /// Opens the window that brings back files a sync replaced or removed.
         /// </summary>
@@ -2942,6 +3531,9 @@ namespace DriveSync.WPF.ViewModels
 
         private void OnSyncProgress(SyncProgress progress)
         {
+            // Once a second, with the figures: what limit holds the run back now.
+            RefreshSpeedLimitNow();
+
             if (!Application.Current.Dispatcher.CheckAccess())
             {
                 Application.Current.Dispatcher.Invoke(() => OnSyncProgress(progress));
@@ -2959,34 +3551,32 @@ namespace DriveSync.WPF.ViewModels
 
                 if (shouldUpdate)
                 {
-                    string operationKey = progress.CurrentOperation?.ToUpper() ?? "SYNC";
+                    // The operation as the engine says it, already in the language showing. It
+                    // used to be matched against "COPY", "DELETE" and the like, which no engine
+                    // says, so every run read "Scanning for changes" whatever it was doing; and
+                    // since that never equalled what the engine said, the check above always
+                    // found it changed.
+                    CurrentSyncOperation = string.IsNullOrWhiteSpace(progress.CurrentOperation)
+                        ? LocalizationManager.Instance["ScanningForChanges"]
+                        : progress.CurrentOperation;
 
-                    // Update the operation display
-                    CurrentSyncOperation = operationKey switch
-                    {
-                        "CHECK" => LocalizationManager.Instance["CheckOperation"],
-                        "COPY" => LocalizationManager.Instance["CopyOperation"],
-                        "DELETE" => LocalizationManager.Instance["DeleteOperation"],
-                        "SKIP" => LocalizationManager.Instance["SkipOperation"],
-                        "SCANNING" => LocalizationManager.Instance["ScanningOperation"],
-                        _ => LocalizationManager.Instance["ScanningForChanges"]
-                    };
+                    ProgressLine.TryRead(progress.CurrentFile, out var kind, out _, out _, out _);
 
-                    // Set the appropriate status color  
-                    StatusIndicatorBrush = operationKey switch
+                    StatusIndicatorBrush = progress.IsScanning ? ColorScanning : kind switch
                     {
-                        "CHECK" => ColorCheck,
-                        "COPY" => ColorCopy,
-                        "DELETE" => ColorDelete,
-                        "SKIP" => ColorSkip,
-                        "SCANNING" => ColorScanning,
+                        ProgressLine.Copy or ProgressLine.Move => ColorCopy,
+                        ProgressLine.Delete => ColorDelete,
+                        ProgressLine.Skip => ColorSkip,
                         _ => ColorCheck
                     };
 
                     if (!string.IsNullOrWhiteSpace(progress.CurrentFile))
                     {
                         CurrentFile = progress.CurrentFile;
-                        StatusMessage = $"{CurrentSyncOperation}: {CurrentFile}";
+
+                        // In words, "Copying files: photos/a.jpg": the status bar used to show
+                        // the line itself, braces and all, after "Scanning for changes".
+                        StatusMessage = ProgressLine.Describe(CurrentFile);
                     }
 
                     if (progress.PercentComplete >= 0 && progress.PercentComplete <= 100)
@@ -3073,15 +3663,29 @@ namespace DriveSync.WPF.ViewModels
 
                 appResources.Add(newTheme);
 
+                // Windows 11's Fluent colours and controls, light or dark with the rest, and Mica
+                // behind every window drawn in the matching shade.
+                try
+                {
+                    Wpf.Ui.Appearance.ApplicationThemeManager.Apply(
+                        isDarkTheme ? Wpf.Ui.Appearance.ApplicationTheme.Dark : Wpf.Ui.Appearance.ApplicationTheme.Light,
+                        Wpf.Ui.Controls.WindowBackdropType.Mica,
+                        updateAccent: false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not switch the Fluent controls to the {Theme} theme", effectiveTheme);
+                }
+
                 // After the theme is in place, take the accent from Windows so the
                 // application matches the colour the user chose for the system.
                 SystemAppearance.ApplyAccent(isDarkTheme);
+                FluentResources.Prepare();
 
                 // Only update settings if not using system theme
-                if (!settings.UseSystemTheme)
+                if (!settings.UseSystemTheme && !string.Equals(settings.Theme, effectiveTheme, StringComparison.Ordinal))
                 {
-                    settings.Theme = effectiveTheme;
-                    settings.Save();
+                    AppSettings.Update(fresh => fresh.Theme = effectiveTheme);
                     _logger.LogInformation($"Saved theme settings - Theme: {effectiveTheme}, UseSystemTheme: false");
                 }
 

@@ -77,6 +77,7 @@ namespace DriveSync.WPF.Services
                 var settings = AppSettings.Load();
                 var since = settings.LastScheduledCheckUtc;
                 var failures = new List<string>();
+                var checksWithDifferences = new List<string>();
                 var newest = since;
 
                 using (var service = new TaskService())
@@ -119,7 +120,12 @@ namespace DriveSync.WPF.Services
                             continue;
                         }
 
-                        if (result != ResultSuccess && result != ResultRunning && result != ResultNeverRun)
+                        // A check that found differences is told as what it is, not as a failure.
+                        if (result == ScheduledRun.CheckFoundDifferences && ScheduledRun.IsCheckSchedule(task))
+                        {
+                            checksWithDifferences.Add(DescribeTask(task));
+                        }
+                        else if (result != ResultSuccess && result != ResultRunning && result != ResultNeverRun)
                         {
                             failures.Add(DescribeTask(task));
                         }
@@ -128,8 +134,25 @@ namespace DriveSync.WPF.Services
 
                 if (newest > since)
                 {
-                    settings.LastScheduledCheckUtc = newest;
-                    settings.Save();
+                    // Only this one setting, on the settings as they are now: saving the whole copy
+                    // read at the start put back anything saved meanwhile.
+                    AppSettings.Update(fresh =>
+                    {
+                        if (newest > fresh.LastScheduledCheckUtc)
+                        {
+                            fresh.LastScheduledCheckUtc = newest;
+                        }
+                    });
+                }
+
+                if (checksWithDifferences.Count > 0)
+                {
+                    Show(
+                        LocalizationManager.Instance["NotifyCheckDifferencesTitle"],
+                        string.Format(
+                            LocalizationManager.Instance["NotifyCheckDifferencesBody"],
+                            checksWithDifferences.Count,
+                            string.Join(", ", checksWithDifferences.Take(3))));
                 }
 
                 if (failures.Count == 0)

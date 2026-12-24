@@ -1,0 +1,85 @@
+<UserControl x:Class="DriveSync.WPF.Views.CommandPalette"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:loc="clr-namespace:DriveSync.WPF.Localization">
+
+    <!-- Find anything and do it by typing: a page, a window, a saved job to run, a location to
+         copy from or to. Ctrl+K anywhere in the main window, or the search box at the top of the
+         navigation pane. -->
+    <Grid>
+        <!-- The window behind, dimmed; a click on it closes the palette. -->
+        <Border x:Name="Backdrop" Background="{DynamicResource SmokeFillColorDefaultBrush}"
+                MouseLeftButtonDown="Backdrop_MouseLeftButtonDown"/>
+
+        <Border Width="600" VerticalAlignment="Top" Margin="0,56,0,0"
+                Background="{DynamicResource SolidBackgroundFillColorQuarternaryBrush}"
+                BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="8">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.28" Color="Black"/>
+            </Border.Effect>
+            <StackPanel>
+                <Grid Margin="4,4,4,8">
+                    <ui:SymbolIcon Symbol="Search24" FontSize="16" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                   Margin="10,0,0,0" Panel.ZIndex="1"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBox x:Name="Query"
+                             Text="{Binding PaletteQuery, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="15"
+                             Padding="34,7,10,7"
+                             PreviewKeyDown="Query_PreviewKeyDown"/>
+                </Grid>
+
+                <ListBox x:Name="Results"
+                         ItemsSource="{Binding PaletteResults}"
+                         SelectedItem="{Binding SelectedPaletteItem}"
+                         MaxHeight="380"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         PreviewMouseLeftButtonUp="Results_PreviewMouseLeftButtonUp"
+                         Background="Transparent"
+                         BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="2,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="{Binding Symbol}" FontSize="16" Margin="2,0,12,0" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="14" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Subtitle}" FontSize="12" VerticalAlignment="Center"
+                                           Margin="12,0,4,0" MaxWidth="240" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PaletteNoResults]}"
+                           Margin="14,6,0,10" FontSize="13"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding PaletteResults.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+                        Margin="0,6,0,0" Padding="10,7,10,2">
+                    <TextBlock Text="{Binding Source={x:Static loc:LocalizationManager.Instance}, Path=[PaletteHint]}"
+                               FontSize="11.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                </Border>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

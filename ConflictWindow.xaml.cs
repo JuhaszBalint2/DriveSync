@@ -174,8 +174,22 @@ namespace DriveSync.WPF.Views
 
             if (failed == 0 && Rows.All(r => r.Choice == ConflictRow.KeepBoth))
             {
-                DialogResult = true;
-                Close();
+                // Closed by hand while the conflicts were being settled: setting a closed
+                // window's result throws, from a handler nothing can catch.
+                if (IsLoaded)
+                {
+                    try
+                    {
+                        DialogResult = true;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Not shown as a dialog.
+                    }
+
+                    Close();
+                }
+
                 return;
             }
 

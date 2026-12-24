@@ -224,7 +224,10 @@ namespace DriveSync.WPF.Services
                     return cacheFile;
                 }
 
-                var partialFile = cacheFile + ".part";
+                // A name of its own for each download: the grid and the preview pane can ask for
+                // the same picture at once, and sharing one name, the second found its file
+                // moved away by the first and showed nothing.
+                var partialFile = cacheFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
                 try
                 {
                     await _rcloneService
@@ -237,8 +240,7 @@ namespace DriveSync.WPF.Services
                         return null;
                     }
 
-                    File.Move(partialFile, cacheFile, overwrite: true);
-                    return cacheFile;
+                    return PutInPlace(partialFile, cacheFile);
                 }
                 catch
                 {
@@ -282,7 +284,7 @@ namespace DriveSync.WPF.Services
                 return frameFile;
             }
 
-            var partialFile = frameFile + ".part";
+            var partialFile = frameFile + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
             try
             {
                 var server = _servers.GetOrAdd(remote, name => new RcloneHttpServer(name, _logger));
@@ -302,8 +304,7 @@ namespace DriveSync.WPF.Services
                     return null;
                 }
 
-                File.Move(partialFile, frameFile, overwrite: true);
-                return frameFile;
+                return PutInPlace(partialFile, frameFile);
             }
             catch (OperationCanceledException)
             {
@@ -489,6 +490,30 @@ namespace DriveSync.WPF.Services
             catch
             {
                 // Leftovers are picked up by the next trim.
+            }
+        }
+
+        /// <summary>
+        /// Puts a finished download in the cache under its name. When another request for the
+        /// same file got there first, and its copy is in use being shown, that copy is used and
+        /// this one let go: both are the same file.
+        /// </summary>
+        private static string? PutInPlace(string partialFile, string cacheFile)
+        {
+            try
+            {
+                File.Move(partialFile, cacheFile, overwrite: true);
+                return cacheFile;
+            }
+            catch (IOException) when (IsUsable(cacheFile))
+            {
+                Delete(partialFile);
+                return cacheFile;
+            }
+            catch (UnauthorizedAccessException) when (IsUsable(cacheFile))
+            {
+                Delete(partialFile);
+                return cacheFile;
             }
         }
 

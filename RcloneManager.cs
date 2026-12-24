@@ -62,7 +62,11 @@ namespace DriveSync.Infrastructure.Services
             EnsureBaseDirectoryExists();
         }
 
-        public async Task InitializeAsync()
+        /// <param name="allowDownload">
+        /// False when the user has just declined the update: the rclone there is is used, and
+        /// nothing is downloaded in the background in place of the answer they gave.
+        /// </param>
+        public async Task InitializeAsync(bool allowDownload = true)
         {
             try
             {
@@ -85,7 +89,7 @@ namespace DriveSync.Infrastructure.Services
                     CurrentRclonePath = existingPath;
                     StatusMessage?.Invoke(this, $"Using rclone v{latestVersion}");
                 }
-                else if (isUpdateAvailable)
+                else if (isUpdateAvailable && allowDownload)
                 {
                     _logger.LogInformation($"Updating rclone from v{currentVersion} to v{latestVersion}");
                     StatusMessage?.Invoke(this, $"Downloading rclone v{latestVersion}...");
@@ -265,12 +269,19 @@ namespace DriveSync.Infrastructure.Services
 
         private async Task<bool> ExtractRclone(string zipPath, string extractPath)
         {
+            var createdFolder = false;
+            string? newExecutable = null;
+
             try
             {
                 _logger.LogInformation($"Extracting rclone to {extractPath}");
                 StatusMessage?.Invoke(this, "Extracting rclone...");
 
-                if (!Directory.Exists(extractPath))
+                // Whether this run made the folder: only then is it taken away again on failure.
+                // It used to be removed whatever it held, so a failed reinstall of a version that
+                // was already there and working took the working copy with it.
+                createdFolder = !Directory.Exists(extractPath);
+                if (createdFolder)
                 {
                     Directory.CreateDirectory(extractPath);
                 }
@@ -285,13 +296,15 @@ namespace DriveSync.Infrastructure.Services
                         throw new FileNotFoundException("rclone.exe not found in zip archive");
                     }
 
+                    // Unpacked beside the one there, and put in its place only once whole. The old
+                    // one used to be deleted first, leaving none at all if unpacking then failed,
+                    // or if a sync had it open and the delete went through only part of the way.
                     string rcloneExecutable = Path.Combine(extractPath, "rclone.exe");
-                    if (File.Exists(rcloneExecutable))
-                    {
-                        File.Delete(rcloneExecutable);
-                    }
+                    newExecutable = rcloneExecutable + ".new-" + Guid.NewGuid().ToString("N").Substring(0, 8);
 
-                    await Task.Run(() => rcloneEntry.ExtractToFile(rcloneExecutable));
+                    await Task.Run(() => rcloneEntry.ExtractToFile(newExecutable));
+                    File.Move(newExecutable, rcloneExecutable, overwrite: true);
+                    newExecutable = null;
                 }
 
                 // Cleanup zip file after successful extraction
@@ -312,12 +325,18 @@ namespace DriveSync.Infrastructure.Services
                 _logger.LogError(ex, "Error extracting rclone");
                 OperationResult?.Invoke(this, ("Error extracting rclone", true));
 
-                // Cleanup on failure
+                // Only what this run left half done: the partly unpacked file, and the folder if
+                // this run made it and nothing else is in it.
                 try
                 {
-                    if (Directory.Exists(extractPath))
+                    if (newExecutable != null && File.Exists(newExecutable))
                     {
-                        Directory.Delete(extractPath, true);
+                        File.Delete(newExecutable);
+                    }
+
+                    if (createdFolder && Directory.Exists(extractPath) && !Directory.EnumerateFileSystemEntries(extractPath).Any())
+                    {
+                        Directory.Delete(extractPath, false);
                     }
                 }
                 catch

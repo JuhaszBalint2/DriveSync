@@ -81,8 +81,12 @@ namespace DriveSync.WPF.Views
             try
             {
                 using var service = new TaskService();
+                // Sync and check schedules only, as the notifications about them count them: a
+                // helper task an old version registered under the same prefix was listed too, and
+                // offered for editing it could not be.
                 var ours = service.RootFolder.AllTasks
-                    .Where(t => t.Name.StartsWith(TaskNamePrefix, StringComparison.OrdinalIgnoreCase))
+                    .Where(t => t.Name.StartsWith(TaskNamePrefix, StringComparison.OrdinalIgnoreCase) &&
+                                DriveSync.WPF.Services.ScheduledRun.IsSyncSchedule(t))
                     .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase);
 
                 foreach (var task in ours)

@@ -56,6 +56,28 @@ namespace DriveSync.Infrastructure.Services
             arguments.Add("127.0.0.1:0");
         }
 
+        /// <summary>
+        /// The same, on a port chosen here rather than by rclone, for an rclone whose output goes
+        /// to a log file and so never says where it listens. The port is free when chosen; rclone
+        /// answers on it once it has started, and calls before then simply get no answer.
+        /// </summary>
+        public void AddArgumentsOnFreePort(IList<string> arguments)
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+
+            arguments.Add("--rc");
+            arguments.Add("--rc-addr");
+            arguments.Add("127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+            _address = "http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
+        }
+
+        /// <summary>Whether a line of rclone's output is only it saying where it listens.</summary>
+        public static bool IsServingLine(string? line) => line != null && ServingLine.IsMatch(line);
+
         /// <summary>The credentials, given to that one process only.</summary>
         public void AddEnvironment(ProcessStartInfo startInfo)
         {

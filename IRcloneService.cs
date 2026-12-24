@@ -53,8 +53,19 @@ namespace DriveSync.Infrastructure.Services
         /// Removes a file, or a folder and everything inside it. rclone has a separate
         /// command for each, and asking the wrong one either refuses or takes far more than
         /// was meant, so which it is has to be known rather than guessed.
+        /// On this computer it goes to the Recycle Bin; something that cannot is left alone,
+        /// with <see cref="DriveSync.WPF.Services.NoRecycleBinException"/>, unless deleting it
+        /// for good was confirmed. Whatever is deleted is added to the list of deleted files.
         /// </summary>
-        Task DeleteEntry(string remote, string path, bool isDirectory, CancellationToken cancellationToken = default);
+        Task DeleteEntry(
+            string remote,
+            string path,
+            bool isDirectory,
+            CancellationToken cancellationToken = default,
+            DriveSync.WPF.Services.DeletionDetails? details = null);
+
+        /// <summary>How many files a place holds and how large they are together.</summary>
+        Task<(long Files, long Bytes)> CountFiles(string remote, string path, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Writes down where a sync is writing, when that sync keeps what it replaces, so the
@@ -232,13 +243,22 @@ namespace DriveSync.Infrastructure.Services
         /// Reads every file from both places and compares the contents themselves, for places
         /// that share no kind of checksum. Slow: everything is downloaded.
         /// </param>
+        /// <param name="oneWay">
+        /// Only whether everything at the source is at the destination, unchanged: files found
+        /// only at the destination, as a copy leaves them, are not counted as differences.
+        /// </param>
+        /// <param name="settings">Whose filters to compare with: the user's when none are given.</param>
+        /// <param name="reportFile">Where rclone writes one line per file and what it found.</param>
         Task<CheckOutcome> CompareDirectories(
             string sourceRemote,
             string sourcePath,
             string targetRemote,
             string targetPath,
             CancellationToken cancellationToken = default,
-            bool download = false);
+            bool download = false,
+            bool oneWay = false,
+            DriveSync.WPF.AppSettings? settings = null,
+            string? reportFile = null);
 
         /// <summary>
         /// A link anyone can open, for providers that offer them. With an expiry, such as "7d",
@@ -295,12 +315,51 @@ namespace DriveSync.Infrastructure.Services
         Task<IReadOnlyList<DuplicateSet>> FindDuplicates(
             string remote, string path, CancellationToken cancellationToken = default);
 
+        /// <summary>The kinds of checksum a location keeps for its files, as rclone names them.</summary>
+        Task<IReadOnlyList<string>> GetHashKinds(string remote, CancellationToken cancellationToken = default);
+
+        /// <summary>Writes every file's checksum under the path to a new file on this computer.</summary>
+        Task<int> WriteChecksumList(
+            string remote, string path, string hashKind, bool download, string listFile,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Compares the files under the path with a checksum list made earlier, changing nothing.</summary>
+        Task<ChecksumReport> CheckAgainstChecksumList(
+            string remote, string path, string hashKind, string listFile, bool download,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Packs a folder into a new archive file on this computer.</summary>
+        Task CreateArchive(string remote, string folder, string archiveFile, CancellationToken cancellationToken = default);
+
+        /// <summary>Unpacks an archive into a new folder beside it, and returns that folder's name.</summary>
+        Task<string> ExtractArchive(string remote, string archivePath, CancellationToken cancellationToken = default);
+
+        /// <summary>Writes every file under the path, with size and date, to a new CSV file on this computer.</summary>
+        Task<int> ExportFileList(string remote, string path, string csvFile, CancellationToken cancellationToken = default);
+
         /// <summary>
         /// Changes the speed of the sync running now, without stopping it: one rate such as "2M",
-        /// "1M:off" for upload and download apart, or "off" for full speed. False when nothing is
-        /// running or rclone did not take it.
+        /// "1M:off" for upload and download apart, or "off" for full speed, held until it ends; or
+        /// null to go back to the settings, their hours and the shared limit. False when nothing
+        /// is running.
         /// </summary>
-        Task<bool> SetRunningBandwidthAsync(string rate, CancellationToken cancellationToken = default);
+        Task<bool> SetRunningBandwidthAsync(string? rate, CancellationToken cancellationToken = default);
+
+        /// <summary>The running sync's place in the shared speed limit, or null when none runs.</summary>
+        DriveSync.WPF.Services.BandwidthMember? RunningBandwidth { get; }
+
+        /// <summary>
+        /// Puts one moment of a copy kept as dated folders back together, in a new folder beside
+        /// them: the changes folder chosen, and the full copy it was compared with for the rest.
+        /// Returns the new folder's name.
+        /// </summary>
+        Task<string> AssembleDatedCopy(string remote, string parentPath, string changesFolder, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// What a folder holds at every depth, added up from one listing, for the view of what
+        /// takes up space. Reads only; reports how many files it has counted so far.
+        /// </summary>
+        Task<SpaceNode> ScanSpace(string remote, string path, IProgress<long>? progress, CancellationToken cancellationToken = default);
 
         /// <summary>What the folders directly under this path add up to, largest first.</summary>
         Task<IReadOnlyList<FolderUsage>> GetFolderUsage(
@@ -329,6 +388,10 @@ namespace DriveSync.Infrastructure.Services
             AppSettings? settings = null,
             bool twoWayForce = false);
 
+        /// <param name="rootConfirmed">
+        /// The user typed the name of the location or drive this mirror or two way sync covers the
+        /// whole of. Without it such a run is refused before it starts.
+        /// </param>
         Task<string> SyncDirectories(
             string sourceRemote,
             string sourcePath,
@@ -339,6 +402,24 @@ namespace DriveSync.Infrastructure.Services
             CancellationToken cancellationToken,
             bool dryRun = false,
             bool twoWayFirstRun = false,
-            bool twoWayForce = false);
+            bool twoWayForce = false,
+            string? reportFile = null,
+            bool ignoreDeleteLimit = false,
+            bool rootConfirmed = false,
+            IReadOnlyList<string>? extraArguments = null);
+
+        /// <summary>
+        /// What a sync would do to which files, from a trial run that changes nothing. A mirror
+        /// lists every file it would delete, even past the limit on deletions.
+        /// </summary>
+        Task<DriveSync.WPF.Services.SyncPreview> PreviewSync(
+            string sourceRemote,
+            string sourcePath,
+            string targetRemote,
+            string targetPath,
+            SyncType syncType,
+            IProgress<SyncProgress> progress,
+            CancellationToken cancellationToken,
+            bool twoWayFirstRun = false);
     }
 }
