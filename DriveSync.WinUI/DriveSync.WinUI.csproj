@@ -29,6 +29,21 @@
   <ItemGroup>
     <ProjectReference Include="..\DriveSync.Core\DriveSync.Core.csproj" />
   </ItemGroup>
+  <!-- While the port is under way: build without the view models still being moved over. -->
+  <ItemGroup Condition="'$(SkipPorted)' == 'true'">
+    <Compile Remove="Ported\**" />
+  </ItemGroup>
+  <!-- For finding which page the XAML compiler stops on: -p:SkipXaml=Views/A.xaml;Views/B.xaml -->
+  <ItemGroup Condition="'$(SkipXaml)' != ''">
+    <Page Remove="$(SkipXaml)" />
+  </ItemGroup>
+  <!-- A first version of the text prompt, kept but no longer built: TextPromptView replaced it. -->
+  <ItemGroup>
+    <Page Remove="Views\TextPromptDialog.xaml" />
+    <Compile Remove="Views\TextPromptDialog.xaml.cs" />
+    <None Include="Views\TextPromptDialog.xaml" />
+    <None Include="Views\TextPromptDialog.xaml.cs" />
+  </ItemGroup>
   <ItemGroup>
     <Content Include="DriveSync.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

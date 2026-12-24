@@ -1,0 +1,360 @@
+<UserControl x:Class="DriveSync.WinUI.Views.ScheduledSyncView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers"
+             xmlns:views="using:DriveSync.WinUI.Views">
+    <!-- Makes or changes a schedule: what it syncs or checks, when, under which conditions, with
+         which settings of its own, and what happens before and after. The names of the controls
+         are what a schedule keeps of the form, the same as in the WPF app, so a schedule made in
+         either opens in the other: they are not to be renamed. -->
+    <UserControl.Resources>
+        <Style x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+        <Style x:Key="Section" TargetType="Border" BasedOn="{StaticResource CardStyle}">
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Padding="24,18,24,18" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="HeadingText" Text="{x:Bind h:L.T('ScheduleSyncTitle')}" Style="{StaticResource SubtitleTextBlockStyle}"/>
+
+        <SelectorBar x:Name="Tabs" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
+            <SelectorBarItem Text="{x:Bind h:L.T('General')}" Tag="0" IsSelected="True"/>
+            <SelectorBarItem Text="{x:Bind h:L.T('Conditions')}" Tag="1"/>
+            <SelectorBarItem Text="{x:Bind h:L.T('Settings')}" Tag="2"/>
+            <SelectorBarItem Text="{x:Bind h:L.T('ScheduleOwnSettingsTab')}" Tag="3"/>
+            <SelectorBarItem Text="{x:Bind h:L.T('HooksTab')}" Tag="4"/>
+        </SelectorBar>
+
+        <Grid Grid.Row="2">
+            <!-- GENERAL -->
+            <ScrollViewer x:Name="GeneralPage" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="14" Padding="0,4,16,8">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Spacing="6">
+                            <ComboBox x:Name="SourceRemoteCombo" Header="{x:Bind h:L.T('SourceRemote')}" HorizontalAlignment="Stretch"
+                                      ItemsSource="{x:Bind AvailableRemotes}" SelectionChanged="SourceRemoteCombo_SelectionChanged"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Content="{x:Bind h:L.T('Browse')}" MinWidth="100" Click="BrowseSource_Click"/>
+                                <Border Grid.Column="1" CornerRadius="4" BorderThickness="1" Padding="8,0" MinHeight="32"
+                                        Background="{ThemeResource ControlFillColorDisabledBrush}"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                    <Grid VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind h:L.T('NoFolderSelected')}" FontStyle="Italic"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Visibility="{x:Bind h:Fn.Absent(SourcePath), Mode=OneWay}"/>
+                                        <TextBlock Text="{x:Bind SourcePath, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                                   ToolTipService.ToolTip="{x:Bind SourcePath, Mode=OneWay}"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+
+                        <FontIcon Grid.Column="1" Glyph="&#xE72A;" FontSize="18" VerticalAlignment="Center" Margin="0,24,0,0"/>
+
+                        <StackPanel Grid.Column="2" Spacing="6">
+                            <ComboBox x:Name="TargetRemoteCombo" Header="{x:Bind h:L.T('TargetRemote')}" HorizontalAlignment="Stretch"
+                                      ItemsSource="{x:Bind AvailableRemotes}" SelectionChanged="TargetRemoteCombo_SelectionChanged"/>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Content="{x:Bind h:L.T('Browse')}" MinWidth="100" Click="BrowseTarget_Click"/>
+                                <Border Grid.Column="1" CornerRadius="4" BorderThickness="1" Padding="8,0" MinHeight="32"
+                                        Background="{ThemeResource ControlFillColorDisabledBrush}"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                    <Grid VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind h:L.T('NoFolderSelected')}" FontStyle="Italic"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Visibility="{x:Bind h:Fn.Absent(TargetPath), Mode=OneWay}"/>
+                                        <TextBlock Text="{x:Bind TargetPath, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                                                   ToolTipService.ToolTip="{x:Bind TargetPath, Mode=OneWay}"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- What it does, and how it syncs. A check changes nothing; its mode does not apply. -->
+                    <StackPanel Orientation="Horizontal" Spacing="20">
+                        <ComboBox x:Name="ScheduleTaskCombo" Header="{x:Bind h:L.T('ScheduleDoes')}" Width="340" SelectedIndex="0"
+                                  SelectionChanged="ScheduleTaskCombo_SelectionChanged">
+                            <ComboBoxItem Tag="sync" Content="{x:Bind h:L.T('ScheduleDoesSync')}"/>
+                            <ComboBoxItem Tag="checkComplete" Content="{x:Bind h:L.T('ScheduleDoesCheckComplete')}"/>
+                            <ComboBoxItem Tag="checkMatch" Content="{x:Bind h:L.T('ScheduleDoesCheckMatch')}"/>
+                        </ComboBox>
+                        <StackPanel x:Name="SyncModePanel">
+                            <ComboBox x:Name="SyncModeCombo" Header="{x:Bind h:L.T('SyncMode')}" Width="210"
+                                      SelectionChanged="SyncModeCombo_SelectionChanged"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock x:Name="CheckHintText" Text="{x:Bind h:L.T('ScheduleCheckHint')}" Visibility="Collapsed" TextWrapping="Wrap"
+                               Style="{StaticResource SecondaryTextStyle}"/>
+
+                    <StackPanel Spacing="2">
+                        <CheckBox x:Name="UseRsyncCheckBox" Content="{x:Bind h:L.T('RsyncUseChoice')}"
+                                  ToolTipService.ToolTip="{x:Bind h:L.T('RsyncUseHint')}"/>
+                        <CheckBox x:Name="SnapshotsCheckBox" Content="{x:Bind h:L.T('DatedFoldersChoice')}"
+                                  ToolTipService.ToolTip="{x:Bind h:L.T('DatedFoldersScheduleHint')}"/>
+                    </StackPanel>
+
+                    <!-- When. The repeat choices are read by position: 0 once, 1 daily, 2 weekly,
+                         3 monthly, 4 at sign in, 5 at start, 6 when idle, 7 when saved. -->
+                    <Grid ColumnSpacing="12" RowSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <CalendarDatePicker x:Name="StartDatePicker" Header="{x:Bind h:L.T('StartDate')}" MinWidth="200"/>
+                        <ComboBox x:Name="StartTimeCombo" Grid.Column="1" Header="{x:Bind h:L.T('StartTime')}" MinWidth="130"/>
+
+                        <ComboBox x:Name="RepeatTypeCombo" Grid.Row="1" Header="{x:Bind h:L.T('Repeat')}" MinWidth="200">
+                            <ComboBoxItem Content="{x:Bind h:L.T('OneTimeSyncOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('DailySyncOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('WeeklySyncOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('MonthlySyncOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('AtLogonOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('AtStartupOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('WhenIdleOption')}"/>
+                            <ComboBoxItem Content="{x:Bind h:L.T('OnRegistrationOption')}"/>
+                        </ComboBox>
+                        <ComboBox x:Name="IntervalCombo" Grid.Row="1" Grid.Column="1" Header="{x:Bind h:L.T('EveryLabel')}" MinWidth="130"/>
+
+                        <CheckBox x:Name="RepetitionCheckBox" Grid.Row="2" Content="{x:Bind h:L.T('RepeatTaskEvery')}" VerticalAlignment="Bottom"/>
+                        <StackPanel x:Name="RepetitionChoices" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+                            <ComboBox x:Name="RepetitionIntervalCombo" MinWidth="130"/>
+                            <ComboBox x:Name="RepetitionDurationCombo" MinWidth="150"/>
+                        </StackPanel>
+
+                        <CheckBox x:Name="ExpiresCheckBox" Grid.Row="3" Content="{x:Bind h:L.T('ExpiresOn')}" VerticalAlignment="Center"/>
+                        <CalendarDatePicker x:Name="ExpiryDatePicker" Grid.Row="3" Grid.Column="1" MinWidth="200"/>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- CONDITIONS -->
+            <ScrollViewer x:Name="ConditionsPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <Grid ColumnSpacing="12" Padding="0,4,16,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <Border Style="{StaticResource Section}">
+                            <StackPanel>
+                                <TextBlock Text="{x:Bind h:L.T('PowerSettingsSection')}" Style="{StaticResource SectionHeader}"/>
+                                <CheckBox x:Name="OnACPowerCheckBox" Content="{x:Bind h:L.T('OnACPowerStart')}"/>
+                                <CheckBox x:Name="StopOnBatteryCheckBox" Content="{x:Bind h:L.T('StopOnBattery')}"/>
+                                <CheckBox x:Name="WakeToRunCheckBox" Content="{x:Bind h:L.T('WakeToRun')}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Section}">
+                            <StackPanel>
+                                <TextBlock Text="{x:Bind h:L.T('IdleSettingsSection')}" Style="{StaticResource SectionHeader}"/>
+                                <CheckBox x:Name="RunOnlyIfIdleCheckBox" Content="{x:Bind h:L.T('RunOnlyIfIdle')}"/>
+                                <StackPanel x:Name="IdleChoices" Margin="28,4,0,0" Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{x:Bind h:L.T('IdleDuration')}" VerticalAlignment="Center"/>
+                                        <ComboBox x:Name="IdleDurationCombo" MinWidth="80">
+                                            <ComboBoxItem Content="5"/>
+                                            <ComboBoxItem Content="10"/>
+                                            <ComboBoxItem Content="15"/>
+                                            <ComboBoxItem Content="20"/>
+                                            <ComboBoxItem Content="30"/>
+                                            <ComboBoxItem Content="60"/>
+                                        </ComboBox>
+                                        <TextBlock Text="{x:Bind h:L.T('Minutes')}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="StopOnIdleEndCheckBox" Content="{x:Bind h:L.T('StopOnIdleEnd')}"/>
+                                    <CheckBox x:Name="RestartOnIdleCheckBox" Content="{x:Bind h:L.T('RestartOnIdle')}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <Border Style="{StaticResource Section}">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{x:Bind h:L.T('NetworkSettingsSection')}" Style="{StaticResource SectionHeader}"/>
+                                <CheckBox x:Name="RunOnlyIfNetworkAvailableCheckBox" Content="{x:Bind h:L.T('RunOnlyIfNetworkAvailable')}"/>
+                                <ComboBox x:Name="NetworkCombo" MinWidth="200">
+                                    <ComboBoxItem Content="{x:Bind h:L.T('AnyNetwork')}"/>
+                                </ComboBox>
+                                <!-- Windows has no such condition for a task; the run checks for itself. -->
+                                <CheckBox x:Name="SkipMeteredCheckBox" Content="{x:Bind h:L.T('SkipOnMetered')}"
+                                          ToolTipService.ToolTip="{x:Bind h:L.T('SkipOnMeteredHint')}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Section}">
+                            <StackPanel>
+                                <TextBlock Text="{x:Bind h:L.T('AdditionalSettingsSection')}" Style="{StaticResource SectionHeader}"/>
+                                <CheckBox x:Name="StartWhenAvailableCheckBox" Content="{x:Bind h:L.T('StartWhenMissed')}"/>
+                                <CheckBox x:Name="AllowDemandStartCheckBox" Content="{x:Bind h:L.T('AllowDemandStart')}"/>
+                                <!-- Kept for the form's saved state, but no longer a choice. -->
+                                <CheckBox x:Name="RunHighestPrivilegesCheckBox" Visibility="Collapsed" Content="{x:Bind h:L.T('RunHighestPrivileges')}"/>
+                                <CheckBox x:Name="ForceKillCheckBox" Content="{x:Bind h:L.T('ForceStopIfNotEnding')}"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- SETTINGS -->
+            <ScrollViewer x:Name="SettingsPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <Grid ColumnSpacing="12" Padding="0,4,16,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="{x:Bind h:L.T('TaskSettingsSection')}" Style="{StaticResource SectionHeader}"/>
+                            <CheckBox x:Name="DisableTaskCheckBox" Content="{x:Bind h:L.T('DisableTask')}"/>
+                            <CheckBox x:Name="HiddenTaskCheckBox" Content="{x:Bind h:L.T('HiddenTask')}"/>
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                                <CheckBox x:Name="StopAfterCheckBox" Content="{x:Bind h:L.T('StopAfter')}" MinWidth="0"/>
+                                <TextBox x:Name="ExecutionTimeLimitBox" Width="70" TextAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBlock Text="{x:Bind h:L.T('Minutes')}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Section}" VerticalAlignment="Top">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{x:Bind h:L.T('InstanceHandlingSection')}" Style="{StaticResource SectionHeader}"/>
+                            <ComboBox x:Name="PriorityCombo" Header="{x:Bind h:L.T('TaskPriority')}" MinWidth="200"/>
+                            <CheckBox x:Name="RestartOnFailureCheckBox" Content="{x:Bind h:L.T('RestartOnFailure')}"/>
+                            <StackPanel x:Name="RestartChoices" Orientation="Horizontal" Spacing="8" Margin="28,0,0,0">
+                                <ComboBox x:Name="RestartIntervalCombo" MinWidth="80"/>
+                                <TextBlock Text="{x:Bind h:L.T('MinutesShort')}" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="RestartCountCombo" MinWidth="70"/>
+                                <TextBlock Text="{x:Bind h:L.T('TimesShort')}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <CheckBox x:Name="DeleteExpiredCheckBox" Content="{x:Bind h:L.T('DeleteExpiredTask')}"/>
+                            <ComboBox x:Name="MultipleInstancesCombo" Header="{x:Bind h:L.T('IfTaskRunning')}" MinWidth="240">
+                                <ComboBoxItem Content="{x:Bind h:L.T('QueueInstances')}"/>
+                                <ComboBoxItem Content="{x:Bind h:L.T('StopExistingInstances')}"/>
+                                <ComboBoxItem Content="{x:Bind h:L.T('IgnoreNewInstances')}"/>
+                                <ComboBoxItem Content="{x:Bind h:L.T('ParallelInstances')}"/>
+                            </ComboBox>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- ITS OWN SETTINGS: a nightly mirror and a weekly copy rarely want the same limits. -->
+            <ScrollViewer x:Name="OwnPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <Border Style="{StaticResource Section}" Margin="0,4,16,8">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Bind h:L.T('ScheduleOwnSettingsSection')}" Style="{StaticResource SectionHeader}"/>
+                        <CheckBox x:Name="UseOwnSettingsCheckBox" Content="{x:Bind h:L.T('ScheduleUseOwnSettings')}"/>
+                        <TextBlock Text="{x:Bind h:L.T('ScheduleUseOwnSettingsHint')}" TextWrapping="Wrap" Margin="28,0,0,10"
+                                   Style="{StaticResource SecondaryTextStyle}" TextTrimming="None"/>
+
+                        <Grid x:Name="OwnChoices" ColumnSpacing="20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="10">
+                                <CheckBox x:Name="OwnKeepReplacedCheckBox" Content="{x:Bind h:L.T('KeepReplacedFiles')}"/>
+                                <ComboBox x:Name="OwnMaxDeleteCombo" Header="{x:Bind h:L.T('MaxDeleteLimit')}" MinWidth="180">
+                                    <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('ScheduleNoDeleteLimit')}"/>
+                                    <ComboBoxItem Tag="10" Content="10"/>
+                                    <ComboBoxItem Tag="50" Content="50"/>
+                                    <ComboBoxItem Tag="100" Content="100"/>
+                                    <ComboBoxItem Tag="500" Content="500"/>
+                                    <ComboBoxItem Tag="1000" Content="1000"/>
+                                </ComboBox>
+                                <TextBox x:Name="OwnExcludedBox" Header="{x:Bind h:L.T('ExcludedPaths')}"
+                                         ToolTipService.ToolTip="{x:Bind h:L.T('ExcludedPathsTooltip')}"/>
+                                <TextBox x:Name="OwnIncludedBox" Header="{x:Bind h:L.T('AllowedPaths')}"
+                                         ToolTipService.ToolTip="{x:Bind h:L.T('AllowedPathsTooltip')}"/>
+                                <ComboBox x:Name="OwnMaxSizeCombo" Header="{x:Bind h:L.T('MaxFileSize')}" MinWidth="180">
+                                    <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('MaxFileSizeNone')}"/>
+                                    <ComboBoxItem Tag="100" Content="100 MB"/>
+                                    <ComboBoxItem Tag="1024" Content="1 GB"/>
+                                    <ComboBoxItem Tag="4096" Content="4 GB"/>
+                                    <ComboBoxItem Tag="10240" Content="10 GB"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="10">
+                                <ComboBox x:Name="OwnMaxAgeCombo" Header="{x:Bind h:L.T('OnlyChangedWithin')}" MinWidth="240">
+                                    <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('AgeAnyTime')}"/>
+                                    <ComboBoxItem Tag="1" Content="{x:Bind h:L.T('AgeLastDay')}"/>
+                                    <ComboBoxItem Tag="7" Content="{x:Bind h:L.T('AgeLast7Days')}"/>
+                                    <ComboBoxItem Tag="30" Content="{x:Bind h:L.T('AgeLast30Days')}"/>
+                                    <ComboBoxItem Tag="90" Content="{x:Bind h:L.T('AgeLast90Days')}"/>
+                                    <ComboBoxItem Tag="365" Content="{x:Bind h:L.T('AgeLastYear')}"/>
+                                </ComboBox>
+                                <ComboBox x:Name="OwnMinAgeCombo" Header="{x:Bind h:L.T('SkipChangedWithin')}" MinWidth="240">
+                                    <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('AgeNoWait')}"/>
+                                    <ComboBoxItem Tag="15" Content="{x:Bind h:L.T('Age15Minutes')}"/>
+                                    <ComboBoxItem Tag="60" Content="{x:Bind h:L.T('Age1Hour')}"/>
+                                    <ComboBoxItem Tag="1440" Content="{x:Bind h:L.T('Age1Day')}"/>
+                                </ComboBox>
+                                <ComboBox x:Name="OwnBandwidthCombo" Header="{x:Bind h:L.T('ScheduleSpeedLimit')}" MinWidth="240">
+                                    <ComboBoxItem Tag="app" Content="{x:Bind h:L.T('ScheduleSpeedAsApp')}"/>
+                                    <ComboBoxItem Tag="0" Content="{x:Bind h:L.T('ScheduleSpeedUnlimited')}"/>
+                                    <ComboBoxItem Tag="1" Content="1 MB/s"/>
+                                    <ComboBoxItem Tag="2" Content="2 MB/s"/>
+                                    <ComboBoxItem Tag="5" Content="5 MB/s"/>
+                                    <ComboBoxItem Tag="10" Content="10 MB/s"/>
+                                    <ComboBoxItem Tag="20" Content="20 MB/s"/>
+                                    <ComboBoxItem Tag="50" Content="50 MB/s"/>
+                                </ComboBox>
+                                <ComboBox x:Name="OwnConflictRuleCombo" Header="{x:Bind h:L.T('TwoWayConflictQuestion')}" MinWidth="240"
+                                          SelectionChanged="OwnConflictRuleCombo_SelectionChanged">
+                                    <ComboBoxItem Tag="none" Content="{x:Bind h:L.T('ConflictRuleAsk')}"/>
+                                    <ComboBoxItem Tag="newer" Content="{x:Bind h:L.T('ConflictRuleNewer')}"/>
+                                    <ComboBoxItem Tag="path1" Content="{x:Bind h:L.T('ConflictRuleSource')}"/>
+                                    <ComboBoxItem Tag="path2" Content="{x:Bind h:L.T('ConflictRuleDestination')}"/>
+                                </ComboBox>
+                                <CheckBox x:Name="OwnKeepLoserCheckBox" Content="{x:Bind h:L.T('ConflictKeepLoser')}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </ScrollViewer>
+
+            <!-- BEFORE AND AFTER: waking a NAS, a command either side, sleep or shut down. -->
+            <ScrollViewer x:Name="HooksPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <Border Style="{StaticResource Section}" Margin="0,4,16,8">
+                    <views:JobHooksPanel x:Name="HooksPanel"/>
+                </Border>
+            </ScrollViewer>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="CreateTaskButton" Content="{x:Bind h:L.T('CreateTask')}" MinWidth="120"
+                    Style="{StaticResource AccentButtonStyle}" Click="CreateTaskButton_Click"/>
+            <Button Content="{x:Bind h:L.T('Cancel')}" MinWidth="110" Click="CancelButton_Click"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

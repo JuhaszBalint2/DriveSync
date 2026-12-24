@@ -26,6 +26,36 @@ namespace DriveSync.WinUI.Helpers
 
         public static Visibility None(int count) => count > 0 ? Visibility.Collapsed : Visibility.Visible;
 
+        /// <summary>Shown when there is something: text not empty, or an object at all.</summary>
+        public static Visibility Present(object? value) =>
+            value is string text ? (string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible)
+                : value != null ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>Shown when there is nothing.</summary>
+        public static Visibility Absent(object? value) =>
+            Present(value) == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+        public static bool Not(bool value) => !value;
+
+        /// <summary>Whether a check box is ticked, for "enabled while that box is ticked".</summary>
+        public static bool Ticked(bool? value) => value == true;
+
+        public static bool Has(object? value) => Present(value) == Visibility.Visible;
+
+        /// <summary>The Segoe Fluent Icons glyph for a kind of file.</summary>
+        public static string KindGlyph(DriveSync.Infrastructure.Services.RemoteEntryKind kind) => kind switch
+        {
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Folder => "\uE8B7",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Image => "\uEB9F",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Video => "\uE714",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Audio => "\uE8D6",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Document => "\uE8A5",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Archive => "\uF012",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Code => "\uE943",
+            DriveSync.Infrastructure.Services.RemoteEntryKind.Text => "\uE8A5",
+            _ => "\uE7C3"
+        };
+
         /// <summary>A share from 0 to 1 as a column width, so a bar takes that share of its row.</summary>
         public static GridLength Share(double ratio) => new GridLength(Math.Clamp(ratio, 0, 1), GridUnitType.Star);
 

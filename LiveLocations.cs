@@ -1028,6 +1028,14 @@ namespace DriveSync.WPF.Services
             }
         }
 
+#if DRIVESYNC_CORE
+        /// <summary>
+        /// How the WinUI app asks whether to wait for uploads still under way before stopping:
+        /// true to wait, false to stop now, null not to stop at all.
+        /// </summary>
+        public static Func<string, string, Task<bool?>>? AskStillUploading { get; set; }
+
+#endif
         /// <summary>
         /// Stops one at the user's request. If files saved into it have not finished uploading,
         /// the user is asked first: wait for them, stop now and let them finish the next time
@@ -1038,6 +1046,28 @@ namespace DriveSync.WPF.Services
             var pending = live.ReadOnly ? 0 : await PendingUploadsAsync(live, CancellationToken.None) ?? 0;
             TimeSpan? uploadWait = null;
 
+#if DRIVESYNC_CORE
+            if (pending > 0)
+            {
+                // Asked by the app: true to wait for the uploads, false to stop now, null not to stop.
+                var answer = AskStillUploading == null
+                    ? false
+                    : await AskStillUploading(
+                        string.Format(Localization.LocalizationManager.Instance["StillUploadingQuestion"], pending, live.Remote),
+                        live.Remote);
+
+                if (answer == null)
+                {
+                    return false;
+                }
+
+                if (answer == true)
+                {
+                    uploadWait = TimeSpan.FromMinutes(30);
+                    report?.Invoke(string.Format(Localization.LocalizationManager.Instance["WaitingForUploads"], live.Remote));
+                }
+            }
+#else
             if (pending > 0)
             {
                 var answer = Views.ThemedMessageBox.Show(
@@ -1057,6 +1087,8 @@ namespace DriveSync.WPF.Services
                     report?.Invoke(string.Format(Localization.LocalizationManager.Instance["WaitingForUploads"], live.Remote));
                 }
             }
+
+#endif
 
             await StopAsync(live, uploadWait);
             return true;

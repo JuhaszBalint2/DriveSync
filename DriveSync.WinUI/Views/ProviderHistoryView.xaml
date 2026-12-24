@@ -1,0 +1,69 @@
+<UserControl x:Class="DriveSync.WinUI.Views.ProviderHistoryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers"
+             xmlns:views="using:DriveSync.WinUI.Views">
+    <!-- What a provider still holds of files no longer in place, with the means to put them back. -->
+    <Grid Padding="24,20,24,20" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock Text="{x:Bind h:L.T('ProviderHistoryTitle')}" Style="{StaticResource SubtitleTextBlockStyle}"/>
+            <TextBlock Text="{x:Bind Lede}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+
+        <!-- Several can be chosen at once, with Ctrl and Shift as anywhere else. -->
+        <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="4">
+            <Grid>
+                <ListView x:Name="HistoryList" ItemsSource="{x:Bind Rows}" SelectionMode="Extended"
+                          IsEnabled="{x:Bind IsIdle, Mode=OneWay}">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="views:ProviderHistoryRow">
+                            <Grid Padding="0,6" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{x:Bind Path}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                               ToolTipService.ToolTip="{x:Bind Path}"/>
+                                    <TextBlock Text="{x:Bind Detail}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{x:Bind Outcome, Mode=OneWay}" MaxWidth="260" TextWrapping="Wrap"
+                                           VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock Text="{x:Bind EmptyText, Mode=OneWay}" Visibility="{x:Bind h:Fn.Present(EmptyText), Mode=OneWay}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                           Margin="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ProgressRing Width="16" Height="16" IsActive="{x:Bind IsBusy, Mode=OneWay}"
+                              Visibility="{x:Bind h:Fn.Show(IsBusy), Mode=OneWay}"/>
+                <TextBlock Text="{x:Bind StatusMessage, Mode=OneWay}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="{x:Bind h:L.T('ProviderHistoryRestore')}" Style="{StaticResource AccentButtonStyle}"
+                        IsEnabled="{x:Bind IsIdle, Mode=OneWay}" Click="Restore_Click"/>
+                <Button Content="{x:Bind h:L.T('ProviderHistoryReload')}" IsEnabled="{x:Bind IsIdle, Mode=OneWay}" Click="Reload_Click"/>
+                <Button Content="{x:Bind h:L.T('Close')}" MinWidth="100" Click="Close_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

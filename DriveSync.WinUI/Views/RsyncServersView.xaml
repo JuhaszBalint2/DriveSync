@@ -1,0 +1,79 @@
+<UserControl x:Class="DriveSync.WinUI.Views.RsyncServersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers">
+    <!-- The rsync servers DriveSync can sync with: each a module on a server that runs rsync
+         as a service, rsync://host/module. -->
+    <Grid Padding="24,20,24,20" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock Text="{x:Bind h:L.T('RsyncServersTitle')}" Style="{StaticResource SubtitleTextBlockStyle}"/>
+            <TextBlock Text="{x:Bind h:L.T('RsyncServersLede')}" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnSpacing="18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource CardStyle}" Padding="4">
+                    <Grid>
+                        <ListView x:Name="ServerList" DisplayMemberPath="Name" SelectionMode="Single"
+                                  SelectionChanged="ServerList_SelectionChanged"/>
+                        <TextBlock x:Name="NoServersText" Text="{x:Bind h:L.T('RsyncServersNone')}" TextWrapping="Wrap"
+                                   Margin="12" Visibility="Collapsed"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </Grid>
+                </Border>
+                <Button Grid.Row="1" HorizontalAlignment="Stretch" Click="New_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="14"/>
+                        <TextBlock Text="{x:Bind h:L.T('RsyncServerNew')}"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12" Padding="0,0,12,0">
+                    <TextBox x:Name="NameBox" Header="{x:Bind h:L.T('RsyncServerName')}"/>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="100"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="HostBox" Header="{x:Bind h:L.T('RsyncServerHost')}"/>
+                        <TextBox x:Name="PortBox" Grid.Column="1" Header="{x:Bind h:L.T('RsyncServerPort')}" Text="873"/>
+                    </Grid>
+                    <TextBox x:Name="ModuleBox" Header="{x:Bind h:L.T('RsyncServerModule')}"/>
+                    <TextBox x:Name="UserBox" Header="{x:Bind h:L.T('RsyncServerUser')}"/>
+                    <StackPanel Spacing="4">
+                        <PasswordBox x:Name="PasswordBox" Header="{x:Bind h:L.T('RsyncServerPassword')}"/>
+                        <TextBlock Text="{x:Bind h:L.T('RsyncServerPasswordHint')}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="{x:Bind h:L.T('RsyncServerSave')}" Style="{StaticResource AccentButtonStyle}" Click="Save_Click"/>
+                        <Button Content="{x:Bind h:L.T('RsyncServerTest')}" Click="Test_Click"/>
+                        <Button x:Name="ForgetButton" Content="{x:Bind h:L.T('RsyncServerForget')}" Click="Forget_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ResultText" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <Button Grid.Row="2" Content="{x:Bind h:L.T('Close')}" HorizontalAlignment="Right" MinWidth="110" Click="Close_Click"/>
+    </Grid>
+</UserControl>

@@ -112,6 +112,9 @@ namespace DriveSync.WinUI
             AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
         }
 
+        /// <summary>The tag of the page on screen: Home, Sync, Statistics, Settings and so on.</summary>
+        public string CurrentTag { get; private set; } = "Home";
+
         /// <summary>Shows a page by the tag of its entry in the navigation pane.</summary>
         public void Go(string tag)
         {
@@ -130,11 +133,17 @@ namespace DriveSync.WinUI
         {
             if (args.IsSettingsSelected)
             {
+                CurrentTag = "Settings";
                 ContentFrame.Navigate(typeof(SettingsPage));
                 return;
             }
 
             var tag = (args.SelectedItem as NavigationViewItem)?.Tag as string;
+            if (tag != null)
+            {
+                CurrentTag = tag;
+            }
+
             switch (tag)
             {
                 case "Home":

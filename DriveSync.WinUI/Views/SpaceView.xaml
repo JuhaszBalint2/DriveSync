@@ -1,0 +1,74 @@
+<UserControl x:Class="DriveSync.WinUI.Views.SpaceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers"
+             xmlns:views="using:DriveSync.WinUI.Views">
+    <!-- What takes up space in a location or a folder, largest first. It only reads. -->
+    <Grid Padding="24,20,24,20" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock x:Name="TitleText" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="UpButton" IsEnabled="False" Click="Up_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE74A;" FontSize="13"/>
+                    <TextBlock Text="{x:Bind h:L.T('SpaceUp')}"/>
+                </StackPanel>
+            </Button>
+            <TextBlock x:Name="PlaceText" Grid.Column="1" VerticalAlignment="Center"
+                       Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+
+        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="4">
+            <ListView x:Name="Rows" SelectionMode="Single" DoubleTapped="Rows_DoubleTapped" KeyDown="Rows_KeyDown">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="views:SpaceRow">
+                        <Grid Padding="0,4" ColumnSpacing="10" ToolTipService.ToolTip="{x:Bind Label}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="160"/>
+                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="70"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Bind Label}" FontWeight="{x:Bind Weight}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <Grid Grid.Column="1" Height="8" VerticalAlignment="Center">
+                                <Border Background="{ThemeResource ControlStrongStrokeColorDisabledBrush}" CornerRadius="4"/>
+                                <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4"
+                                        HorizontalAlignment="Left" Width="{x:Bind BarWidth}"/>
+                            </Grid>
+                            <TextBlock Grid.Column="2" Text="{x:Bind SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="{x:Bind ShareText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+
+        <Grid Grid.Row="3" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{x:Bind h:L.T('SpaceHint')}" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Style="{StaticResource SecondaryTextStyle}"/>
+            <Button x:Name="StopButton" Grid.Column="1" Content="{x:Bind h:L.T('SpaceStop')}" Click="Stop_Click"/>
+            <Button Grid.Column="2" Content="{x:Bind h:L.T('Close')}" MinWidth="110" Click="Close_Click"/>
+        </Grid>
+    </Grid>
+</UserControl>

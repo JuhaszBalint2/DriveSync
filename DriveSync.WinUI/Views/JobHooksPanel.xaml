@@ -1,0 +1,40 @@
+<UserControl x:Class="DriveSync.WinUI.Views.JobHooksPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:h="using:DriveSync.WinUI.Helpers">
+    <!-- What happens around each run: waking a computer or NAS, a command before and one after,
+         and sleep or shutting down at the end. Shared by schedules and saved jobs. -->
+    <StackPanel Spacing="4">
+        <TextBlock Text="{x:Bind h:L.T('HooksLede')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,8"/>
+
+        <TextBlock Text="{x:Bind h:L.T('HookWakeTitle')}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="HookMacBox" Header="{x:Bind h:L.T('HookWakeMac')}"/>
+            <TextBox x:Name="HookHostBox" Grid.Column="1" Header="{x:Bind h:L.T('HookWakeHost')}"/>
+            <ComboBox x:Name="HookWaitCombo" Grid.Column="2" MinWidth="130" Header="{x:Bind h:L.T('HookWakeWait')}"/>
+        </Grid>
+        <Grid ColumnSpacing="10" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="WakeResult" Text="{x:Bind h:L.T('HookWakeHint')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"/>
+            <Button x:Name="WakeNowButton" Grid.Column="1" Content="{x:Bind h:L.T('HookWakeNow')}" VerticalAlignment="Top" Click="WakeNow_Click"/>
+        </Grid>
+
+        <TextBox x:Name="HookBeforeBox" Header="{x:Bind h:L.T('HookBeforeTitle')}" FontFamily="Cascadia Mono, Consolas"/>
+        <CheckBox x:Name="HookStopCheck" IsChecked="True" Content="{x:Bind h:L.T('HookStopIfFails')}" Margin="0,0,0,10"/>
+
+        <TextBox x:Name="HookAfterBox" Header="{x:Bind h:L.T('HookAfterTitle')}" FontFamily="Cascadia Mono, Consolas"/>
+        <CheckBox x:Name="HookAfterOnlySuccessCheck" Content="{x:Bind h:L.T('HookAfterOnlySuccess')}" Margin="0,0,0,8"/>
+
+        <ComboBox x:Name="HookPowerCombo" MinWidth="220" Header="{x:Bind h:L.T('HookPowerTitle')}"/>
+        <TextBlock Text="{x:Bind h:L.T('HookPowerHint')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,8"/>
+        <TextBlock Text="{x:Bind h:L.T('HookCommandsHint')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"/>
+    </StackPanel>
+</UserControl>

@@ -81,5 +81,7 @@
     <Compile Include="..\DeletionSafety.cs" Link="DeletionSafety.cs" />
     <Compile Include="..\RemoteInfo.cs" Link="RemoteInfo.cs" />
     <Compile Include="..\TaskRights.cs" Link="TaskRights.cs" />
+    <Compile Include="..\RemotePreviewCache.cs" Link="RemotePreviewCache.cs" />
+    <Compile Include="..\LiveLocations.cs" Link="LiveLocations.cs" />
   </ItemGroup>
 </Project>

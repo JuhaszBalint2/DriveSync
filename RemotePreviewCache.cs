@@ -7,7 +7,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if !DRIVESYNC_CORE
 using System.Windows.Media.Imaging;
+#endif
 using DriveSync.Infrastructure.Services;
 using Microsoft.Extensions.Logging;
 
@@ -49,9 +51,11 @@ namespace DriveSync.WPF.Services
         // A dictionary for the lookup and a list for the order they were last used, behind
         // one lock: decoding happens on background threads while the list draws on the UI
         // thread, and the two must agree on what is still in the cache.
+#if !DRIVESYNC_CORE
         private readonly object _decodedLock = new object();
         private readonly Dictionary<string, BitmapSource> _decoded = new Dictionary<string, BitmapSource>();
         private readonly LinkedList<string> _decodedOrder = new LinkedList<string>();
+#endif
         private readonly ConcurrentDictionary<string, RcloneHttpServer> _servers = new ConcurrentDictionary<string, RcloneHttpServer>();
         private readonly VideoThumbnailer _videoThumbnailer;
         private readonly string _cacheRoot;
@@ -77,6 +81,27 @@ namespace DriveSync.WPF.Services
         /// <summary>False when ffmpeg is missing, in which case videos keep their type icon.</summary>
         public bool CanRenderVideoThumbnails => _videoThumbnailer.IsAvailable;
 
+#if DRIVESYNC_CORE
+        /// <summary>
+        /// The file on this computer a picture of an entry can be drawn from: the image itself,
+        /// or for a video a frame ffmpeg took from it. Null when there is none. The WinUI app
+        /// decodes it itself, as a picture belongs to the window it is drawn in.
+        /// </summary>
+        public async Task<string?> GetImageFileAsync(
+            string remote,
+            RemoteEntry entry,
+            CancellationToken cancellationToken)
+        {
+            if (!entry.SupportsContentThumbnail)
+            {
+                return null;
+            }
+
+            return entry.SupportsVideoThumbnail
+                ? await EnsureVideoFrameAsync(remote, entry, cancellationToken).ConfigureAwait(false)
+                : await EnsureLocalCopyAsync(remote, entry, cancellationToken).ConfigureAwait(false);
+        }
+#else
         /// <summary>
         /// Returns a frozen bitmap for an image entry, decoded at roughly
         /// <paramref name="decodePixelWidth"/> pixels wide, or null if it cannot be produced.
@@ -157,6 +182,8 @@ namespace DriveSync.WPF.Services
                 }
             }
         }
+
+#endif
 
         /// <summary>
         /// Reads the beginning of a remote text file. Returns null when the entry is not
@@ -359,11 +386,13 @@ namespace DriveSync.WPF.Services
         {
             // The window is going: let the thumbnails go with it rather than waiting for
             // the collector to notice this cache is no longer reachable.
+#if !DRIVESYNC_CORE
             lock (_decodedLock)
             {
                 _decoded.Clear();
                 _decodedOrder.Clear();
             }
+#endif
 
             foreach (var remote in new List<string>(_servers.Keys))
             {
@@ -432,6 +461,7 @@ namespace DriveSync.WPF.Services
             });
         }
 
+#if !DRIVESYNC_CORE
         private static BitmapSource? Decode(string file, int decodePixelWidth)
         {
             try
@@ -452,6 +482,7 @@ namespace DriveSync.WPF.Services
                 return null;
             }
         }
+#endif
 
         private static bool IsUsable(string file)
         {
