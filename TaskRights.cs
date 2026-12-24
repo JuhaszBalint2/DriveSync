@@ -6,10 +6,14 @@ using System.IO;
 using System.Linq;
 using System.Security.Principal;
 using System.Threading.Tasks;
+#if !DRIVESYNC_CORE
 using System.Windows;
+#endif
 using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.Localization;
+#if !DRIVESYNC_CORE
 using DriveSync.WPF.Views;
+#endif
 using Microsoft.Extensions.Logging;
 using TaskSched = Microsoft.Win32.TaskScheduler;
 
@@ -147,6 +151,7 @@ namespace DriveSync.WPF.Services
             return left;
         }
 
+#if !DRIVESYNC_CORE
         /// <summary>
         /// Asks to put right the tasks this process could not, at most once a week if the
         /// answer was no, and does it with a start of DriveSync that Windows asks to allow.
@@ -212,6 +217,8 @@ namespace DriveSync.WPF.Services
                     MessageBoxImage.Warning);
             }
         }
+
+#endif
 
         /// <summary>
         /// The start at sign in, and the schedules: those named as DriveSync names them whose

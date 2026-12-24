@@ -1,0 +1,159 @@
+<Page x:Class="DriveSync.WinUI.Pages.HomePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:h="using:DriveSync.WinUI.Helpers"
+      xmlns:vm="using:DriveSync.WinUI.ViewModels"
+      xmlns:pages="using:DriveSync.WinUI.Pages">
+
+    <!-- Whether everything is as it should be, and what needs a look if not. Read only. -->
+    <ScrollViewer>
+        <StackPanel Padding="36,24,36,32" MaxWidth="1160" Spacing="12">
+            <TextBlock Text="{x:Bind h:L.T('NavHome')}" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,8"/>
+
+            <!-- One sentence: all well, or what needs a look. -->
+            <InfoBar IsOpen="True" IsClosable="False"
+                     Severity="{x:Bind pages:HomePage.Severity(Model.HomeNeedsAttention), Mode=OneWay}"
+                     Title="{x:Bind Model.HomeHeadline, Mode=OneWay}"
+                     Message="{x:Bind Model.HomeDetail, Mode=OneWay}"/>
+
+            <!-- The week in four figures. -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="1.4*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('HomeTileRuns')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.WeekRuns, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('HomeTileData')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.WeekData, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('HomeTileSuccess')}" Style="{StaticResource TileLabelStyle}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{x:Bind Model.WeekSuccess, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                            <FontIcon Glyph="&#xE7BA;" FontSize="18" VerticalAlignment="Center"
+                                      Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                      Visibility="{x:Bind h:Fn.Show(Model.WeekHadFailures), Mode=OneWay}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('HomeTileNext')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.NextRun, Mode=OneWay}" Style="{StaticResource TileValueStyle}" FontSize="20" Margin="0,6,0,2"/>
+                        <TextBlock Text="{x:Bind Model.NextRunDetail, Mode=OneWay}" Style="{StaticResource TileLabelStyle}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.35*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Saved jobs. -->
+                <Border Style="{StaticResource CardStyle}" VerticalAlignment="Top">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Bind h:L.T('HomeSavedJobs')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                        <TextBlock Text="{x:Bind h:L.T('HomeNoJobs')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
+                                   Visibility="{x:Bind h:Fn.None(Model.Jobs.Count), Mode=OneWay}"/>
+                        <ItemsControl ItemsSource="{x:Bind Model.Jobs}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:JobRow">
+                                    <Grid ColumnSpacing="12" Padding="0,10" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0"
+                                                  Foreground="{x:Bind pages:HomePage.JobBrush(Succeeded)}"/>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{x:Bind Route}" Style="{StaticResource SecondaryTextStyle}" ToolTipService.ToolTip="{x:Bind FullRoute}"/>
+                                            <TextBlock Text="{x:Bind LastRun}" Style="{StaticResource SecondaryTextStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="1" Spacing="12">
+                    <!-- Schedules. -->
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{x:Bind h:L.T('HomeSchedules')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                            <TextBlock Text="{x:Bind h:L.T('HomeNoSchedulesDetail')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
+                                       Visibility="{x:Bind h:Fn.None(Model.Schedules.Count), Mode=OneWay}"/>
+                            <ItemsControl ItemsSource="{x:Bind Model.Schedules}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ScheduleRow">
+                                        <Grid ColumnSpacing="10" Padding="0,9" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE787;" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0"
+                                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{x:Bind Description}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{x:Bind NextLine}" Style="{StaticResource SecondaryTextStyle}"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <FontIcon Glyph="&#xEA39;" FontSize="12" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                                              Visibility="{x:Bind h:Fn.Show(IsProblem)}"/>
+                                                    <TextBlock Text="{x:Bind LastResult}" Style="{StaticResource SecondaryTextStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Recent activity. -->
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{x:Bind h:L.T('HomeRecent')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                            <TextBlock Text="{x:Bind h:L.T('HomeNoRecent')}" TextWrapping="Wrap" Style="{StaticResource SecondaryTextStyle}"
+                                       Visibility="{x:Bind h:Fn.None(Model.RecentRuns.Count), Mode=OneWay}"/>
+                            <ItemsControl ItemsSource="{x:Bind Model.RecentRuns}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RunRow">
+                                        <Grid ColumnSpacing="10" Padding="0,8" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Top" Margin="0,1,0,0"
+                                                      Foreground="{x:Bind pages:HomePage.RunBrush(IsFailed, IsCancelled)}"
+                                                      ToolTipService.ToolTip="{x:Bind Outcome}"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{x:Bind What}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{x:Bind Line}" Style="{StaticResource SecondaryTextStyle}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Data}" Style="{StaticResource SecondaryTextStyle}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

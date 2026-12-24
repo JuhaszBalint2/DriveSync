@@ -220,6 +220,26 @@ namespace DriveSync.WPF.Services
         }
     }
 
+    /// <summary>Names for the places runs went to.</summary>
+    public static class RunPlaces
+    {
+        /// <summary>
+        /// The place a run wrote to, by name: the location's, or for a folder on this computer
+        /// named by its path, the drive's. Told apart without regard to capitals, as rclone does.
+        /// </summary>
+        public static string TargetName(string target)
+        {
+            var trimmed = (target ?? string.Empty).Trim();
+            if (Regex.IsMatch(trimmed, @"^[A-Za-z]:[\\/]"))
+            {
+                return trimmed.Substring(0, 2).ToUpperInvariant() + "\\";
+            }
+
+            var name = trimmed.Split(':')[0].Trim();
+            return name.Length == 0 ? Localization.LocalizationManager.Instance["StatsOtherPlace"] : name;
+        }
+    }
+
     /// <summary>
     /// Every run DriveSync has finished, one line each, for the statistics, the home page and the
     /// weekly report. The history on the main screen keeps only the last few, with their logs;

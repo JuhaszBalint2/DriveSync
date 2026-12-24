@@ -546,17 +546,7 @@ namespace DriveSync.WPF.ViewModels
         /// The place a run wrote to, by name: the location's, or for a folder on this computer
         /// named by its path, the drive's. Told apart without regard to capitals, as rclone does.
         /// </summary>
-        internal static string TargetName(string target)
-        {
-            var trimmed = (target ?? string.Empty).Trim();
-            if (Regex.IsMatch(trimmed, @"^[A-Za-z]:[\\/]"))
-            {
-                return trimmed.Substring(0, 2).ToUpperInvariant() + "\\";
-            }
-
-            var name = trimmed.Split(':')[0].Trim();
-            return name.Length == 0 ? Text("StatsOtherPlace") : name;
-        }
+        internal static string TargetName(string target) => RunPlaces.TargetName(target);
 
         /// <summary>
         /// The top of the axis: the largest day rounded up to 1, 2 or 5 of a unit, or 10 of it,

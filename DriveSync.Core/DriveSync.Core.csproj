@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DriveSync's engine, without any interface: rclone, rsync, schedules, settings, the
+       safety checks and the record of runs. The same source files the WPF app compiles,
+       linked here rather than copied, so the two can never drift apart. Built for the
+       WinUI 3 app; the WPF app goes on compiling them itself, unchanged. Code that only the
+       WPF app can have is left out where DRIVESYNC_CORE is defined. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DriveSync.WPF</RootNamespace>
+    <AssemblyName>DriveSync.Core</AssemblyName>
+    <DefineConstants>$(DefineConstants);DRIVESYNC_CORE</DefineConstants>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Platforms>x64</Platforms>
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8619;CS8620;CS8622;CS8625;CS8629;CS8767;CS0168;CS0219;CS1998;CS4014;CS0414;CS0649;CS0169;CS0067</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="9.0.1" />
+    <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.1.3" />
+    <PackageReference Include="Serilog" Version="3.1.1" />
+    <PackageReference Include="Serilog.Extensions.Hosting" Version="8.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
+    <PackageReference Include="TaskScheduler" Version="2.12.2" />
+    <PackageReference Include="System.Text.Json" Version="9.0.1" />
+    <PackageReference Include="System.Threading.AccessControl" Version="9.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- So the WinUI app's look-only mode can keep its record of runs apart from the real one. -->
+    <InternalsVisibleTo Include="DriveSync.WinUI" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Localization\LocalizationManager.cs" Link="Localization\LocalizationManager.cs" />
+    <Compile Include="..\RemoteAccounts.cs" Link="RemoteAccounts.cs" />
+    <Compile Include="..\CombineMembers.cs" Link="CombineMembers.cs" />
+    <Compile Include="..\StartupRegistration.cs" Link="StartupRegistration.cs" />
+    <Compile Include="..\RcloneIncremental.cs" Link="RcloneIncremental.cs" />
+    <Compile Include="..\RcloneRemoteControl.cs" Link="RcloneRemoteControl.cs" />
+    <Compile Include="..\RemoteEntry.cs" Link="RemoteEntry.cs" />
+    <Compile Include="..\ScheduledTaskItem.cs" Link="ScheduledTaskItem.cs" />
+    <Compile Include="..\LocalPlaces.cs" Link="LocalPlaces.cs" />
+    <Compile Include="..\WeeklyReport.cs" Link="WeeklyReport.cs" />
+    <Compile Include="..\NotificationService.cs" Link="NotificationService.cs" />
+    <Compile Include="..\ExplorerMenu.cs" Link="ExplorerMenu.cs" />
+    <Compile Include="..\RcloneSpace.cs" Link="RcloneSpace.cs" />
+    <Compile Include="..\SavedJobs.cs" Link="SavedJobs.cs" />
+    <Compile Include="..\JobCommandLine.cs" Link="JobCommandLine.cs" />
+    <Compile Include="..\RcloneResults.cs" Link="RcloneResults.cs" />
+    <Compile Include="..\VideoThumbnailer.cs" Link="VideoThumbnailer.cs" />
+    <Compile Include="..\Alerts.cs" Link="Alerts.cs" />
+    <Compile Include="..\RcloneHttpServer.cs" Link="RcloneHttpServer.cs" />
+    <Compile Include="..\RcloneTools.cs" Link="RcloneTools.cs" />
+    <Compile Include="..\IRcloneService.cs" Link="IRcloneService.cs" />
+    <Compile Include="..\RemoteKinds.cs" Link="RemoteKinds.cs" />
+    <Compile Include="..\ScheduleRecords.cs" Link="ScheduleRecords.cs" />
+    <Compile Include="..\ScheduledTaskMigration.cs" Link="ScheduledTaskMigration.cs" />
+    <Compile Include="..\Bandwidth.cs" Link="Bandwidth.cs" />
+    <Compile Include="..\JobWatcher.cs" Link="JobWatcher.cs" />
+    <Compile Include="..\JobHooks.cs" Link="JobHooks.cs" />
+    <Compile Include="..\LocalSnapshot.cs" Link="LocalSnapshot.cs" />
+    <Compile Include="..\ConfigPassword.cs" Link="ConfigPassword.cs" />
+    <Compile Include="..\SettingsTransfer.cs" Link="SettingsTransfer.cs" />
+    <Compile Include="..\RunLedger.cs" Link="RunLedger.cs" />
+    <Compile Include="..\RcloneManager.cs" Link="RcloneManager.cs" />
+    <Compile Include="..\BandwidthCoordinator.cs" Link="BandwidthCoordinator.cs" />
+    <Compile Include="..\SyncChanges.cs" Link="SyncChanges.cs" />
+    <Compile Include="..\RemoteDefinitions.cs" Link="RemoteDefinitions.cs" />
+    <Compile Include="..\RcloneVersionService.cs" Link="RcloneVersionService.cs" />
+    <Compile Include="..\AppSettings.cs" Link="AppSettings.cs" />
+    <Compile Include="..\ScheduledRun.cs" Link="ScheduledRun.cs" />
+    <Compile Include="..\Rsync.cs" Link="Rsync.cs" />
+    <Compile Include="..\RcloneService.cs" Link="RcloneService.cs" />
+    <Compile Include="..\CommandLog.cs" Link="CommandLog.cs" />
+    <Compile Include="..\ProgressLine.cs" Link="ProgressLine.cs" />
+    <Compile Include="..\SharedNames.cs" Link="SharedNames.cs" />
+    <Compile Include="..\FriendlyTime.cs" Link="FriendlyTime.cs" />
+    <Compile Include="..\DeletionSafety.cs" Link="DeletionSafety.cs" />
+    <Compile Include="..\RemoteInfo.cs" Link="RemoteInfo.cs" />
+    <Compile Include="..\TaskRights.cs" Link="TaskRights.cs" />
+  </ItemGroup>
+</Project>

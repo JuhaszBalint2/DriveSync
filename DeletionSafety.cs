@@ -8,8 +8,10 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+#if !DRIVESYNC_CORE
 using System.Windows;
 using System.Windows.Interop;
+#endif
 using DriveSync.Infrastructure.Services;
 using DriveSync.WPF.Localization;
 
@@ -360,6 +362,25 @@ namespace DriveSync.WPF.Services
             return done.Task;
         }
 
+#if DRIVESYNC_CORE
+        /// <summary>
+        /// The window Windows' own questions about the Recycle Bin sit in front of, for an app that
+        /// has no WPF window to find: the WinUI app gives its main window here.
+        /// </summary>
+        public static Func<IntPtr>? OwnerWindowProvider { get; set; }
+
+        private static IntPtr OwnerWindow()
+        {
+            try
+            {
+                return OwnerWindowProvider?.Invoke() ?? IntPtr.Zero;
+            }
+            catch (Exception)
+            {
+                return IntPtr.Zero;
+            }
+        }
+#else
         private static IntPtr OwnerWindow()
         {
             try
@@ -378,6 +399,7 @@ namespace DriveSync.WPF.Services
                 return IntPtr.Zero;
             }
         }
+#endif
     }
 
     /// <summary>Where something DriveSync removed went, as kept in the list of deleted files.</summary>

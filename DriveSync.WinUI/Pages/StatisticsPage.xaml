@@ -1,0 +1,160 @@
+<Page x:Class="DriveSync.WinUI.Pages.StatisticsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:h="using:DriveSync.WinUI.Helpers"
+      xmlns:vm="using:DriveSync.WinUI.ViewModels"
+      xmlns:pages="using:DriveSync.WinUI.Pages">
+
+    <!-- What DriveSync has done over a period, from the record of every run it finished. One hue
+         for amounts, the accent; status colours only where a run failed, always with their icon
+         and word. The list of runs is the table the figures can be read from exactly. -->
+    <ScrollViewer>
+        <StackPanel Padding="36,24,36,32" MaxWidth="1160" Spacing="12">
+            <Grid Margin="0,0,0,8">
+                <TextBlock Text="{x:Bind h:L.T('NavStatistics')}" Style="{StaticResource TitleTextBlockStyle}"/>
+                <SelectorBar x:Name="Range" HorizontalAlignment="Right" SelectionChanged="Range_SelectionChanged">
+                    <SelectorBarItem Text="{x:Bind h:L.T('StatsRange7')}" Tag="7"/>
+                    <SelectorBarItem Text="{x:Bind h:L.T('StatsRange30')}" Tag="30" IsSelected="True"/>
+                    <SelectorBarItem Text="{x:Bind h:L.T('StatsRange90')}" Tag="90"/>
+                    <SelectorBarItem Text="{x:Bind h:L.T('StatsRange365')}" Tag="365"/>
+                </SelectorBar>
+            </Grid>
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('StatsTileData')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.TotalData, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('StatsTileRuns')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.RunCount, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('StatsTileSuccess')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.SuccessRate, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon Glyph="{x:Bind pages:StatisticsPage.OutcomeGlyph(Model.HadFailures), Mode=OneWay}" FontSize="12"
+                                      Foreground="{x:Bind pages:StatisticsPage.OutcomeBrush(Model.HadFailures), Mode=OneWay}"/>
+                            <TextBlock Text="{x:Bind Model.SuccessDetail, Mode=OneWay}" Style="{StaticResource TileLabelStyle}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Style="{StaticResource TileStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind h:L.T('StatsTileTime')}" Style="{StaticResource TileLabelStyle}"/>
+                        <TextBlock Text="{x:Bind Model.AverageTime, Mode=OneWay}" Style="{StaticResource TileValueStyle}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
+                     Message="{x:Bind h:L.T('StatsEmpty')}"
+                     Visibility="{x:Bind h:Fn.Hide(Model.HasStats), Mode=OneWay}"/>
+
+            <StackPanel Spacing="12" Visibility="{x:Bind h:Fn.Show(Model.HasStats), Mode=OneWay}">
+                <!-- Data moved per day: columns from one baseline, a hairline grid on round figures. -->
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind Model.ChartCaption, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16"/>
+                        <Grid Margin="0,14,0,0" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="180"/>
+                                <RowDefinition Height="24"/>
+                            </Grid.RowDefinitions>
+                            <Grid MinWidth="44">
+                                <TextBlock Text="{x:Bind Model.AxisTop, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}" FontSize="11"
+                                           VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,-7,0,0"/>
+                                <TextBlock Text="{x:Bind Model.AxisMiddle, Mode=OneWay}" Style="{StaticResource SecondaryTextStyle}" FontSize="11"
+                                           VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                <TextBlock Text="0" Style="{StaticResource SecondaryTextStyle}" FontSize="11"
+                                           VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,0,-7"/>
+                            </Grid>
+                            <Grid Grid.Column="1">
+                                <Rectangle Height="1" VerticalAlignment="Top" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                <Rectangle Height="1" VerticalAlignment="Center" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                <Rectangle Height="1" VerticalAlignment="Bottom" Fill="{ThemeResource ControlStrongStrokeColorDefaultBrush}" Opacity="0.6"/>
+                                <Grid x:Name="Columns"/>
+                            </Grid>
+                            <Grid x:Name="Labels" Grid.Column="1" Grid.Row="1" Margin="0,5,0,0"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="1.5*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Most data moved, by destination: ranked bars from one baseline, one hue. -->
+                    <Border Style="{StaticResource CardStyle}" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="{x:Bind h:L.T('StatsByTarget')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,10"/>
+                            <ItemsControl ItemsSource="{x:Bind Model.Targets}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RankBar">
+                                        <StackPanel Margin="0,6">
+                                            <Grid>
+                                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" Margin="0,0,60,0"/>
+                                                <TextBlock Text="{x:Bind Value}" HorizontalAlignment="Right" Style="{StaticResource SecondaryTextStyle}"/>
+                                            </Grid>
+                                            <Grid Height="12" Margin="0,5,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="{x:Bind h:Fn.Share(Ratio)}"/>
+                                                    <ColumnDefinition Width="{x:Bind h:Fn.Rest(Ratio)}"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="0,4,4,0" MinWidth="2"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Every run. -->
+                    <Border Grid.Column="1" Style="{StaticResource CardStyle}" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="{x:Bind h:L.T('StatsRunsList')}" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" Margin="0,0,0,6"/>
+                            <ItemsControl ItemsSource="{x:Bind Model.Runs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:RunRow">
+                                        <Grid ColumnSpacing="10" Padding="0,8" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Top" Margin="0,1,0,0"
+                                                      Foreground="{x:Bind pages:HomePage.RunBrush(IsFailed, IsCancelled)}"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{x:Bind What}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{x:Bind Line}" Style="{StaticResource SecondaryTextStyle}"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Data}" Style="{StaticResource SecondaryTextStyle}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

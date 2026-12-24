@@ -38,6 +38,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- The WinUI 3 app and the engine library it shares with this one have projects of
+		     their own; nothing of theirs is part of this one. -->
+		<Compile Remove="DriveSync.Core\**;DriveSync.WinUI\**" />
+		<Page Remove="DriveSync.Core\**;DriveSync.WinUI\**" />
+		<ApplicationDefinition Remove="DriveSync.Core\**;DriveSync.WinUI\**" />
+		<None Remove="DriveSync.Core\**;DriveSync.WinUI\**" />
+		<Resource Remove="DriveSync.Core\**;DriveSync.WinUI\**" />
+	</ItemGroup>
+	<ItemGroup>
 		<!-- Shown in the title bar of every window. -->
 		<Resource Include="DriveSync.ico" />
 	</ItemGroup>

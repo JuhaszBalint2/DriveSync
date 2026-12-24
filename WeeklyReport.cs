@@ -181,7 +181,7 @@ namespace DriveSync.WPF.Services
             }
 
             var byTarget = runs.Where(r => r.Bytes > 0)
-                .GroupBy(r => ViewModels.MainViewModel.TargetName(r.Target), StringComparer.OrdinalIgnoreCase)
+                .GroupBy(r => RunPlaces.TargetName(r.Target), StringComparer.OrdinalIgnoreCase)
                 .Select(g => (Name: g.Key, Bytes: g.Sum(r => r.Bytes)))
                 .OrderByDescending(g => g.Bytes)
                 .Take(5)
